@@ -28,6 +28,22 @@ cargo clippy --release -- -D warnings
 Before calling work done: `cargo fmt`, `cargo clippy` clean, and
 `cargo run --release -- all` exits 0.
 
+## Commit messages
+
+Every commit subject follows `<type>: <message>`
+([Conventional Commits](https://www.conventionalcommits.org/)), optionally
+with a scope: `<type>(<scope>): <message>`.
+
+- Types: `feat` (new feature), `fix` (bug fix), `docs`, `style` (formatting
+  only), `refactor`, `perf`, `test`, `build` (Cargo, dependencies), `ci`,
+  `chore`, `revert`.
+- Message: imperative, lower case, no trailing period, subject ≤ 72 chars.
+- Breaking change: `!` after the type (`feat!: …`) and a `BREAKING CHANGE:`
+  line in the body.
+- Examples: `feat(samples): add prefix-sum kernel`,
+  `fix(gpu): fall back to CPU device when no GPU is present`,
+  `docs: describe OpenCL 1.2 limits in README`.
+
 ## OpenCL conventions
 
 - Target **OpenCL 1.2** (the only version macOS has). No 2.0+ features such as
