@@ -1,0 +1,3 @@
+# Google Rust style: 100 columns. (hex_literal_case, format_macro_matchers and
+# imports_granularity = "Module" are nightly-only; follow them by hand.)
+max_width = 100

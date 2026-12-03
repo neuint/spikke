@@ -4,3 +4,6 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+# Safe-ish Rust wrapper over the OpenCL C API. The default "dynamic" feature
+# loads the OpenCL ICD loader at runtime (OpenCL.framework on macOS).
+opencl3 = "0.12"
