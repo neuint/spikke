@@ -7,6 +7,8 @@ mod compute;
 #[allow(dead_code)] // wired up in Task 6
 mod format;
 mod gpu;
+#[allow(dead_code)] // wired up in Task 6
+mod plan;
 
 use std::process::ExitCode;
 
