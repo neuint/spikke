@@ -31,6 +31,7 @@ pub struct ChunkProcessor<'gpu> {
     nodes: Buffer,
     edges: Buffer,
     params: Buffer,
+    gpu_time: Duration,
 }
 
 impl<'gpu> ChunkProcessor<'gpu> {
@@ -66,19 +67,15 @@ impl<'gpu> ChunkProcessor<'gpu> {
             nodes: gpu.storage(chunk_nodes * NODE_BYTES)?,
             edges: gpu.storage(edge_bytes)?,
             params,
+            gpu_time: Duration::ZERO,
         })
     }
 
     /// Processes nodes `first_node..first_node + count`. `nodes` and `edges`
     /// hold exactly the chunk's records (`12 * count` and
     /// `14 * count * edges_per_node` bytes) and are updated in place.
-    /// Returns the GPU time of the dispatch.
-    pub fn process(
-        &mut self,
-        first_node: u64,
-        nodes: &mut [u8],
-        edges: &mut [u8],
-    ) -> Result<Duration> {
+    /// Adds the dispatch's GPU time to [`ChunkProcessor::gpu_time`].
+    pub fn process(&mut self, first_node: u64, nodes: &mut [u8], edges: &mut [u8]) -> Result<()> {
         let node_bytes = nodes.len() as u64;
         let count = node_bytes / NODE_BYTES;
         if !node_bytes.is_multiple_of(NODE_BYTES)
@@ -116,7 +113,7 @@ impl<'gpu> ChunkProcessor<'gpu> {
         self.gpu
             .queue
             .write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
-        let time = self.gpu.dispatch(
+        self.gpu_time += self.gpu.dispatch(
             &self.pipeline,
             &[&self.nodes, &self.edges, &self.params],
             gpu::group_count(count as u32, WORKGROUP_SIZE),
@@ -139,7 +136,14 @@ impl<'gpu> ChunkProcessor<'gpu> {
                 .into());
             }
         }
-        Ok(time)
+        Ok(())
+    }
+
+    /// Total GPU time of every chunk processed so far (wall-clock time of each dispatch if the
+    /// device has no timestamp queries).
+    #[must_use]
+    pub fn gpu_time(&self) -> Duration {
+        self.gpu_time
     }
 }
 

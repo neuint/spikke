@@ -82,6 +82,7 @@ fn all_tiers_write_identical_files() {
     assert!(bytes_a == bytes_b, "gpu and ram tier files differ");
     assert!(bytes_a == bytes_c, "gpu and file tier files differ");
     assert_eq!(bytes_a[12..16], [0, 0, 0, 0], "status must be complete");
+    assert_success_with(&output, "nodes processed (GPU time ");
     assert_eq!(node_word(&bytes_a, 1000, 0), 1000);
     assert_eq!(node_word(&bytes_a, 1000, 1), 1);
 }

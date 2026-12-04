@@ -29,8 +29,14 @@ spikke info
 - **`PATH`** processes an existing graph file and overwrites it in place.
 - **`SIZE`** is bytes or a number with a `K`, `M` or `G` suffix (powers of 1024).
 
-Each run prints the GPU, the graph size and the plan (tier, chunk size, chunk count) on stdout;
-warnings, progress bars and errors go to stderr.
+Each run prints the GPU, the graph size and the plan (tier, chunk size, chunk count) on stdout,
+and at the end a summary with the total GPU time of the chunks:
+
+```
+done: big.bin overwritten in 4m 46s, all 400000000 nodes processed (GPU time 1m 12s)
+```
+
+Warnings, progress bars and errors go to stderr.
 
 ## Budgets and tiers
 

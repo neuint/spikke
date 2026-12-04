@@ -187,9 +187,10 @@ fn create(shape: Shape, out: &Path, options: &Options) -> gpu::Result<()> {
         Tier::File => create_in_file(&mut processor, shape, plan, out, &interrupt)?,
     }
     println!(
-        "done: {shown} written in {:.1?}, all {} nodes processed",
-        start.elapsed(),
-        shape.nodes
+        "done: {shown} written in {}, all {} nodes processed (GPU time {})",
+        progress::human_duration(start.elapsed()),
+        shape.nodes,
+        progress::human_duration(processor.gpu_time())
     );
     Ok(())
 }
@@ -289,9 +290,10 @@ fn process_in_place(path: &Path, options: &Options) -> gpu::Result<()> {
         })?,
     }
     println!(
-        "done: {shown} overwritten in {:.1?}, all {} nodes processed",
-        start.elapsed(),
-        shape.nodes
+        "done: {shown} overwritten in {}, all {} nodes processed (GPU time {})",
+        progress::human_duration(start.elapsed()),
+        shape.nodes,
+        progress::human_duration(processor.gpu_time())
     );
     Ok(())
 }
