@@ -162,3 +162,12 @@ tests/cli.rs           end-to-end tests of the binary (need a GPU adapter)
   shader. Chunks hold an even number of nodes so that chunk boundaries never split a word.
 - Timestamp queries are optional. Intel and AMD GPUs on macOS don't have them, so times there
   are wall-clock (submit to completion) and include submit overhead.
+
+## License
+
+Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
+[MIT license](LICENSE-MIT), at your option.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in
+this project, as defined in the Apache-2.0 license, shall be dual licensed as above, without any
+additional terms or conditions.

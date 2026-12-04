@@ -2,6 +2,7 @@
 name = "spikke"
 version = "0.1.0"
 edition = "2024"
+license = "MIT OR Apache-2.0"
 
 [dependencies]
 # Rust implementation of the WebGPU API; uses Metal on macOS, Vulkan/DX12
