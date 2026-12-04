@@ -1,4 +1,4 @@
-//! Thin layer over `wgpu` (WebGPU) that every sample shares: adapter and
+//! Thin layer over `wgpu` (WebGPU) for the compute job: adapter and
 //! device selection, compute pipeline creation with readable shader errors,
 //! buffer helpers, and GPU-side timing of a dispatch.
 //!
@@ -20,13 +20,6 @@ use wgpu::{
 };
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-
-/// Workgroup counts for one dispatch, per dimension.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Workgroups {
-    pub x: u32,
-    pub y: u32,
-}
 
 /// One WebGPU device with its queue, and whether it can time dispatches with
 /// timestamp queries.
@@ -56,12 +49,12 @@ impl Gpu {
         } else {
             Features::empty()
         };
-        // Default limits: what every WebGPU implementation guarantees, so the
-        // samples run anywhere (e.g. 256 invocations per workgroup).
+        // The adapter's own limits, not WebGPU's portable defaults: buffers
+        // scale with the CLI arguments, so allow as much as the hardware does.
         let (device, queue) = pollster::block_on(adapter.request_device(&DeviceDescriptor {
             label: Some("spikke"),
             required_features,
-            required_limits: Limits::default(),
+            required_limits: adapter.limits(),
             ..Default::default()
         }))?;
         Ok(Self {
@@ -106,24 +99,24 @@ impl Gpu {
         Ok(pipeline)
     }
 
-    /// Storage buffer initialised with a copy of `data`. Whether a shader may
-    /// write it is declared in WGSL (`var<storage, read>` or `read_write`).
-    pub fn storage_from<T: Pod>(&self, data: &[T]) -> Buffer {
-        self.device.create_buffer_init(&BufferInitDescriptor {
+    /// Zero-filled storage buffer of at least `bytes` bytes (WebGPU zeroes new
+    /// buffers). The size is rounded up to a multiple of 4, as storage
+    /// bindings require; fails if it exceeds the device's binding limit.
+    pub fn storage(&self, bytes: u64) -> Result<Buffer> {
+        let size = bytes.next_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT);
+        let limits = self.device.limits();
+        let max = limits
+            .max_storage_buffer_binding_size
+            .min(limits.max_buffer_size);
+        if size == 0 || size > max {
+            return Err(format!("storage buffer of {size} bytes is outside 1..={max}").into());
+        }
+        Ok(self.device.create_buffer(&BufferDescriptor {
             label: None,
-            contents: bytemuck::cast_slice(data),
-            usage: BufferUsages::STORAGE | BufferUsages::COPY_SRC,
-        })
-    }
-
-    /// Zero-filled storage buffer of `len` elements (WebGPU zeroes new buffers).
-    pub fn storage<T: Pod>(&self, len: usize) -> Buffer {
-        self.device.create_buffer(&BufferDescriptor {
-            label: None,
-            size: (len * size_of::<T>()) as u64,
+            size,
             usage: BufferUsages::STORAGE | BufferUsages::COPY_SRC,
             mapped_at_creation: false,
-        })
+        }))
     }
 
     /// Uniform buffer holding `params`, a `#[repr(C)]` struct matching the
@@ -136,15 +129,29 @@ impl Gpu {
         })
     }
 
-    /// Runs `pipeline` once, binding `buffers[i]` to `@group(0) @binding(i)`,
-    /// waits for it, and returns its GPU execution time (wall-clock time of
-    /// submit-to-completion if the device has no timestamp queries).
+    /// Runs `workgroups` workgroups of `pipeline` once, binding `buffers[i]` to
+    /// `@group(0) @binding(i)`, waits for it, and returns its GPU execution
+    /// time (wall-clock time of submit-to-completion if the device has no
+    /// timestamp queries).
+    ///
+    /// Past the per-dimension limit (usually 65 535) the workgroups are spread
+    /// over a 2D grid, so shaders must use the flat index
+    /// `gid.x + gid.y * num_workgroups.x * WORKGROUP_SIZE` and guard it with
+    /// `if (i < n)`: the grid may hold up to one row of extra workgroups.
     pub fn dispatch(
         &self,
         pipeline: &ComputePipeline,
         buffers: &[&Buffer],
-        workgroups: Workgroups,
+        workgroups: u32,
     ) -> Result<Duration> {
+        let max = self.device.limits().max_compute_workgroups_per_dimension;
+        let x = workgroups.min(max);
+        let y = workgroups.div_ceil(x);
+        if y > max {
+            return Err(
+                format!("{workgroups} workgroups exceed the device limit of {max}²").into(),
+            );
+        }
         let scope = self.device.push_error_scope(ErrorFilter::Validation);
 
         let entries: Vec<BindGroupEntry> = buffers
@@ -176,7 +183,7 @@ impl Gpu {
             });
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, &bind_group, &[]);
-            pass.dispatch_workgroups(workgroups.x, workgroups.y, 1);
+            pass.dispatch_workgroups(x, y, 1);
         }
         if let Some(timer) = &timer {
             encoder.resolve_query_set(&timer.queries, 0..2, &timer.resolved, 0);
@@ -268,15 +275,11 @@ struct Timer {
     resolved: Buffer,
 }
 
-/// Number of workgroups of `size` invocations needed to cover `n` items.
+/// Number of workgroups of `size` invocations needed to cover `n` invocations.
 /// Shaders guard with `if (i < n)` for the padding in the last workgroup.
 ///
-/// # Panics
-///
-/// If the count doesn't fit in `u32`; dispatch limits are far lower anyway.
-pub fn group_count(n: usize, size: usize) -> u32 {
-    let count = n.div_ceil(size);
-    u32::try_from(count).unwrap_or_else(|_| panic!("{count} workgroups don't fit in u32"))
+pub fn group_count(n: u32, size: u32) -> u32 {
+    n.div_ceil(size)
 }
 
 /// Prints every adapter wgpu can see; handy for checking the driver setup.
@@ -287,17 +290,62 @@ pub fn print_adapters() -> Result<()> {
     if adapters.is_empty() {
         return Err("no WebGPU adapter found".into());
     }
+    let defaults = Limits::default();
     for (i, adapter) in adapters.iter().enumerate() {
         let limits = adapter.limits();
         println!("Adapter {i}: {}", describe_adapter(&adapter.get_info()));
         println!(
-            "  max workgroup invocations {}, max storage binding {} MiB, timestamp queries: {}",
-            limits.max_compute_invocations_per_workgroup,
-            limits.max_storage_buffer_binding_size / (1024 * 1024),
-            adapter.features().contains(Features::TIMESTAMP_QUERY),
+            "  timestamp queries: {}",
+            adapter.features().contains(Features::TIMESTAMP_QUERY)
         );
+        println!(
+            "  {:<40} {:>14} {:>14}",
+            "limit", "this adapter", "WebGPU default"
+        );
+        #[rustfmt::skip]
+        let rows: [(&str, u64, u64, Unit); 10] = [
+            ("max_buffer_size", limits.max_buffer_size, defaults.max_buffer_size, Unit::Bytes),
+            ("max_storage_buffer_binding_size", limits.max_storage_buffer_binding_size, defaults.max_storage_buffer_binding_size, Unit::Bytes),
+            ("max_uniform_buffer_binding_size", limits.max_uniform_buffer_binding_size, defaults.max_uniform_buffer_binding_size, Unit::Bytes),
+            ("max_storage_buffers_per_shader_stage", limits.max_storage_buffers_per_shader_stage.into(), defaults.max_storage_buffers_per_shader_stage.into(), Unit::Count),
+            ("max_compute_workgroup_storage_size", limits.max_compute_workgroup_storage_size.into(), defaults.max_compute_workgroup_storage_size.into(), Unit::Bytes),
+            ("max_compute_invocations_per_workgroup", limits.max_compute_invocations_per_workgroup.into(), defaults.max_compute_invocations_per_workgroup.into(), Unit::Count),
+            ("max_compute_workgroup_size_x", limits.max_compute_workgroup_size_x.into(), defaults.max_compute_workgroup_size_x.into(), Unit::Count),
+            ("max_compute_workgroups_per_dimension", limits.max_compute_workgroups_per_dimension.into(), defaults.max_compute_workgroups_per_dimension.into(), Unit::Count),
+            ("min_storage_buffer_offset_alignment", limits.min_storage_buffer_offset_alignment.into(), defaults.min_storage_buffer_offset_alignment.into(), Unit::Bytes),
+            ("max_bind_groups", limits.max_bind_groups.into(), defaults.max_bind_groups.into(), Unit::Count),
+        ];
+        for (name, value, default, unit) in rows {
+            println!(
+                "  {name:<40} {:>14} {:>14}",
+                unit.format(value),
+                unit.format(default)
+            );
+        }
     }
     Ok(())
+}
+
+/// How `print_adapters` shows a limit's value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Unit {
+    Bytes,
+    Count,
+}
+
+impl Unit {
+    fn format(self, value: u64) -> String {
+        const KIB: u64 = 1024;
+        const MIB: u64 = 1024 * KIB;
+        const GIB: u64 = 1024 * MIB;
+        match self {
+            Unit::Count => value.to_string(),
+            Unit::Bytes if value >= GIB => format!("{:.2} GiB", value as f64 / GIB as f64),
+            Unit::Bytes if value >= MIB => format!("{:.0} MiB", value as f64 / MIB as f64),
+            Unit::Bytes if value >= KIB => format!("{:.0} KiB", value as f64 / KIB as f64),
+            Unit::Bytes => format!("{value} B"),
+        }
+    }
 }
 
 fn describe_adapter(info: &AdapterInfo) -> String {

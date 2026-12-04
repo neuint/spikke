@@ -1,14 +1,14 @@
-//! WebGPU (wgpu) parallel-computation samples.
+//! WebGPU (wgpu) compute job.
 //!
 //!   cargo run --release -- info          # list adapters
-//!   cargo run --release -- all           # run every sample
-//!   cargo run --release -- matmul saxpy  # run selected samples
+//!   cargo run --release -- NODES EDGES   # EDGES = edges per node
 
+mod compute;
 mod gpu;
-mod samples;
 
 use std::process::ExitCode;
 
+use compute::Args;
 use gpu::Gpu;
 
 fn main() -> ExitCode {
@@ -23,47 +23,41 @@ fn main() -> ExitCode {
 }
 
 fn run(args: &[String]) -> gpu::Result<()> {
-    if args.is_empty() || args.iter().any(|a| a == "-h" || a == "--help") {
-        print_usage();
-        return Ok(());
-    }
-    if args.iter().any(|a| a == "info") {
-        return gpu::print_adapters();
-    }
-
-    let selected: Vec<&samples::Sample> = if args.iter().any(|a| a == "all") {
-        samples::ALL.iter().collect()
-    } else {
-        args.iter()
-            .map(|name| {
-                samples::ALL
-                    .iter()
-                    .find(|s| s.name == name)
-                    .ok_or_else(|| format!("unknown sample '{name}' (try --help)"))
-            })
-            .collect::<Result<_, _>>()?
-    };
-
-    let gpu = Gpu::try_new()?;
-    println!("Using {}\n", gpu.describe());
-
-    let mut failed = 0;
-    for sample in selected {
-        println!("[{}] {}", sample.name, sample.about);
-        if let Err(err) = (sample.run)(&gpu) {
-            println!("  FAILED: {err}");
-            failed += 1;
+    match args {
+        [] => print_usage(),
+        [flag] if flag == "-h" || flag == "--help" => print_usage(),
+        [command] if command == "info" => return gpu::print_adapters(),
+        [nodes, edges] => {
+            let args = Args {
+                nodes: parse_positive("NODES", nodes)?,
+                edges_per_node: parse_positive("EDGES", edges)?,
+            };
+            let gpu = Gpu::try_new()?;
+            println!("Using {}", gpu.describe());
+            compute::run(&gpu, args)?;
         }
-    }
-    if failed > 0 {
-        return Err(format!("{failed} sample(s) failed").into());
+        _ => return Err("expected two arguments, NODES and EDGES (try --help)".into()),
     }
     Ok(())
 }
 
-fn print_usage() {
-    println!("usage: spikke <info | all | SAMPLE...>\n\nsamples:");
-    for s in samples::ALL {
-        println!("  {:<12} {}", s.name, s.about);
+fn parse_positive(name: &str, value: &str) -> gpu::Result<u32> {
+    match value.parse::<u32>() {
+        Ok(parsed) if parsed > 0 => Ok(parsed),
+        _ => Err(format!(
+            "{name} must be a whole number from 1 to {}, got '{value}'",
+            u32::MAX
+        )
+        .into()),
     }
+}
+
+fn print_usage() {
+    println!(
+        "usage: spikke NODES EDGES\n       spikke info\n\n\
+         NODES  number of nodes; one shader invocation per node\n\
+         EDGES  edges per node\n\n\
+         Allocates 12 bytes per node and 14 bytes per edge (12*NODES and\n\
+         14*NODES*EDGES bytes), then runs NODES invocations."
+    );
 }

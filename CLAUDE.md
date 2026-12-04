@@ -9,10 +9,15 @@ Guidance for Claude Code (and humans) working in this repository.
 not a library: API-design rules below are strong recommendations, and
 simplicity beats generality.
 
-- `shaders/*.wgsl`: WGSL compute shaders, embedded with `include_str!`.
+Given `NODES` and `EDGES` (edges per node) on the command line, it allocates
+a node buffer of `12 * NODES` bytes (one 12-byte record per node) and an edge
+buffer of `14 * NODES * EDGES` bytes (`EDGES` 14-byte records per node), and
+runs `NODES` shader invocations, one per node.
+
+- `shaders/compute.wgsl`: the compute shader, embedded with `include_str!`.
+- `src/compute.rs`: host side of the job (buffers, dispatch, result check).
 - `src/gpu.rs`: shared host code (adapter and device pick, pipeline build with
   shader diagnostics, buffer helpers, timed dispatch).
-- `src/samples/`: one host-side driver per shader; `mod.rs` holds the registry.
 - `src/main.rs`: CLI.
 
 ## Commands
@@ -20,13 +25,14 @@ simplicity beats generality.
 ```bash
 cargo build --release
 cargo run --release -- info     # list WebGPU adapters
-cargo run --release -- all      # run all samples (each checks against CPU)
+cargo run --release -- 1000 3   # 1000 nodes, 3 edges per node
 cargo fmt
 cargo clippy --release -- -D warnings
 ```
 
-Before calling work done: `cargo fmt`, `cargo clippy` clean, and
-`cargo run --release -- all` exits 0.
+Before calling work done: `cargo fmt`, `cargo clippy` clean, and the job
+exits 0 for small, odd and large sizes (e.g. `1 1`, `1000 3`,
+`50000001 3`).
 
 ## Commit messages
 
@@ -40,29 +46,32 @@ with a scope: `<type>(<scope>): <message>`.
 - Message: imperative, lower case, no trailing period, subject ≤ 72 chars.
 - Breaking change: `!` after the type (`feat!: …`) and a `BREAKING CHANGE:`
   line in the body.
-- Examples: `feat(samples): add prefix-sum shader`,
+- Examples: `feat(compute): fill node records`,
   `fix(gpu): fall back to wall-clock timing without timestamp queries`,
-  `docs: describe WebGPU default limits in README`.
+  `docs: describe buffer layout in README`.
 
 ## WebGPU conventions
 
-- Stay within WebGPU's **default limits** (`Limits::default()`), so samples
-  run on any implementation: at most 256 invocations per workgroup, 65 535
-  workgroups per dimension, 128 MiB per storage binding.
+- The device gets the **adapter's own limits**, not WebGPU's portable
+  defaults, because buffers grow with the node and edge counts. Check sizes against
+  `device.limits()` and return an error; never let wgpu's validation panic.
 - Optional features (such as `TIMESTAMP_QUERY`) must have a fallback.
-- Dispatch `gpu::group_count(n, size)` workgroups; every shader guards with
-  `if (i < n)` or equivalent.
-- Workgroup barriers must be in uniform control flow: every invocation reaches
-  them (pad edge tiles with zeros instead of returning early).
-- Workgroup-memory reductions need a power-of-two workgroup size.
+- Dispatch `gpu::group_count(n, WORKGROUP_SIZE)` workgroups. `Gpu::dispatch`
+  spreads them over a 2D grid past 65 535, so shaders use the flat index
+  `gid.x + gid.y * num_workgroups.x * WORKGROUP_SIZE` and guard `if (i < n)`.
+- Storage arrays are `u32` words, but the 14-byte edge records aren't
+  word-aligned: neighbouring edges share a word. Writes to a shared word
+  from different invocations race; use atomics or give each invocation whole
+  words.
+- Workgroup barriers must be in uniform control flow: every invocation
+  reaches them.
 - Pass compile-time constants as WGSL `override` constants through
-  `Gpu::pipeline` (`&[("TILE", 16.0)]`), with a default in the shader.
+  `Gpu::pipeline` (`&[("WORKGROUP_SIZE", 256.0)]`), with a default in the
+  shader.
 - Scalars go in a uniform params struct: `#[repr(C)]` + `bytemuck::Pod` in
   Rust, field for field the same as the WGSL struct.
-- Every sample verifies GPU output against a CPU reference and reports GPU
-  time from `Gpu::dispatch`. Compare floats with a tolerance, never `==`.
-- New sample: shader in `shaders/`, module in `src/samples/` exposing
-  `pub fn run(gpu: &Gpu) -> gpu::Result<()>`, entry in `samples::ALL`.
+- Check GPU output on the host and report GPU time from `Gpu::dispatch`.
+  Compare floats with a tolerance, never `==`.
 
 ## Rust style guide
 
