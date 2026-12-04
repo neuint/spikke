@@ -27,7 +27,8 @@ consecutive nodes are streamed through the GPU from RAM (`gpu`/`ram` tiers) or f
 - `src/gpu.rs`: shared host code (adapter and device pick, pipeline build with
   shader diagnostics, buffer helpers, timed dispatch).
 - `src/system.rs`: total RAM and free disk space.
-- `src/interrupt.rs`: Ctrl-C flag checked between chunks.
+- `src/interrupt.rs`: Ctrl-C: the stop flag checked between steps, and the file state a second
+  Ctrl-C cleans up or reports before it quits.
 - `src/progress.rs`: progress bars on stderr and byte formatting.
 - `tests/cli.rs`: end-to-end tests of the binary.
 
@@ -36,6 +37,8 @@ layout, so older files are refused instead of misread.
 
 Overwriting a user's file is the dangerous path: the status flag is set to "being written" and
 synced before the first data write, and cleared only after the final sync. Keep that order.
+Status changes go through `Interrupt` (`create_file`, `start_overwrite`, `complete_file`), so a
+second Ctrl-C reports or removes the file according to the status it really has.
 
 ## Commands
 
@@ -58,6 +61,8 @@ Test-only environment hooks (for the integration tests; never set them in real r
 - `SPIKKE_TEST_INTERRUPT_AFTER_CHUNKS=<k>` acts as Ctrl-C right after chunk step `k`. The file
   tier counts one step per chunk (read, processed and written back); the gpu and ram tiers count
   each chunk once when processed and once when written, so `k = 2n` lands after the last write.
+- `SPIKKE_TEST_QUIT_AFTER_CHUNKS=<k>` acts as two Ctrl-Cs (a forced quit) right after chunk step
+  `k`, counted the same way.
 
 ## Commit messages
 

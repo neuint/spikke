@@ -24,8 +24,8 @@ spikke info
 
 - **`NODES EDGES [OUT]`** creates the graph file `OUT` (default `graph.bin`) with `NODES` nodes
   and `EDGES` edges per node, and processes every node. It refuses an `OUT` that already exists:
-  it never replaces a file you didn't name as input. If the run is interrupted or fails, the
-  incomplete `OUT` is deleted.
+  it never replaces a file you didn't name as input. If the run is interrupted (even by a second
+  Ctrl-C) or fails, the incomplete `OUT` is deleted.
 - **`PATH`** processes an existing graph file and overwrites it in place.
 - **`SIZE`** is bytes or a number with a `K`, `M` or `G` suffix (powers of 1024).
 
@@ -65,9 +65,13 @@ write is synced to disk. A file left with status "being written" is refused from
 chunk is processed, so a Ctrl-C before the warning leaves it unchanged. In the `file` tier the
 warning comes first.
 
-Ctrl-C stops after the current chunk (`interrupted: PATH is corrupted (k of n chunks done)` while
-overwriting); a second Ctrl-C exits at once. A Ctrl-C that comes after the last chunk is written
-doesn't discard the result: the run syncs, marks the file complete and finishes.
+**Ctrl-C.** The first Ctrl-C prints `stopping after the current step… (press Ctrl-C again to
+quit now)` at once, and the run stops after the current step (`interrupted: PATH unchanged`
+before the first write, `interrupted: PATH is corrupted (k of n chunks done)` while
+overwriting). A Ctrl-C that comes after the last chunk is written doesn't discard the result: the
+run syncs, marks the file complete and finishes. A second Ctrl-C quits at once (exit status 130):
+it deletes an incomplete new `OUT`, and for `PATH` it says whether the file is still unchanged or
+already corrupted.
 
 **Free disk space.** Overwriting needs free space at least the size of the file: on APFS, blocks
 shared with a snapshot (Time Machine takes local snapshots automatically) or a cloned copy get
@@ -129,7 +133,7 @@ src/
   gpu.rs               adapter/device pick, pipeline build (shader diagnostics on error),
                        buffer helpers, timed dispatch
   system.rs            total RAM and free disk space
-  interrupt.rs         Ctrl-C flag checked between chunks
+  interrupt.rs         Ctrl-C: stop flag checked between steps, cleanup on a second Ctrl-C
   progress.rs          progress bars and byte formatting
 tests/cli.rs           end-to-end tests of the binary (need a GPU adapter)
 ```

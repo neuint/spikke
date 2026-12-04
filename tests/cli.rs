@@ -438,3 +438,75 @@ fn interrupt_while_processing_new_file_writes_nothing() {
     assert_failure_with(&output, "interrupted: nothing was written");
     assert!(!out.exists(), "file was created");
 }
+
+/// What the first Ctrl-C prints at once.
+const STOPPING: &str = "stopping after the current step";
+
+/// Asserts that the run was quit by a second Ctrl-C (exit status 130) after acknowledging the
+/// first, and that its stderr contains `expected`.
+fn assert_quit_with(output: &Output, expected: &str) {
+    let stderr = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(130), "stderr:\n{stderr}");
+    assert!(
+        stderr.contains(STOPPING),
+        "missing {STOPPING:?} in:\n{stderr}"
+    );
+    assert!(
+        stderr.contains(expected),
+        "missing {expected:?} in:\n{stderr}"
+    );
+}
+
+#[test]
+fn first_interrupt_is_acknowledged_at_once() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let out = dir.path().join("n.bin");
+    let mut args = vec!["1001", "3", path_str(&out)];
+    args.extend(FILE_TIER);
+
+    let output = spikke(&args, &[("SPIKKE_TEST_INTERRUPT_AFTER_CHUNKS", "3")]);
+    assert_failure_with(&output, STOPPING);
+    assert_failure_with(&output, "press Ctrl-C again to quit now");
+}
+
+#[test]
+fn second_interrupt_removes_incomplete_new_file() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    for (tier, options, steps) in [("file", &FILE_TIER[..], "3"), ("ram", &RAM_TIER[..], "16")] {
+        let out = dir.path().join(format!("{tier}.bin"));
+        let mut args = vec!["1001", "3", path_str(&out)];
+        args.extend(options);
+        let output = spikke(&args, &[("SPIKKE_TEST_QUIT_AFTER_CHUNKS", steps)]);
+        assert_quit_with(&output, "was not created");
+        assert!(
+            !out.exists(),
+            "{tier} tier: incomplete file was left behind"
+        );
+    }
+}
+
+#[test]
+fn second_interrupt_while_overwriting_reports_corrupted_file() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let g = dir.path().join("g.bin");
+    create_graph(&g);
+    let mut args = vec![path_str(&g)];
+    args.extend(FILE_TIER);
+
+    let output = spikke(&args, &[("SPIKKE_TEST_QUIT_AFTER_CHUNKS", "3")]);
+    assert_quit_with(&output, "g.bin is corrupted");
+    assert_eq!(fs::read(&g).expect("read")[12], 1, "status must stay 1");
+}
+
+#[test]
+fn second_interrupt_before_overwrite_reports_unchanged_file() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let g = dir.path().join("g.bin");
+    let before = create_graph(&g);
+    let mut args = vec![path_str(&g)];
+    args.extend(RAM_TIER);
+
+    let output = spikke(&args, &[("SPIKKE_TEST_QUIT_AFTER_CHUNKS", "1")]);
+    assert_quit_with(&output, "g.bin unchanged");
+    assert!(fs::read(&g).expect("read") == before, "file changed");
+}

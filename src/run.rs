@@ -203,14 +203,14 @@ fn create_from_ram(
     if outcome != Outcome::Finished {
         return Err("interrupted: nothing was written".into());
     }
-    let mut file = GraphFile::create_new(out, shape)?;
+    let mut file = interrupt.create_file(out, || GraphFile::create_new(out, shape))?;
     remove_on_error(out, || {
         let outcome = write_sections(&mut file, plan, Phase::Writing, &nodes, &edges, interrupt)?;
         if outcome != Outcome::Finished {
             return Err(format!("interrupted: {} was not created", out.display()).into());
         }
         file.sync()?;
-        file.set_status(Status::Complete)
+        interrupt.complete_file(|| file.set_status(Status::Complete))
     })
 }
 
@@ -222,14 +222,14 @@ fn create_in_file(
     out: &Path,
     interrupt: &Interrupt,
 ) -> gpu::Result<()> {
-    let mut file = GraphFile::create_new(out, shape)?;
+    let mut file = interrupt.create_file(out, || GraphFile::create_new(out, shape))?;
     remove_on_error(out, || {
         let outcome = process_in_file(processor, &mut file, plan, Phase::Writing, interrupt)?;
         if outcome != Outcome::Finished {
             return Err(format!("interrupted: {} was not created", out.display()).into());
         }
         file.sync()?;
-        file.set_status(Status::Complete)
+        interrupt.complete_file(|| file.set_status(Status::Complete))
     })
 }
 
@@ -271,6 +271,7 @@ fn process_in_place(path: &Path, options: &Options) -> gpu::Result<()> {
     }
 
     let interrupt = Interrupt::install()?;
+    interrupt.open_file(path);
     let start = Instant::now();
     let plan = &setup.plan;
     let mut processor = ChunkProcessor::try_new(&setup.gpu, shape, plan.chunk_nodes)?;
@@ -341,7 +342,7 @@ fn overwrite(
         return Err(format!("interrupted: {shown} unchanged").into());
     }
 
-    file.set_status(Status::Writing)?;
+    interrupt.start_overwrite(|| file.set_status(Status::Writing))?;
     let corrupted = |err: Box<dyn Error>| format!("{err}; {shown} is corrupted");
     let outcome = write(file).map_err(corrupted)?;
     if let Outcome::Interrupted { chunks_done } = outcome {
@@ -352,7 +353,9 @@ fn overwrite(
         .into());
     }
     file.sync().map_err(corrupted)?;
-    file.set_status(Status::Complete).map_err(corrupted)?;
+    interrupt
+        .complete_file(|| file.set_status(Status::Complete))
+        .map_err(corrupted)?;
     Ok(())
 }
 
