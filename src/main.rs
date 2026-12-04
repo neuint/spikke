@@ -4,6 +4,8 @@
 //!   cargo run --release -- NODES EDGES   # EDGES = edges per node
 
 mod compute;
+#[allow(dead_code)] // wired up in Task 6
+mod format;
 mod gpu;
 
 use std::process::ExitCode;
