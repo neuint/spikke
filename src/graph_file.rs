@@ -74,6 +74,10 @@ impl GraphFile {
             .and_then(|()| {
                 file.set_len(shape.file_len())
                     .map_err(|e| format!("setting length of {shown} to {}: {e}", shape.file_len()))
+            })
+            .and_then(|()| {
+                file.sync_data()
+                    .map_err(|e| format!("syncing {shown}: {e}"))
             });
         if let Err(msg) = setup {
             drop(file);
