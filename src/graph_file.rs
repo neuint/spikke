@@ -296,7 +296,8 @@ mod tests {
         drop(GraphFile::create_new(&path, shape()).expect("create"));
         let err = GraphFile::open(&path).expect_err("must fail");
         assert!(
-            err.to_string().contains("interrupted while overwriting"),
+            err.to_string()
+                .contains("interrupted while writing this file"),
             "{err}"
         );
     }

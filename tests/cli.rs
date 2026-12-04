@@ -279,7 +279,7 @@ fn refuses_damaged_files() {
             bytes[0..8].copy_from_slice(b"NOTSPIKE");
             bytes
         }),
-        ("interrupted while overwriting", {
+        ("interrupted while writing this file", {
             let mut bytes = good.clone();
             bytes[12] = 1;
             bytes
@@ -321,8 +321,14 @@ fn refuses_read_only_file() {
     let g = dir.path().join("g.bin");
     let before = create_graph(&g);
     fs::set_permissions(&g, fs::Permissions::from_mode(0o444)).expect("chmod");
+    if fs::OpenOptions::new().write(true).open(&g).is_ok() {
+        // Running as root: permissions don't stop writes, so there is nothing to test.
+        return;
+    }
 
-    assert_failure_with(&spikke(&[path_str(&g)], &[]), "g.bin");
+    let output = spikke(&[path_str(&g)], &[]);
+    assert_failure_with(&output, "opening ");
+    assert_failure_with(&output, "g.bin: Permission denied");
     assert!(fs::read(&g).expect("read") == before, "file changed");
 }
 
@@ -336,11 +342,16 @@ fn interrupt_during_overwrite_marks_file_corrupted() {
 
     let output = spikke(&args, &[("SPIKKE_TEST_INTERRUPT_AFTER_CHUNKS", "3")]);
     assert_failure_with(&output, "is corrupted (3 of 14 chunks done)");
-    assert_eq!(fs::read(&g).expect("read")[12], 1, "status must stay 1");
+    let bytes = fs::read(&g).expect("read");
+    assert_eq!(bytes[12], 1, "status must stay 1");
+    // Chunks hold 74 nodes: the first three were processed again, the rest not.
+    for (node, runs) in [(0, 2), (221, 2), (222, 1), (1000, 1)] {
+        assert_eq!(node_word(&bytes, node, 1), runs, "run count of node {node}");
+    }
 
     assert_failure_with(
         &spikke(&[path_str(&g)], &[]),
-        "interrupted while overwriting",
+        "interrupted while writing this file",
     );
 }
 
@@ -533,4 +544,14 @@ fn refuses_file_in_use_by_another_run() {
 
     drop(held);
     assert_overwrote(&spikke(&[path_str(&g)], &[]));
+}
+
+#[test]
+fn refuses_directory_as_path() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let folder = dir.path().join("graphs");
+    fs::create_dir(&folder).expect("mkdir");
+
+    let output = spikke(&[path_str(&folder)], &[]);
+    assert_failure_with(&output, "graphs: Is a directory");
 }

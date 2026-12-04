@@ -256,7 +256,7 @@ impl fmt::Display for FormatError {
             ),
             FormatError::Interrupted => write!(
                 f,
-                "an earlier run was interrupted while overwriting this file; its contents are \
+                "an earlier run was interrupted while writing this file; its contents are \
                  corrupted"
             ),
         }
@@ -336,7 +336,10 @@ mod tests {
         bytes[12..16].copy_from_slice(&1u32.to_le_bytes());
         let err = Header::decode(&bytes, len).unwrap_err();
         assert_eq!(err, FormatError::Interrupted);
-        assert!(err.to_string().contains("interrupted while overwriting"));
+        assert!(
+            err.to_string()
+                .contains("interrupted while writing this file")
+        );
 
         let mut bytes = valid;
         bytes[12..16].copy_from_slice(&7u32.to_le_bytes());

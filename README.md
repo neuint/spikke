@@ -66,18 +66,18 @@ WARNING: PATH is now being overwritten. Interrupting (Ctrl-C, crash, power loss)
 ```
 
 and sets the file's status to "being written"; it sets it back to "complete" only after the last
-write is synced to disk. A file left with status "being written" is refused from then on
-("interrupted while overwriting"). In the `gpu` and `ram` tiers the file is only read until every
-chunk is processed, so a Ctrl-C before the warning leaves it unchanged. In the `file` tier the
-warning comes first.
+write is synced to disk. A file left with status "being written" is refused from then on ("an
+earlier run was interrupted while writing this file"); so is a new `OUT` left behind by a crash.
+In the `gpu` and `ram` tiers the file is only read until every chunk is processed, so a Ctrl-C
+before the warning leaves it unchanged. In the `file` tier the warning comes first.
 
 **Ctrl-C.** The first Ctrl-C prints `stopping after the current step… (press Ctrl-C again to
-quit now)` at once, and the run stops after the current step (`interrupted: PATH unchanged`
-before the first write, `interrupted: PATH is corrupted (k of n chunks done)` while
-overwriting). A Ctrl-C that comes after the last chunk is written doesn't discard the result: the
-run syncs, marks the file complete and finishes. A second Ctrl-C quits at once (exit status 130):
-it deletes an incomplete new `OUT`, and for `PATH` it says whether the file is still unchanged or
-already corrupted.
+quit now)` at once, and the run stops before its next step: a 64 MiB slice of reading or
+writing, or a chunk on the GPU. It then says `interrupted: PATH unchanged` before the first
+write, or `interrupted: PATH is corrupted (k of n chunks done)` while overwriting. A Ctrl-C that
+comes after the last chunk is written doesn't discard the result: the run syncs, marks the file
+complete and finishes. A second Ctrl-C quits at once (exit status 130): it deletes an incomplete
+new `OUT`, and for `PATH` it says whether the file is still unchanged or already corrupted.
 
 **Free disk space.** Overwriting needs free space at least the size of the file: on APFS, blocks
 shared with a snapshot (Time Machine takes local snapshots automatically) or a cloned copy get
@@ -85,8 +85,7 @@ new blocks when overwritten, so the disk could fill midway and leave the file co
 can't cheaply tell whether snapshots exist, so with less free space it refuses:
 
 ```
-big.bin needs up to 116.9 GB free to be overwritten safely (macOS snapshots can keep the old
-blocks); 92.0 GB free. Free up space, or pass --allow-low-disk to overwrite anyway.
+error: big.bin needs up to 116.9 GB free to be overwritten safely (macOS snapshots can keep the old blocks); 92.0 GB free. Free up space, or pass --allow-low-disk to overwrite anyway.
 ```
 
 `--allow-low-disk` overwrites anyway; the warning then adds that the disk may also fill up. A new

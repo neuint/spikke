@@ -208,7 +208,8 @@ pub fn plan(shape: Shape, limits: &GpuLimits, budgets: &Budgets) -> gpu::Result<
                     budgets.gpu_bytes
                 ),
                 Bound::Ram => format!(
-                    "one node needs {} bytes of host memory, more than the RAM budget of {}",
+                    "one node needs {} bytes of host memory, more than the RAM budget of {} \
+                     (pass --ram-budget)",
                     host_bytes(Tier::File),
                     budgets.ram_bytes
                 ),
@@ -394,6 +395,7 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(err.contains("RAM budget"), "{err}");
+        assert!(err.contains("(pass --ram-budget)"), "{err}");
     }
 
     #[test]
