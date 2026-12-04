@@ -1,0 +1,255 @@
+//! Command-line parsing: turns the argument list into a [`Command`], without touching the disk.
+
+use std::path::PathBuf;
+
+use crate::format::Shape;
+use crate::gpu;
+
+/// Output file used by the `NODES EDGES` form when no path is given.
+const DEFAULT_OUT: &str = "graph.bin";
+
+/// Settings shared by the commands that run a job.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct Options {
+    /// Cap on host memory per chunk, in bytes (`--ram-budget`).
+    pub ram_budget: Option<u64>,
+    /// Cap on GPU memory per chunk, in bytes (`--gpu-budget`).
+    pub gpu_budget: Option<u64>,
+    /// Proceed in place even when free disk space is low (`--allow-low-disk`).
+    pub allow_low_disk: bool,
+}
+
+/// What the user asked for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Command {
+    /// Print usage.
+    Help,
+    /// List the WebGPU adapters.
+    Info,
+    /// Create a new graph file of the given shape and process it.
+    New {
+        /// Node and edge counts.
+        shape: Shape,
+        /// File to create.
+        out: PathBuf,
+        /// Budgets.
+        options: Options,
+    },
+    /// Process an existing graph file in place.
+    Process {
+        /// File to overwrite.
+        path: PathBuf,
+        /// Budgets and disk-space override.
+        options: Options,
+    },
+}
+
+/// Parses the arguments after the program name. Flags may appear anywhere.
+pub fn parse(args: &[String]) -> gpu::Result<Command> {
+    let mut options = Options::default();
+    let mut seen_ram = false;
+    let mut seen_gpu = false;
+    let mut positionals: Vec<&str> = Vec::new();
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        match arg.as_str() {
+            "-h" | "--help" => return Ok(Command::Help),
+            "--ram-budget" | "--gpu-budget" => {
+                let (seen, slot) = if arg == "--ram-budget" {
+                    (&mut seen_ram, &mut options.ram_budget)
+                } else {
+                    (&mut seen_gpu, &mut options.gpu_budget)
+                };
+                if *seen {
+                    return Err(format!("{arg} given more than once (try --help)").into());
+                }
+                *seen = true;
+                let value = iter
+                    .next()
+                    .ok_or_else(|| format!("{arg} needs a SIZE (try --help)"))?;
+                *slot = Some(parse_size(value).map_err(|err| format!("{arg}: {err}"))?);
+            }
+            "--allow-low-disk" => {
+                if options.allow_low_disk {
+                    return Err("--allow-low-disk given more than once (try --help)".into());
+                }
+                options.allow_low_disk = true;
+            }
+            flag if flag.starts_with("--") => {
+                return Err(format!("unknown option '{flag}' (try --help)").into());
+            }
+            other => positionals.push(other),
+        }
+    }
+
+    match positionals.as_slice() {
+        [] => Ok(Command::Help),
+        ["info"] => Ok(Command::Info),
+        [path] => Ok(Command::Process {
+            path: PathBuf::from(path),
+            options,
+        }),
+        [nodes, edges] | [nodes, edges, _] => {
+            if options.allow_low_disk {
+                return Err(
+                    "--allow-low-disk only applies when overwriting a file in place".into(),
+                );
+            }
+            let shape = Shape::try_new(parse_count("NODES", nodes)?, parse_count("EDGES", edges)?)?;
+            let out = PathBuf::from(positionals.get(2).copied().unwrap_or(DEFAULT_OUT));
+            Ok(Command::New {
+                shape,
+                out,
+                options,
+            })
+        }
+        _ => Err("expected NODES EDGES [OUT], FILE, or info (try --help)".into()),
+    }
+}
+
+fn parse_count(name: &str, text: &str) -> gpu::Result<u64> {
+    match text.parse::<u64>() {
+        Ok(count) if count > 0 => Ok(count),
+        _ => Err(format!("{name} must be a whole number of at least 1, got '{text}'").into()),
+    }
+}
+
+/// Parses a size: plain bytes, or a number with a `K`, `M` or `G` suffix (powers of 1024, case
+/// insensitive). Zero, overflow and anything else are errors.
+pub fn parse_size(text: &str) -> gpu::Result<u64> {
+    let bad = || format!("size must be bytes or a number with K, M or G suffix, got '{text}'");
+    let (digits, multiplier) = match text.chars().last().map(|c| c.to_ascii_uppercase()) {
+        Some('K') => (&text[..text.len() - 1], 1u64 << 10),
+        Some('M') => (&text[..text.len() - 1], 1 << 20),
+        Some('G') => (&text[..text.len() - 1], 1 << 30),
+        _ => (text, 1),
+    };
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(bad().into());
+    }
+    let value: u64 = digits.parse().map_err(|_| bad())?;
+    match value.checked_mul(multiplier) {
+        Some(bytes) if bytes > 0 => Ok(bytes),
+        Some(_) => Err(format!("size must be at least 1 byte, got '{text}'").into()),
+        None => Err(format!("size '{text}' is too large").into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    fn shape(nodes: u64, edges: u64) -> Shape {
+        Shape::try_new(nodes, edges).unwrap()
+    }
+
+    #[test]
+    fn parses_new_with_default_out() {
+        assert_eq!(
+            parse(&args(&["1000", "3"])).unwrap(),
+            Command::New {
+                shape: shape(1000, 3),
+                out: PathBuf::from("graph.bin"),
+                options: Options::default(),
+            }
+        );
+    }
+
+    #[test]
+    fn parses_new_with_out_and_budgets_anywhere() {
+        let got = parse(&args(&[
+            "--gpu-budget",
+            "4K",
+            "1000",
+            "3",
+            "a.bin",
+            "--ram-budget",
+            "16K",
+        ]))
+        .unwrap();
+        assert_eq!(
+            got,
+            Command::New {
+                shape: shape(1000, 3),
+                out: PathBuf::from("a.bin"),
+                options: Options {
+                    ram_budget: Some(16384),
+                    gpu_budget: Some(4096),
+                    allow_low_disk: false,
+                },
+            }
+        );
+    }
+
+    #[test]
+    fn parses_process_with_allow_low_disk() {
+        assert_eq!(
+            parse(&args(&["g.bin", "--allow-low-disk"])).unwrap(),
+            Command::Process {
+                path: PathBuf::from("g.bin"),
+                options: Options {
+                    allow_low_disk: true,
+                    ..Options::default()
+                },
+            }
+        );
+    }
+
+    #[test]
+    fn info_and_help() {
+        assert_eq!(parse(&args(&[])).unwrap(), Command::Help);
+        assert_eq!(parse(&args(&["-h"])).unwrap(), Command::Help);
+        assert_eq!(parse(&args(&["--help"])).unwrap(), Command::Help);
+        assert_eq!(parse(&args(&["info"])).unwrap(), Command::Info);
+    }
+
+    #[test]
+    fn rejects_bad_input() {
+        for bad in [
+            &["0", "3"][..],
+            &["10", "x"],
+            &["1", "2", "3", "4"],
+            &["1000", "3", "--allow-low-disk"],
+            &["g.bin", "--ram-budget"],
+            &["g.bin", "--ram-budget", "1K", "--ram-budget", "2K"],
+            &["g.bin", "--allow-low-disk", "--allow-low-disk"],
+            &["g.bin", "--ram-budget", "0"],
+        ] {
+            assert!(parse(&args(bad)).is_err(), "{bad:?} should fail");
+        }
+        let err = parse(&args(&["--foo", "g.bin"])).unwrap_err().to_string();
+        assert_eq!(err, "unknown option '--foo' (try --help)");
+        let err = parse(&args(&["x", "2"])).unwrap_err().to_string();
+        assert_eq!(err, "NODES must be a whole number of at least 1, got 'x'");
+        let err = parse(&args(&["18446744073709551615", "2"]))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("graph too large"), "{err}");
+    }
+
+    #[test]
+    fn sizes() {
+        assert_eq!(parse_size("512").unwrap(), 512);
+        assert_eq!(parse_size("4K").unwrap(), 4096);
+        assert_eq!(parse_size("16k").unwrap(), 16384);
+        assert_eq!(parse_size("2M").unwrap(), 2_097_152);
+        assert_eq!(parse_size("1G").unwrap(), 1_073_741_824);
+        for bad in [
+            "0",
+            "0K",
+            "G",
+            "",
+            "1T",
+            "1.5G",
+            "-1",
+            "+1K",
+            "99999999999G",
+        ] {
+            assert!(parse_size(bad).is_err(), "{bad:?} should fail");
+        }
+    }
+}

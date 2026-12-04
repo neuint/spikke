@@ -5,6 +5,8 @@
 
 #[allow(dead_code)] // wired up in Task 6
 mod chunk_processor;
+#[allow(dead_code)] // wired up in Task 6
+mod cli;
 mod compute;
 #[allow(dead_code)] // wired up in Task 6
 mod format;
