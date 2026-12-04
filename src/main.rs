@@ -3,6 +3,8 @@
 //!   cargo run --release -- info          # list adapters
 //!   cargo run --release -- NODES EDGES   # EDGES = edges per node
 
+#[allow(dead_code)] // wired up in Task 6
+mod chunk_processor;
 mod compute;
 #[allow(dead_code)] // wired up in Task 6
 mod format;

@@ -8,13 +8,14 @@
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use crate::plan::GpuLimits;
 use bytemuck::Pod;
 use wgpu::util::{BufferInitDescriptor, DeviceExt};
 use wgpu::{
     Adapter, AdapterInfo, BindGroupDescriptor, BindGroupEntry, Buffer, BufferDescriptor,
     BufferUsages, CommandEncoderDescriptor, ComputePassDescriptor, ComputePassTimestampWrites,
-    ComputePipeline, ComputePipelineDescriptor, Device, DeviceDescriptor, ErrorFilter, Features,
-    Instance, InstanceDescriptor, Limits, MapMode, PipelineCompilationOptions, PollType,
+    ComputePipeline, ComputePipelineDescriptor, Device, DeviceDescriptor, DeviceType, ErrorFilter,
+    Features, Instance, InstanceDescriptor, Limits, MapMode, PipelineCompilationOptions, PollType,
     PowerPreference, QuerySetDescriptor, QueryType, Queue, RequestAdapterOptions,
     ShaderModuleDescriptor, ShaderSource,
 };
@@ -114,7 +115,7 @@ impl Gpu {
         Ok(self.device.create_buffer(&BufferDescriptor {
             label: None,
             size,
-            usage: BufferUsages::STORAGE | BufferUsages::COPY_SRC,
+            usage: BufferUsages::STORAGE | BufferUsages::COPY_SRC | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         }))
     }
@@ -127,6 +128,68 @@ impl Gpu {
             contents: bytemuck::bytes_of(params),
             usage: BufferUsages::UNIFORM,
         })
+    }
+
+    /// Writes `data` at the start of `buffer`. A length that isn't a multiple
+    /// of 4 gets a zero-padded 4-byte tail, as `write_buffer` requires.
+    pub fn upload(&self, buffer: &Buffer, data: &[u8]) {
+        let whole = data.len() / 4 * 4;
+        if whole > 0 {
+            self.queue.write_buffer(buffer, 0, &data[..whole]);
+        }
+        if whole < data.len() {
+            let mut tail = [0u8; 4];
+            tail[..data.len() - whole].copy_from_slice(&data[whole..]);
+            self.queue.write_buffer(buffer, whole as u64, &tail);
+        }
+    }
+
+    /// Blocking copy of the first `out.len()` bytes of `buffer` into `out`.
+    pub fn read_into(&self, buffer: &Buffer, out: &mut [u8]) -> Result<()> {
+        if out.is_empty() {
+            return Ok(());
+        }
+        let size = (out.len() as u64).next_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT);
+        if size > buffer.size() {
+            return Err(format!("read of {size} bytes exceeds buffer of {}", buffer.size()).into());
+        }
+        let staging = self.device.create_buffer(&BufferDescriptor {
+            label: Some("readback"),
+            size,
+            usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut encoder = self
+            .device
+            .create_command_encoder(&CommandEncoderDescriptor::default());
+        encoder.copy_buffer_to_buffer(buffer, 0, &staging, 0, size);
+        self.queue.submit([encoder.finish()]);
+
+        let (sender, receiver) = mpsc::channel();
+        staging.map_async(MapMode::Read, .., move |result| {
+            // The receiver outlives the poll below, so the send can't fail.
+            let _ = sender.send(result);
+        });
+        self.device.poll(PollType::wait_indefinitely())?;
+        receiver.recv()??;
+        out.copy_from_slice(&staging.get_mapped_range(..)?[..out.len()]);
+        staging.unmap();
+        Ok(())
+    }
+
+    /// Limits for planning chunk sizes. Integrated GPUs and software adapters
+    /// share memory with the host.
+    #[allow(dead_code)] // wired up in Task 6
+    pub fn plan_limits(&self) -> GpuLimits {
+        let limits = self.device.limits();
+        GpuLimits::new(
+            limits.max_storage_buffer_binding_size,
+            limits.max_buffer_size,
+            matches!(
+                self.info.device_type,
+                DeviceType::IntegratedGpu | DeviceType::Cpu
+            ),
+        )
     }
 
     /// Runs `workgroups` workgroups of `pipeline` once, binding `buffers[i]` to
