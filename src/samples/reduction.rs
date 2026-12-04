@@ -1,45 +1,51 @@
-use opencl3::kernel::{ExecuteKernel, Kernel};
-use opencl3::types::cl_uint;
+use bytemuck::{Pod, Zeroable};
 
 use super::support;
-use crate::gpu::{self, Access, Gpu, Result};
+use crate::gpu::{Gpu, Result, Workgroups};
 
-const SOURCE: &str = include_str!("../../kernels/reduction.cl");
+const SOURCE: &str = include_str!("../../shaders/reduction.wgsl");
 const N: usize = 1 << 24;
-const LOCAL: usize = 256; // must be a power of two for the tree reduction
+// Must be a power of two for the tree reduction. 256 is the most invocations
+// per workgroup that WebGPU's default limits guarantee.
+const WORKGROUP_SIZE: usize = 256;
 const GROUPS: usize = 256; // partial sums the host adds up
 
+/// Matches `Params` in the shader.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct Params {
+    n: u32,
+}
+
 pub fn run(gpu: &Gpu) -> Result<()> {
+    const {
+        assert!(
+            WORKGROUP_SIZE.is_power_of_two(),
+            "tree reduction halves the group"
+        )
+    };
     let input = support::test_data(N, 5);
 
-    let program = gpu.build_program(SOURCE, "")?;
-    let kernel = Kernel::create(&program, "reduce_sum")?;
-    let local = LOCAL.min(kernel.get_work_group_size(gpu.device.id())?);
-    let local = 1 << local.ilog2(); // keep it a power of two
+    let pipeline = gpu.pipeline(
+        SOURCE,
+        "reduce_sum",
+        &[("WORKGROUP_SIZE", WORKGROUP_SIZE as f64)],
+    )?;
+    let input_dev = gpu.storage_from(&input);
+    let partial_dev = gpu.storage::<f32>(GROUPS);
+    let params = gpu.uniform(&Params { n: N as u32 });
 
-    let input_dev = gpu.buffer_from(&input, Access::ReadOnly)?;
-    let partial_dev = gpu.buffer::<f32>(GROUPS)?;
-    let n = N as cl_uint;
+    let elapsed = gpu.dispatch(
+        &pipeline,
+        &[&input_dev, &partial_dev, &params],
+        Workgroups {
+            x: GROUPS as u32,
+            y: 1,
+        },
+    )?;
 
-    // SAFETY: argument types and order match the kernel signature; the local
-    // buffer holds one float per work-item.
-    let event = unsafe {
-        ExecuteKernel::new(&kernel)
-            .set_arg(&input_dev)
-            .set_arg(&partial_dev)
-            .set_arg_local_buffer(local * size_of::<f32>())
-            .set_arg(&n)
-            .set_global_work_size(GROUPS * local)
-            .set_local_work_size(local)
-            .enqueue_nd_range(&gpu.queue)?
-    };
-    let elapsed = gpu::kernel_time(&event)?;
-
-    let gpu_sum: f64 = gpu
-        .read(&partial_dev, GROUPS)?
-        .iter()
-        .map(|&v| v as f64)
-        .sum();
+    let partial: Vec<f32> = gpu.read(&partial_dev)?;
+    let gpu_sum: f64 = partial.iter().map(|&v| v as f64).sum();
     let cpu_sum: f64 = input.iter().map(|&v| v as f64).sum();
 
     // Float summation order differs between CPU and GPU, so compare loosely.

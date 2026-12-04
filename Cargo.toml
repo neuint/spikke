@@ -4,6 +4,10 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-# Safe-ish Rust wrapper over the OpenCL C API. The default "dynamic" feature
-# loads the OpenCL ICD loader at runtime (OpenCL.framework on macOS).
-opencl3 = "0.12"
+# Rust implementation of the WebGPU API; uses Metal on macOS, Vulkan/DX12
+# elsewhere. Compute shaders are written in WGSL.
+wgpu = "30"
+# Blocks on wgpu's async adapter/device/map calls; this is a CLI.
+pollster = "1"
+# Safe casts between `&[f32]` / `#[repr(C)]` params structs and bytes.
+bytemuck = { version = "1", features = ["derive"] }

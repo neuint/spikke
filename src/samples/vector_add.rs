@@ -1,39 +1,43 @@
-use opencl3::kernel::{ExecuteKernel, Kernel};
-use opencl3::types::cl_uint;
+use bytemuck::{Pod, Zeroable};
 
 use super::support;
-use crate::gpu::{self, Access, Gpu, Result};
+use crate::gpu::{self, Gpu, Result, Workgroups};
 
-const SOURCE: &str = include_str!("../../kernels/vector_add.cl");
+const SOURCE: &str = include_str!("../../shaders/vector_add.wgsl");
 const N: usize = 1 << 22;
-const LOCAL: usize = 256;
+const WORKGROUP_SIZE: usize = 256;
+
+/// Matches `Params` in the shader.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct Params {
+    n: u32,
+}
 
 pub fn run(gpu: &Gpu) -> Result<()> {
     let a = support::test_data(N, 1);
     let b = support::test_data(N, 2);
 
-    let program = gpu.build_program(SOURCE, "")?;
-    let kernel = Kernel::create(&program, "vector_add")?;
+    let pipeline = gpu.pipeline(
+        SOURCE,
+        "vector_add",
+        &[("WORKGROUP_SIZE", WORKGROUP_SIZE as f64)],
+    )?;
+    let a_dev = gpu.storage_from(&a);
+    let b_dev = gpu.storage_from(&b);
+    let c_dev = gpu.storage::<f32>(N);
+    let params = gpu.uniform(&Params { n: N as u32 });
 
-    let a_dev = gpu.buffer_from(&a, Access::ReadOnly)?;
-    let b_dev = gpu.buffer_from(&b, Access::ReadOnly)?;
-    let c_dev = gpu.buffer::<f32>(N)?;
-    let n = N as cl_uint;
+    let elapsed = gpu.dispatch(
+        &pipeline,
+        &[&a_dev, &b_dev, &c_dev, &params],
+        Workgroups {
+            x: gpu::group_count(N, WORKGROUP_SIZE),
+            y: 1,
+        },
+    )?;
 
-    // SAFETY: argument types and order match the kernel signature.
-    let event = unsafe {
-        ExecuteKernel::new(&kernel)
-            .set_arg(&a_dev)
-            .set_arg(&b_dev)
-            .set_arg(&c_dev)
-            .set_arg(&n)
-            .set_global_work_size(gpu::round_up(N, LOCAL))
-            .set_local_work_size(LOCAL)
-            .enqueue_nd_range(&gpu.queue)?
-    };
-    let elapsed = gpu::kernel_time(&event)?;
-
-    let c = gpu.read(&c_dev, N)?;
+    let c: Vec<f32> = gpu.read(&c_dev)?;
     let want: Vec<f32> = a.iter().zip(&b).map(|(x, y)| x + y).collect();
     support::check_close("vector-add", &c, &want, 1e-6)?;
 

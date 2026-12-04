@@ -4,22 +4,22 @@ Guidance for Claude Code (and humans) working in this repository.
 
 ## Project
 
-`spikke` runs parallel computations with OpenCL from Rust, through the
-[`opencl3`](https://crates.io/crates/opencl3) crate. It is application code,
+`spikke` runs parallel computations on WebGPU from Rust, through the
+[`wgpu`](https://crates.io/crates/wgpu) crate, with WGSL compute shaders. It is application code,
 not a library: API-design rules below are strong recommendations, and
 simplicity beats generality.
 
-- `kernels/*.cl`: OpenCL C kernels, embedded with `include_str!`.
-- `src/gpu.rs`: shared host code (device pick, context and queue, program
-  build with build log, buffer helpers, profiling).
-- `src/samples/`: one host-side driver per kernel; `mod.rs` holds the registry.
+- `shaders/*.wgsl`: WGSL compute shaders, embedded with `include_str!`.
+- `src/gpu.rs`: shared host code (adapter and device pick, pipeline build with
+  shader diagnostics, buffer helpers, timed dispatch).
+- `src/samples/`: one host-side driver per shader; `mod.rs` holds the registry.
 - `src/main.rs`: CLI.
 
 ## Commands
 
 ```bash
 cargo build --release
-cargo run --release -- info     # list OpenCL platforms and devices
+cargo run --release -- info     # list WebGPU adapters
 cargo run --release -- all      # run all samples (each checks against CPU)
 cargo fmt
 cargo clippy --release -- -D warnings
@@ -40,23 +40,28 @@ with a scope: `<type>(<scope>): <message>`.
 - Message: imperative, lower case, no trailing period, subject ≤ 72 chars.
 - Breaking change: `!` after the type (`feat!: …`) and a `BREAKING CHANGE:`
   line in the body.
-- Examples: `feat(samples): add prefix-sum kernel`,
-  `fix(gpu): fall back to CPU device when no GPU is present`,
-  `docs: describe OpenCL 1.2 limits in README`.
+- Examples: `feat(samples): add prefix-sum shader`,
+  `fix(gpu): fall back to wall-clock timing without timestamp queries`,
+  `docs: describe WebGPU default limits in README`.
 
-## OpenCL conventions
+## WebGPU conventions
 
-- Target **OpenCL 1.2** (the only version macOS has). No 2.0+ features such as
-  SVM, pipes or device-side enqueue.
-- Global work size = `gpu::round_up(n, local)`; every kernel guards with
+- Stay within WebGPU's **default limits** (`Limits::default()`), so samples
+  run on any implementation: at most 256 invocations per workgroup, 65 535
+  workgroups per dimension, 128 MiB per storage binding.
+- Optional features (such as `TIMESTAMP_QUERY`) must have a fallback.
+- Dispatch `gpu::group_count(n, size)` workgroups; every shader guards with
   `if (i < n)` or equivalent.
-- Local-memory reductions need a power-of-two work-group size; clamp to
-  `kernel.get_work_group_size(device)`.
-- Pass compile-time constants as build options (`-DTILE=16`), with an
-  `#ifndef` default in the kernel.
-- Every sample verifies GPU output against a CPU reference and reports kernel
-  time from profiling events. Compare floats with a tolerance, never `==`.
-- New sample: kernel in `kernels/`, module in `src/samples/` exposing
+- Workgroup barriers must be in uniform control flow: every invocation reaches
+  them (pad edge tiles with zeros instead of returning early).
+- Workgroup-memory reductions need a power-of-two workgroup size.
+- Pass compile-time constants as WGSL `override` constants through
+  `Gpu::pipeline` (`&[("TILE", 16.0)]`), with a default in the shader.
+- Scalars go in a uniform params struct: `#[repr(C)]` + `bytemuck::Pod` in
+  Rust, field for field the same as the WGSL struct.
+- Every sample verifies GPU output against a CPU reference and reports GPU
+  time from `Gpu::dispatch`. Compare floats with a tolerance, never `==`.
+- New sample: shader in `shaders/`, module in `src/samples/` exposing
   `pub fn run(gpu: &Gpu) -> gpu::Result<()>`, entry in `samples::ALL`.
 
 ## Rust style guide
@@ -104,7 +109,7 @@ read the source for the reasoning.
 ### Errors
 
 - `Option` when the reason for failure is obvious; `Result` when the caller
-  needs to know why (OpenCL calls, I/O); `panic!` only for bugs and broken
+  needs to know why (wgpu calls, I/O); `panic!` only for bugs and broken
   invariants.
 - Prefer `expect("why this can't fail")` over `unwrap()`.
 - Prefer pattern matching (`if let`, `let … else`) over check-then-unwrap.
@@ -143,9 +148,9 @@ read the source for the reasoning.
 
 ### Unsafe
 
-- Avoid `unsafe` unless safe code can't do it. Here it is unavoidable around
-  `opencl3` buffer and kernel calls: keep it in small wrappers (mostly
-  `src/gpu.rs`), not spread through sample logic.
+- Avoid `unsafe` unless safe code can't do it. `wgpu` and `bytemuck` cover
+  everything here with safe APIs, so the crate has no `unsafe`; keep it that
+  way unless there is no alternative.
 - Every `unsafe` block gets a `// SAFETY:` comment explaining why it is sound;
   every `unsafe fn` gets a `# Safety` doc section.
 

@@ -1,39 +1,44 @@
-use opencl3::kernel::{ExecuteKernel, Kernel};
-use opencl3::types::cl_uint;
+use bytemuck::{Pod, Zeroable};
 
 use super::support;
-use crate::gpu::{self, Access, Gpu, Result};
+use crate::gpu::{self, Gpu, Result, Workgroups};
 
-const SOURCE: &str = include_str!("../../kernels/saxpy.cl");
+const SOURCE: &str = include_str!("../../shaders/saxpy.wgsl");
 const N: usize = 1 << 22;
-const LOCAL: usize = 256;
+const WORKGROUP_SIZE: usize = 256;
+
+/// Matches `Params` in the shader.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct Params {
+    alpha: f32,
+    n: u32,
+}
 
 pub fn run(gpu: &Gpu) -> Result<()> {
     let alpha: f32 = 2.5;
     let x = support::test_data(N, 3);
     let y = support::test_data(N, 4);
 
-    let program = gpu.build_program(SOURCE, "")?;
-    let kernel = Kernel::create(&program, "saxpy")?;
+    let pipeline = gpu.pipeline(
+        SOURCE,
+        "saxpy",
+        &[("WORKGROUP_SIZE", WORKGROUP_SIZE as f64)],
+    )?;
+    let x_dev = gpu.storage_from(&x);
+    let y_dev = gpu.storage_from(&y); // updated in place
+    let params = gpu.uniform(&Params { alpha, n: N as u32 });
 
-    let x_dev = gpu.buffer_from(&x, Access::ReadOnly)?;
-    let y_dev = gpu.buffer_from(&y, Access::ReadWrite)?; // updated in place
-    let n = N as cl_uint;
+    let elapsed = gpu.dispatch(
+        &pipeline,
+        &[&x_dev, &y_dev, &params],
+        Workgroups {
+            x: gpu::group_count(N, WORKGROUP_SIZE),
+            y: 1,
+        },
+    )?;
 
-    // SAFETY: argument types and order match the kernel signature.
-    let event = unsafe {
-        ExecuteKernel::new(&kernel)
-            .set_arg(&alpha)
-            .set_arg(&x_dev)
-            .set_arg(&y_dev)
-            .set_arg(&n)
-            .set_global_work_size(gpu::round_up(N, LOCAL))
-            .set_local_work_size(LOCAL)
-            .enqueue_nd_range(&gpu.queue)?
-    };
-    let elapsed = gpu::kernel_time(&event)?;
-
-    let got = gpu.read(&y_dev, N)?;
+    let got: Vec<f32> = gpu.read(&y_dev)?;
     let want: Vec<f32> = x.iter().zip(&y).map(|(x, y)| alpha * x + y).collect();
     support::check_close("saxpy", &got, &want, 1e-5)?;
 

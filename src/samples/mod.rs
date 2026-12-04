@@ -1,6 +1,6 @@
-//! Runnable samples. Each one builds its kernel from `kernels/`, runs it on
-//! the device, checks the result against a plain CPU implementation, and
-//! reports the kernel time.
+//! Runnable samples. Each one builds its compute shader from `shaders/`, runs
+//! it on the device, checks the result against a plain CPU implementation, and
+//! reports the GPU time.
 
 pub mod matmul;
 pub mod reduction;
@@ -20,7 +20,7 @@ pub struct Sample {
 pub const ALL: &[Sample] = &[
     Sample {
         name: "vector-add",
-        about: "c = a + b, one work-item per element",
+        about: "c = a + b, one invocation per element",
         run: vector_add::run,
     },
     Sample {
@@ -30,12 +30,12 @@ pub const ALL: &[Sample] = &[
     },
     Sample {
         name: "reduction",
-        about: "sum of a large array with local memory",
+        about: "sum of a large array with workgroup memory",
         run: reduction::run,
     },
     Sample {
         name: "matmul",
-        about: "tiled matrix multiply in 2D work-groups",
+        about: "tiled matrix multiply in 2D workgroups",
         run: matmul::run,
     },
 ];

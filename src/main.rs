@@ -1,6 +1,6 @@
-//! OpenCL parallel-computation samples.
+//! WebGPU (wgpu) parallel-computation samples.
 //!
-//!   cargo run --release -- info          # list platforms and devices
+//!   cargo run --release -- info          # list adapters
 //!   cargo run --release -- all           # run every sample
 //!   cargo run --release -- matmul saxpy  # run selected samples
 
@@ -28,7 +28,7 @@ fn run(args: &[String]) -> gpu::Result<()> {
         return Ok(());
     }
     if args.iter().any(|a| a == "info") {
-        return gpu::print_platforms();
+        return gpu::print_adapters();
     }
 
     let selected: Vec<&samples::Sample> = if args.iter().any(|a| a == "all") {
@@ -45,7 +45,7 @@ fn run(args: &[String]) -> gpu::Result<()> {
     };
 
     let gpu = Gpu::try_new()?;
-    println!("Using {}\n", gpu.describe()?);
+    println!("Using {}\n", gpu.describe());
 
     let mut failed = 0;
     for sample in selected {
