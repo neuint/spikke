@@ -104,7 +104,7 @@ struct Setup {
 impl Setup {
     /// Picks the GPU, resolves the budgets and plans the chunks for `shape`.
     fn try_new(shape: Shape, options: &Options) -> gpu::Result<Setup> {
-        let gpu = Gpu::try_new()?;
+        let gpu = Gpu::try_new(None)?;
         let limits = gpu.plan_limits();
         let budgets = Budgets::resolve(
             &limits,

@@ -153,7 +153,7 @@ mod tests {
 
     #[test]
     fn stamps_index_and_counts_runs() {
-        let gpu = Gpu::try_new().expect("GPU adapter");
+        let gpu = Gpu::try_new(None).expect("GPU adapter");
         let shape = Shape::try_new(1001, 3).expect("shape");
         let mut processor = ChunkProcessor::try_new(&gpu, shape, 74).expect("processor");
         let count = 39usize; // nodes 962..1001, odd
@@ -176,7 +176,7 @@ mod tests {
 
     #[test]
     fn keeps_word_2_and_edges_with_non_zero_data() {
-        let gpu = Gpu::try_new().expect("GPU adapter");
+        let gpu = Gpu::try_new(None).expect("GPU adapter");
         let shape = Shape::try_new(1001, 3).expect("shape");
         let mut processor = ChunkProcessor::try_new(&gpu, shape, 74).expect("processor");
         let count = 39usize; // nodes 962..1001, odd: the edge upload is padded
@@ -204,7 +204,7 @@ mod tests {
 
     #[test]
     fn upload_and_read_pad_odd_lengths() {
-        let gpu = Gpu::try_new().expect("GPU adapter");
+        let gpu = Gpu::try_new(None).expect("GPU adapter");
         let buffer = gpu.storage(16).expect("buffer");
         let data: Vec<u8> = (1..=14).collect();
         gpu.upload(&buffer, &data).expect("upload");
