@@ -110,6 +110,9 @@ back to back, no padding.
 A file with a wrong magic ("not a spikke graph file"), an unknown version, other record sizes, a
 zero count, a wrong length ("truncated or damaged") or status `1` is refused before any work.
 
+While a run uses a graph file it holds an advisory lock (`flock`) on it, taken before any write.
+A second run on the same file is refused with `PATH is in use by another spikke run`.
+
 ## What the shader does
 
 For now the work is a placeholder that leaves a visible, checkable mark on every run: word 0 of
@@ -128,7 +131,7 @@ src/
                        creating new files and overwriting existing ones
   plan.rs              tier and chunk-size planning (pure)
   format.rs            file header encode/decode and section layout
-  graph_file.rs        positioned section reads/writes, status flag, fsync
+  graph_file.rs        positioned section reads/writes, status flag, fsync, file lock
   chunk_processor.rs   GPU step for one chunk: upload, dispatch, read back, check
   gpu.rs               adapter/device pick, pipeline build (shader diagnostics on error),
                        buffer helpers, timed dispatch

@@ -510,3 +510,26 @@ fn second_interrupt_before_overwrite_reports_unchanged_file() {
     assert_quit_with(&output, "g.bin unchanged");
     assert!(fs::read(&g).expect("read") == before, "file changed");
 }
+
+#[test]
+fn refuses_file_in_use_by_another_run() {
+    use rustix::fs::{FlockOperation, flock};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let g = dir.path().join("g.bin");
+    let before = create_graph(&g);
+    // Holds the same lock a running spikke takes, as long as `held` is open.
+    let held = fs::File::open(&g).expect("open");
+    flock(&held, FlockOperation::NonBlockingLockExclusive).expect("lock");
+
+    for options in [&[][..], &FILE_TIER[..]] {
+        let mut args = vec![path_str(&g)];
+        args.extend(options);
+        let output = spikke(&args, &[]);
+        assert_failure_with(&output, "g.bin is in use by another spikke run");
+        assert!(fs::read(&g).expect("read") == before, "file changed");
+    }
+
+    drop(held);
+    assert_overwrote(&spikke(&[path_str(&g)], &[]));
+}

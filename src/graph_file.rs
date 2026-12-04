@@ -7,6 +7,9 @@ use std::fs::{File, OpenOptions};
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 
+use rustix::fs::{self, FlockOperation};
+use rustix::io::Errno;
+
 use crate::format::{HEADER_BYTES, Header, Shape, Status};
 use crate::gpu;
 
@@ -39,6 +42,32 @@ pub struct GraphFile {
     shape: Shape,
 }
 
+/// Whether a run needs the file to itself (to write it) or only to read it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Access {
+    Read,
+    Write,
+}
+
+/// Takes a non-blocking advisory lock on `file`: shared to read, exclusive to write. It is held
+/// until the file is closed, so two spikke runs never work on the same file at once.
+///
+/// Filesystems without `flock` (some network mounts) are used without the lock.
+fn lock(file: &File, path: &Path, access: Access) -> gpu::Result<()> {
+    let operation = match access {
+        Access::Read => FlockOperation::NonBlockingLockShared,
+        Access::Write => FlockOperation::NonBlockingLockExclusive,
+    };
+    match fs::flock(file, operation) {
+        Ok(()) => Ok(()),
+        Err(Errno::WOULDBLOCK) => {
+            Err(format!("{} is in use by another spikke run", path.display()).into())
+        }
+        Err(e) if e == Errno::NOLCK || e == Errno::NOTSUP || e == Errno::OPNOTSUPP => Ok(()),
+        Err(e) => Err(format!("locking {}: {e}", path.display()).into()),
+    }
+}
+
 /// Reads and validates the header of `file` against its current length.
 fn read_header(file: &File, path: &Path) -> gpu::Result<Header> {
     let shown = path.display();
@@ -68,9 +97,12 @@ impl GraphFile {
             shape,
             status: Status::Writing,
         };
-        let setup = file
-            .write_all_at(&header.encode(), 0)
-            .map_err(|e| format!("writing header of {shown}: {e}"))
+        let setup = lock(&file, path, Access::Write)
+            .map_err(|e| e.to_string())
+            .and_then(|()| {
+                file.write_all_at(&header.encode(), 0)
+                    .map_err(|e| format!("writing header of {shown}: {e}"))
+            })
             .and_then(|()| {
                 file.set_len(shape.file_len())
                     .map_err(|e| format!("setting length of {shown} to {}: {e}", shape.file_len()))
@@ -91,13 +123,15 @@ impl GraphFile {
         })
     }
 
-    /// Opens an existing complete file for reading and writing.
+    /// Opens an existing complete file for reading and writing, locked against other runs.
     pub fn open(path: &Path) -> gpu::Result<GraphFile> {
         let file = OpenOptions::new()
             .read(true)
             .write(true)
             .open(path)
             .map_err(|e| format!("opening {}: {e}", path.display()))?;
+        // Locked before the header is read: another run's "being written" status isn't ours.
+        lock(&file, path, Access::Write)?;
         let header = read_header(&file, path)?;
         Ok(GraphFile {
             path: path.to_path_buf(),
@@ -107,8 +141,10 @@ impl GraphFile {
     }
 
     /// Reads and validates the header of the file at `path` without opening it for writing.
+    /// Fails if another run has the file locked.
     pub fn check_readable(path: &Path) -> gpu::Result<Shape> {
         let file = File::open(path).map_err(|e| format!("opening {}: {e}", path.display()))?;
+        lock(&file, path, Access::Read)?;
         Ok(read_header(&file, path)?.shape)
     }
 

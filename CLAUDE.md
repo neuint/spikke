@@ -23,7 +23,8 @@ consecutive nodes are streamed through the GPU from RAM (`gpu`/`ram` tiers) or f
   overwrites.
 - `src/plan.rs`: tier and chunk-size planning (pure, no I/O).
 - `src/format.rs`: file header encode/decode/validation and section layout.
-- `src/graph_file.rs`: positioned section reads and writes, status flag, fsync.
+- `src/graph_file.rs`: positioned section reads and writes, status flag, fsync, and the advisory
+  lock (`flock`) that keeps two runs off one file.
 - `src/chunk_processor.rs`: GPU step for one chunk (upload, dispatch, read back, check).
 - `src/gpu.rs`: shared host code (adapter and device pick, pipeline build with
   shader diagnostics, buffer helpers, timed dispatch).
