@@ -15,8 +15,10 @@ bytemuck = { version = "1", features = ["derive"] }
 indicatif = "0.18"
 # Ctrl-C handler, so a run can stop between chunks and clean up.
 ctrlc = "3"
-# Total RAM (default RAM budget) and free disk space (refuse runs that can't finish).
-sysinfo = { version = "0.40", default-features = false, features = ["system", "disk"] }
+# Total RAM, for the default RAM budget.
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
+# Safe `statvfs`, to refuse runs whose file can't fit on its filesystem.
+rustix = { version = "1", features = ["fs"] }
 
 [dev-dependencies]
 tempfile = "3"

@@ -121,7 +121,7 @@ fn create(shape: Shape, out: &Path, options: &Options) -> gpu::Result<()> {
     );
     let plan = plan::plan(shape, &limits, &budgets)?;
 
-    let free = system::free_disk_bytes(folder)?;
+    let free = system::free_disk_bytes(out)?;
     if free < shape.file_len() {
         return Err(format!(
             "{shown} needs {} free; {} free on its disk",
