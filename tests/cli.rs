@@ -357,3 +357,84 @@ fn interrupt_before_overwrite_leaves_file_unchanged() {
     assert!(text(&output.stdout).contains("tier: ram"));
     assert!(fs::read(&g).expect("read") == before, "file changed");
 }
+
+const RAM_TIER: [&str; 2] = ["--gpu-budget", "4K"];
+
+/// Asserts that `bytes` is a complete 1001 × 3 graph whose nodes have all been processed `runs`
+/// times.
+fn assert_complete_after_runs(bytes: &[u8], runs: u32) {
+    assert_eq!(bytes.len(), 64 + 54_054);
+    assert_eq!(bytes[12..16], [0, 0, 0, 0], "status must be complete");
+    for node in 0..1001 {
+        assert_eq!(
+            node_word(bytes, node, 0),
+            node as u32,
+            "index of node {node}"
+        );
+        assert_eq!(node_word(bytes, node, 1), runs, "run count of node {node}");
+    }
+}
+
+// The file tier counts one step per chunk (14 chunks here); the gpu and ram tiers count each
+// chunk once when processed and once when written (28 steps). A Ctrl-C after the last step
+// comes after every byte is written, so the run finishes.
+
+#[test]
+fn interrupt_after_last_chunk_keeps_new_file() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    for (tier, options, steps) in [("file", &FILE_TIER[..], "14"), ("ram", &RAM_TIER[..], "28")] {
+        let out = dir.path().join(format!("{tier}.bin"));
+        let mut args = vec!["1001", "3", path_str(&out)];
+        args.extend(options);
+        let output = spikke(&args, &[("SPIKKE_TEST_INTERRUPT_AFTER_CHUNKS", steps)]);
+        assert_success_with(&output, &format!("tier: {tier}"));
+        assert_success_with(&output, "done:");
+        assert_complete_after_runs(&fs::read(&out).expect("read"), 1);
+    }
+}
+
+#[test]
+fn interrupt_after_last_chunk_keeps_overwritten_file() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    for (tier, options, steps) in [("file", &FILE_TIER[..], "14"), ("ram", &RAM_TIER[..], "28")] {
+        let g = dir.path().join(format!("{tier}.bin"));
+        create_graph(&g);
+        let mut args = vec![path_str(&g)];
+        args.extend(options);
+        let output = spikke(&args, &[("SPIKKE_TEST_INTERRUPT_AFTER_CHUNKS", steps)]);
+        assert_overwrote(&output);
+        assert!(text(&output.stdout).contains(&format!("tier: {tier}")));
+        assert_complete_after_runs(&fs::read(&g).expect("read"), 2);
+    }
+}
+
+#[test]
+fn interrupt_while_writing_ram_tier_overwrite_marks_file_corrupted() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let g = dir.path().join("g.bin");
+    create_graph(&g);
+    let mut args = vec![path_str(&g)];
+    args.extend(RAM_TIER);
+
+    // 14 chunks processed, then 2 written.
+    let output = spikke(&args, &[("SPIKKE_TEST_INTERRUPT_AFTER_CHUNKS", "16")]);
+    assert_failure_with(&output, "is corrupted (2 of 14 chunks done)");
+    let bytes = fs::read(&g).expect("read");
+    assert_eq!(bytes[12], 1, "status must stay 1");
+    // Chunks hold 74 nodes: the first two are written with the new count, the rest not.
+    for (node, runs) in [(0, 2), (147, 2), (148, 1), (1000, 1)] {
+        assert_eq!(node_word(&bytes, node, 1), runs, "run count of node {node}");
+    }
+}
+
+#[test]
+fn interrupt_while_processing_new_file_writes_nothing() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let out = dir.path().join("n.bin");
+    let mut args = vec!["1001", "3", path_str(&out)];
+    args.extend(RAM_TIER);
+
+    let output = spikke(&args, &[("SPIKKE_TEST_INTERRUPT_AFTER_CHUNKS", "14")]);
+    assert_failure_with(&output, "interrupted: nothing was written");
+    assert!(!out.exists(), "file was created");
+}

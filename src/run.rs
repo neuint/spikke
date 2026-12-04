@@ -317,9 +317,10 @@ fn overwrite_from_ram(
 /// Prints the overwrite warning, marks `file` as being written, runs `write` (the chunk loop
 /// that writes over it), then syncs and marks it complete.
 ///
-/// A Ctrl-C before the status changes leaves the file unchanged. After that, an interrupt or
-/// error leaves the status at "being written", so the file is refused from then on, and the error
-/// says it is corrupted.
+/// A Ctrl-C before the status changes leaves the file unchanged. After that, an interrupt before
+/// the last chunk is written, or an error, leaves the status at "being written", so the file is
+/// refused from then on, and the error says it is corrupted. Once every chunk is written, a Ctrl-C
+/// no longer stops the run: it syncs and marks the file complete.
 fn overwrite(
     file: &mut GraphFile,
     plan: &Plan,
@@ -410,10 +411,9 @@ fn process_in_ram(
     Ok(Outcome::Finished)
 }
 
-/// Writes both sections to `file` chunk by chunk, with a bar for `phase`, stopping after the
-/// current chunk's write on Ctrl-C.
-///
-/// Doesn't count chunks towards the test hook: those count processed chunks.
+/// Writes both sections to `file` chunk by chunk, with a bar for `phase`. On Ctrl-C it stops
+/// before the next chunk; once the last chunk is written it finishes, so a Ctrl-C at the very end
+/// doesn't discard a complete file.
 fn write_sections(
     file: &mut GraphFile,
     plan: &Plan,
@@ -424,7 +424,10 @@ fn write_sections(
 ) -> gpu::Result<Outcome> {
     let shape = file.shape();
     let bar = Progress::start(phase, shape.total_bytes());
-    for (done, chunk) in (1..).zip(plan.chunks(shape)) {
+    for (done, chunk) in (0..).zip(plan.chunks(shape)) {
+        if interrupt.is_set() {
+            return Ok(Outcome::Interrupted { chunks_done: done });
+        }
         let bytes = ChunkBytes::new(shape, &chunk);
         write_chunk(
             file,
@@ -433,16 +436,15 @@ fn write_sections(
             &edges[to_usize_range(&bytes.edges)],
         )?;
         bar.advance(bytes.len());
-        if interrupt.is_set() {
-            return Ok(Outcome::Interrupted { chunks_done: done });
-        }
+        interrupt.chunk_done();
     }
     bar.finish();
     Ok(Outcome::Finished)
 }
 
 /// Reads, processes and writes back every chunk of `file`, with one bar for `phase` counting
-/// bytes written.
+/// bytes written. On Ctrl-C it stops before the next chunk; once the last chunk is written it
+/// finishes.
 fn process_in_file(
     processor: &mut ChunkProcessor,
     file: &mut GraphFile,
@@ -454,7 +456,10 @@ fn process_in_file(
     let bar = Progress::start(phase, shape.total_bytes());
     let mut nodes: Vec<u8> = Vec::new();
     let mut edges: Vec<u8> = Vec::new();
-    for (done, chunk) in (1..).zip(plan.chunks(shape)) {
+    for (done, chunk) in (0..).zip(plan.chunks(shape)) {
+        if interrupt.is_set() {
+            return Ok(Outcome::Interrupted { chunks_done: done });
+        }
         let bytes = ChunkBytes::new(shape, &chunk);
         nodes.resize(to_usize_range(&bytes.nodes).len(), 0);
         edges.resize(to_usize_range(&bytes.edges).len(), 0);
@@ -463,9 +468,6 @@ fn process_in_file(
         write_chunk(file, &bytes, &nodes, &edges)?;
         bar.advance(bytes.len());
         interrupt.chunk_done();
-        if interrupt.is_set() {
-            return Ok(Outcome::Interrupted { chunks_done: done });
-        }
     }
     bar.finish();
     Ok(Outcome::Finished)

@@ -9,7 +9,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::gpu;
 
-/// Test-only hook: act as if Ctrl-C was pressed right after this many chunks finish.
+/// Test-only hook: act as if Ctrl-C was pressed right after this many chunk steps. A step is a
+/// chunk processed or a chunk written in the gpu and ram tiers, and a chunk processed and written
+/// back in the file tier.
 const INTERRUPT_AFTER_CHUNKS: &str = "SPIKKE_TEST_INTERRUPT_AFTER_CHUNKS";
 
 /// Exit status of a process killed by SIGINT, by shell convention.
@@ -58,7 +60,8 @@ impl Interrupt {
         }
     }
 
-    /// Records that one more chunk finished; the test hook triggers here.
+    /// Records that one more chunk step finished (see [`INTERRUPT_AFTER_CHUNKS`]); the test hook
+    /// triggers here.
     pub fn chunk_done(&self) {
         let done = self.chunks_done.get() + 1;
         self.chunks_done.set(done);

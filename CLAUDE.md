@@ -55,7 +55,9 @@ clean, and `cargo test --release` passing.
 Test-only environment hooks (for the integration tests; never set them in real runs):
 
 - `SPIKKE_TEST_FREE_DISK_BYTES=<n>` replaces the measured free disk space.
-- `SPIKKE_TEST_INTERRUPT_AFTER_CHUNKS=<k>` acts as Ctrl-C right after chunk `k` is processed.
+- `SPIKKE_TEST_INTERRUPT_AFTER_CHUNKS=<k>` acts as Ctrl-C right after chunk step `k`. The file
+  tier counts one step per chunk (read, processed and written back); the gpu and ram tiers count
+  each chunk once when processed and once when written, so `k = 2n` lands after the last write.
 
 ## Commit messages
 

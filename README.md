@@ -66,7 +66,8 @@ chunk is processed, so a Ctrl-C before the warning leaves it unchanged. In the `
 warning comes first.
 
 Ctrl-C stops after the current chunk (`interrupted: PATH is corrupted (k of n chunks done)` while
-overwriting); a second Ctrl-C exits at once.
+overwriting); a second Ctrl-C exits at once. A Ctrl-C that comes after the last chunk is written
+doesn't discard the result: the run syncs, marks the file complete and finishes.
 
 **Free disk space.** Overwriting needs free space at least the size of the file: on APFS, blocks
 shared with a snapshot (Time Machine takes local snapshots automatically) or a cloned copy get
