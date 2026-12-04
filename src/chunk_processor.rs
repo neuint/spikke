@@ -52,12 +52,12 @@ impl<'gpu> ChunkProcessor<'gpu> {
             "process",
             &[("WORKGROUP_SIZE", f64::from(WORKGROUP_SIZE))],
         )?;
-        let params = gpu.device.create_buffer(&BufferDescriptor {
+        let params = gpu.buffer(&BufferDescriptor {
             label: Some("params"),
             size: size_of::<Params>() as u64,
             usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             mapped_at_creation: false,
-        });
+        })?;
         Ok(Self {
             gpu,
             shape,
@@ -105,8 +105,8 @@ impl<'gpu> ChunkProcessor<'gpu> {
             .map(|record| u32::from_le_bytes(record[4..8].try_into().expect("4-byte slice")))
             .collect();
 
-        self.gpu.upload(&self.nodes, nodes);
-        self.gpu.upload(&self.edges, edges);
+        self.gpu.upload(&self.nodes, nodes)?;
+        self.gpu.upload(&self.edges, edges)?;
         let params = Params {
             node_count: count as u32,
             edges_per_node: self.shape.edges_per_node as u32,
@@ -203,7 +203,7 @@ mod tests {
         let gpu = Gpu::try_new().expect("GPU adapter");
         let buffer = gpu.storage(16).expect("buffer");
         let data: Vec<u8> = (1..=14).collect();
-        gpu.upload(&buffer, &data);
+        gpu.upload(&buffer, &data).expect("upload");
         let mut out = vec![0u8; 14];
         gpu.read_into(&buffer, &mut out).expect("read");
         assert_eq!(out, data);

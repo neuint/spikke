@@ -99,6 +99,31 @@ impl Gpu {
         Ok(pipeline)
     }
 
+    /// Runs `step` inside out-of-memory and validation error scopes, so a failed allocation (or
+    /// a bad call) becomes an error naming `what` instead of a panic in wgpu's default handler.
+    fn catch<T>(&self, what: &str, step: impl FnOnce() -> T) -> Result<T> {
+        let out_of_memory = self.device.push_error_scope(ErrorFilter::OutOfMemory);
+        let validation = self.device.push_error_scope(ErrorFilter::Validation);
+        let value = step();
+        // Scopes pop in reverse order.
+        let invalid = pollster::block_on(validation.pop());
+        let no_memory = pollster::block_on(out_of_memory.pop());
+        match no_memory.or(invalid) {
+            Some(err) => Err(format!("{what} failed: {err}").into()),
+            None => Ok(value),
+        }
+    }
+
+    /// Creates a buffer, returning an error if the GPU or the host is out of memory.
+    pub fn buffer(&self, descriptor: &BufferDescriptor) -> Result<Buffer> {
+        let what = format!(
+            "allocating the {} buffer of {} bytes",
+            descriptor.label.unwrap_or("unnamed"),
+            descriptor.size
+        );
+        self.catch(&what, || self.device.create_buffer(descriptor))
+    }
+
     /// Zero-filled storage buffer of at least `bytes` bytes (WebGPU zeroes new
     /// buffers). The size is rounded up to a multiple of 4, as storage
     /// bindings require; fails if it exceeds the device's binding limit.
@@ -111,26 +136,30 @@ impl Gpu {
         if size == 0 || size > max {
             return Err(format!("storage buffer of {size} bytes is outside 1..={max}").into());
         }
-        Ok(self.device.create_buffer(&BufferDescriptor {
-            label: None,
+        self.buffer(&BufferDescriptor {
+            label: Some("storage"),
             size,
             usage: BufferUsages::STORAGE | BufferUsages::COPY_SRC | BufferUsages::COPY_DST,
             mapped_at_creation: false,
-        }))
+        })
     }
 
     /// Writes `data` at the start of `buffer`. A length that isn't a multiple
-    /// of 4 gets a zero-padded 4-byte tail, as `write_buffer` requires.
-    pub fn upload(&self, buffer: &Buffer, data: &[u8]) {
-        let whole = data.len() / 4 * 4;
-        if whole > 0 {
-            self.queue.write_buffer(buffer, 0, &data[..whole]);
-        }
-        if whole < data.len() {
-            let mut tail = [0u8; 4];
-            tail[..data.len() - whole].copy_from_slice(&data[whole..]);
-            self.queue.write_buffer(buffer, whole as u64, &tail);
-        }
+    /// of 4 gets a zero-padded 4-byte tail, as `write_buffer` requires. Fails
+    /// if wgpu can't allocate its staging copy.
+    pub fn upload(&self, buffer: &Buffer, data: &[u8]) -> Result<()> {
+        let what = format!("uploading {} bytes to the GPU", data.len());
+        self.catch(&what, || {
+            let whole = data.len() / 4 * 4;
+            if whole > 0 {
+                self.queue.write_buffer(buffer, 0, &data[..whole]);
+            }
+            if whole < data.len() {
+                let mut tail = [0u8; 4];
+                tail[..data.len() - whole].copy_from_slice(&data[whole..]);
+                self.queue.write_buffer(buffer, whole as u64, &tail);
+            }
+        })
     }
 
     /// Blocking copy of the first `out.len()` bytes of `buffer` into `out`.
@@ -142,12 +171,12 @@ impl Gpu {
         if size > buffer.size() {
             return Err(format!("read of {size} bytes exceeds buffer of {}", buffer.size()).into());
         }
-        let staging = self.device.create_buffer(&BufferDescriptor {
+        let staging = self.buffer(&BufferDescriptor {
             label: Some("readback"),
             size,
             usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST,
             mapped_at_creation: false,
-        });
+        })?;
         let mut encoder = self
             .device
             .create_command_encoder(&CommandEncoderDescriptor::default());
@@ -219,7 +248,7 @@ impl Gpu {
             entries: &entries,
         });
 
-        let timer = self.timestamps.then(|| self.timer());
+        let timer = self.timestamps.then(|| self.timer()).transpose()?;
         let mut encoder = self
             .device
             .create_command_encoder(&CommandEncoderDescriptor::default());
@@ -264,12 +293,12 @@ impl Gpu {
 
     /// Blocking copy of a whole device buffer back to the host.
     pub fn read<T: Pod>(&self, buffer: &Buffer) -> Result<Vec<T>> {
-        let staging = self.device.create_buffer(&BufferDescriptor {
+        let staging = self.buffer(&BufferDescriptor {
             label: Some("readback"),
             size: buffer.size(),
             usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST,
             mapped_at_creation: false,
-        });
+        })?;
         let mut encoder = self
             .device
             .create_command_encoder(&CommandEncoderDescriptor::default());
@@ -303,20 +332,20 @@ impl Gpu {
 
     /// Query set with begin/end timestamps of one compute pass, and the
     /// buffer they are resolved into.
-    fn timer(&self) -> Timer {
-        Timer {
+    fn timer(&self) -> Result<Timer> {
+        Ok(Timer {
             queries: self.device.create_query_set(&QuerySetDescriptor {
                 label: Some("pass timestamps"),
                 ty: QueryType::Timestamp,
                 count: 2,
             }),
-            resolved: self.device.create_buffer(&BufferDescriptor {
+            resolved: self.buffer(&BufferDescriptor {
                 label: Some("resolved timestamps"),
                 size: 2 * size_of::<u64>() as u64,
                 usage: BufferUsages::QUERY_RESOLVE | BufferUsages::COPY_SRC,
                 mapped_at_creation: false,
-            }),
-        }
+            })?,
+        })
     }
 }
 
@@ -409,5 +438,26 @@ fn describe_adapter(info: &AdapterInfo) -> String {
             "{} ({:?}, {:?}, driver: {driver})",
             info.name, info.backend, info.device_type
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_buffer_creation_is_an_error_not_a_panic() {
+        let gpu = Gpu::try_new().expect("GPU adapter");
+        let too_big = gpu.device.limits().max_buffer_size + 4;
+        let err = gpu
+            .buffer(&BufferDescriptor {
+                label: Some("too big"),
+                size: too_big,
+                usage: BufferUsages::STORAGE,
+                mapped_at_creation: false,
+            })
+            .expect_err("a buffer over max_buffer_size must fail");
+        let text = err.to_string();
+        assert!(text.contains("too big"), "{text}");
     }
 }

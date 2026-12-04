@@ -85,7 +85,9 @@ with a scope: `<type>(<scope>): <message>`.
 
 - The device gets the **adapter's own limits**, not WebGPU's portable
   defaults, because buffers grow with the node and edge counts. Check sizes against
-  `device.limits()` and return an error; never let wgpu's validation panic.
+  `device.limits()` and return an error; never let wgpu's validation panic. Create buffers with
+  `Gpu::buffer` and upload with `Gpu::upload`: they run inside out-of-memory and validation error
+  scopes, so a failed allocation is an error, not a panic.
 - Optional features (such as `TIMESTAMP_QUERY`) must have a fallback.
 - Dispatch `gpu::group_count(n, WORKGROUP_SIZE)` workgroups. `Gpu::dispatch`
   spreads them over a 2D grid past 65 535, so shaders use the flat index
