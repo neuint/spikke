@@ -171,6 +171,34 @@ mod tests {
     }
 
     #[test]
+    fn keeps_word_2_and_edges_with_non_zero_data() {
+        let gpu = Gpu::try_new().expect("GPU adapter");
+        let shape = Shape::try_new(1001, 3).expect("shape");
+        let mut processor = ChunkProcessor::try_new(&gpu, shape, 74).expect("processor");
+        let count = 39usize; // nodes 962..1001, odd: the edge upload is padded
+        let mut nodes = vec![0u8; count * 12];
+        for (k, record) in nodes.chunks_exact_mut(12).enumerate() {
+            record[0..4].copy_from_slice(&0xDEAD_BEEFu32.to_le_bytes());
+            record[4..8].copy_from_slice(&(1000 + k as u32).to_le_bytes());
+            record[8..12].copy_from_slice(&(0xA5A5_0000 | k as u32).to_le_bytes());
+        }
+        let mut edges: Vec<u8> = (0..count * 3 * 14).map(|k| (k * 31 + 7) as u8).collect();
+        let edges_before = edges.clone();
+
+        processor
+            .process(962, &mut nodes, &mut edges)
+            .expect("process");
+
+        for (k, record) in nodes.chunks_exact(12).enumerate() {
+            let word = |i: usize| u32::from_le_bytes(record[i..i + 4].try_into().unwrap());
+            assert_eq!(word(0), 962 + k as u32, "index of node {k}");
+            assert_eq!(word(4), 1001 + k as u32, "run count of node {k}");
+            assert_eq!(word(8), 0xA5A5_0000 | k as u32, "word 2 of node {k}");
+        }
+        assert!(edges == edges_before, "edges changed");
+    }
+
+    #[test]
     fn upload_and_read_pad_odd_lengths() {
         let gpu = Gpu::try_new().expect("GPU adapter");
         let buffer = gpu.storage(16).expect("buffer");

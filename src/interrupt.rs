@@ -47,6 +47,17 @@ impl Interrupt {
         })
     }
 
+    /// A flag no Ctrl-C handler sets, for unit tests (only one handler can be installed per
+    /// process).
+    #[cfg(test)]
+    pub fn without_handler() -> Interrupt {
+        Interrupt {
+            flag: Arc::new(AtomicBool::new(false)),
+            chunks_done: Cell::new(0),
+            stop_after: None,
+        }
+    }
+
     /// Records that one more chunk finished; the test hook triggers here.
     pub fn chunk_done(&self) {
         let done = self.chunks_done.get() + 1;

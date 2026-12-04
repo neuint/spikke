@@ -368,14 +368,10 @@ fn load_sections(
     let bar = Progress::start(Phase::Loading, shape.total_bytes());
     for (done, chunk) in (1..).zip(plan.chunks(shape)) {
         let bytes = ChunkBytes::new(shape, &chunk);
-        file.read_at(
-            Section::Nodes,
-            bytes.nodes.start,
+        read_chunk(
+            file,
+            &bytes,
             &mut nodes[to_usize_range(&bytes.nodes)],
-        )?;
-        file.read_at(
-            Section::Edges,
-            bytes.edges.start,
             &mut edges[to_usize_range(&bytes.edges)],
         )?;
         bar.advance(bytes.len());
@@ -430,14 +426,10 @@ fn write_sections(
     let bar = Progress::start(phase, shape.total_bytes());
     for (done, chunk) in (1..).zip(plan.chunks(shape)) {
         let bytes = ChunkBytes::new(shape, &chunk);
-        file.write_at(
-            Section::Nodes,
-            bytes.nodes.start,
+        write_chunk(
+            file,
+            &bytes,
             &nodes[to_usize_range(&bytes.nodes)],
-        )?;
-        file.write_at(
-            Section::Edges,
-            bytes.edges.start,
             &edges[to_usize_range(&bytes.edges)],
         )?;
         bar.advance(bytes.len());
@@ -466,11 +458,9 @@ fn process_in_file(
         let bytes = ChunkBytes::new(shape, &chunk);
         nodes.resize(to_usize_range(&bytes.nodes).len(), 0);
         edges.resize(to_usize_range(&bytes.edges).len(), 0);
-        file.read_at(Section::Nodes, bytes.nodes.start, &mut nodes)?;
-        file.read_at(Section::Edges, bytes.edges.start, &mut edges)?;
+        read_chunk(file, &bytes, &mut nodes, &mut edges)?;
         processor.process(chunk.start, &mut nodes, &mut edges)?;
-        file.write_at(Section::Nodes, bytes.nodes.start, &nodes)?;
-        file.write_at(Section::Edges, bytes.edges.start, &edges)?;
+        write_chunk(file, &bytes, &nodes, &edges)?;
         bar.advance(bytes.len());
         interrupt.chunk_done();
         if interrupt.is_set() {
@@ -479,4 +469,71 @@ fn process_in_file(
     }
     bar.finish();
     Ok(Outcome::Finished)
+}
+
+/// Reads chunk `bytes` of both sections of `file` into `nodes` and `edges`, which hold exactly
+/// the chunk's records.
+fn read_chunk(
+    file: &GraphFile,
+    bytes: &ChunkBytes,
+    nodes: &mut [u8],
+    edges: &mut [u8],
+) -> gpu::Result<()> {
+    file.read_at(Section::Nodes, bytes.nodes.start, nodes)?;
+    file.read_at(Section::Edges, bytes.edges.start, edges)
+}
+
+/// Writes `nodes` and `edges`, exactly the records of chunk `bytes`, to both sections of `file`.
+/// The one place every tier writes chunk data.
+fn write_chunk(
+    file: &mut GraphFile,
+    bytes: &ChunkBytes,
+    nodes: &[u8],
+    edges: &[u8],
+) -> gpu::Result<()> {
+    file.write_at(Section::Nodes, bytes.nodes.start, nodes)?;
+    file.write_at(Section::Edges, bytes.edges.start, edges)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Non-zero bytes that differ from one position to the next.
+    fn pattern(len: u64, seed: u64) -> Vec<u8> {
+        (0..len)
+            .map(|k| ((k * 31 + seed) % 251 + 1) as u8)
+            .collect()
+    }
+
+    #[test]
+    fn write_sections_writes_both_sections_of_every_chunk() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("g.bin");
+        let shape = Shape::try_new(1001, 3).expect("shape");
+        let mut file = GraphFile::create_new(&path, shape).expect("create");
+        let plan = Plan {
+            tier: Tier::Ram,
+            chunk_nodes: 74,
+            chunk_count: 14,
+        };
+        let nodes = pattern(shape.node_section_bytes(), 7);
+        let edges = pattern(shape.edge_section_bytes(), 11);
+
+        let outcome = write_sections(
+            &mut file,
+            &plan,
+            Phase::Writing,
+            &nodes,
+            &edges,
+            &Interrupt::without_handler(),
+        )
+        .expect("write");
+
+        assert_eq!(outcome, Outcome::Finished);
+        let bytes = fs::read(&path).expect("read");
+        let edge_offset = to_usize(shape.edge_section_offset());
+        assert!(bytes[64..edge_offset] == nodes[..], "node section differs");
+        assert!(bytes[edge_offset..] == edges[..], "edge section differs");
+    }
 }

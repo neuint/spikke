@@ -178,6 +178,93 @@ fn processing_in_place_counts_runs_across_tiers() {
     assert_eq!(bytes[12..16], [0, 0, 0, 0], "status must be complete");
 }
 
+/// Pattern for word 1 (the run counter) of node `node` before a run.
+fn pattern_word1(node: u64) -> u32 {
+    (node as u32).wrapping_mul(3).wrapping_add(100)
+}
+
+/// Pattern for word 2 (not touched by the shader) of node `node`.
+fn pattern_word2(node: u64) -> u32 {
+    (node as u32).wrapping_mul(2_654_435_761) ^ 0xA5A5_5A5A
+}
+
+/// Pattern for byte `k` of the edge section.
+fn pattern_edge_byte(k: usize) -> u8 {
+    (k.wrapping_mul(31).wrapping_add(7) % 251) as u8
+}
+
+/// Rewrites node words 1 and 2 and every edge byte of a 1001 × 3 graph file with non-zero
+/// patterns, so a run that drops or misplaces any of them is caught.
+fn fill_with_pattern(bytes: &mut [u8]) {
+    let edge_offset = 64 + 12 * 1001;
+    for node in 0..1001u64 {
+        let at = (64 + 12 * node) as usize;
+        bytes[at + 4..at + 8].copy_from_slice(&pattern_word1(node).to_le_bytes());
+        bytes[at + 8..at + 12].copy_from_slice(&pattern_word2(node).to_le_bytes());
+    }
+    for (k, byte) in bytes[edge_offset..].iter_mut().enumerate() {
+        *byte = pattern_edge_byte(k);
+    }
+}
+
+/// Asserts that one run over a [`fill_with_pattern`] file stamped word 0, incremented word 1 and
+/// kept word 2 and every edge byte.
+fn assert_pattern_processed_once(bytes: &[u8], label: &str) {
+    assert_eq!(
+        bytes[12..16],
+        [0, 0, 0, 0],
+        "{label}: status must be complete"
+    );
+    for node in 0..1001u64 {
+        assert_eq!(
+            node_word(bytes, node, 0),
+            node as u32,
+            "{label}: index of {node}"
+        );
+        assert_eq!(
+            node_word(bytes, node, 1),
+            pattern_word1(node) + 1,
+            "{label}: run count of node {node}"
+        );
+        assert_eq!(
+            node_word(bytes, node, 2),
+            pattern_word2(node),
+            "{label}: word 2 of node {node}"
+        );
+    }
+    let edge_offset = 64 + 12 * 1001;
+    for (k, &byte) in bytes[edge_offset..].iter().enumerate() {
+        assert_eq!(byte, pattern_edge_byte(k), "{label}: edge byte {k}");
+    }
+}
+
+#[test]
+fn processing_in_place_keeps_edges_and_word_2_in_every_tier() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let g = dir.path().join("g.bin");
+    let mut pattern = create_graph(&g);
+    fill_with_pattern(&mut pattern);
+
+    let tiers: [(&str, &[&str]); 5] = [
+        ("tier: gpu", &[]),
+        ("tier: ram", &["--gpu-budget", "4K"]),
+        ("tier: file", &FILE_TIER),
+        // One node per chunk: every chunk's 42 edge bytes are padded on upload.
+        ("tier: ram", &["--gpu-budget", "54"]),
+        ("tier: file", &["--gpu-budget", "54", "--ram-budget", "1K"]),
+    ];
+    for (tier, options) in tiers {
+        fs::write(&g, &pattern).expect("write pattern");
+        let mut args = vec![path_str(&g)];
+        args.extend(options);
+        let output = spikke(&args, &[]);
+        assert_overwrote(&output);
+        assert!(text(&output.stdout).contains(tier), "expected {tier}");
+        let label = format!("{tier} {options:?}");
+        assert_pattern_processed_once(&fs::read(&g).expect("read"), &label);
+    }
+}
+
 #[test]
 fn refuses_damaged_files() {
     let dir = tempfile::tempdir().expect("tempdir");
