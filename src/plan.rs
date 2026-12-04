@@ -130,8 +130,8 @@ fn chunk_capacity(
     budgets: &Budgets,
     host_bytes_per_node: u64,
 ) -> Result<u64, Bound> {
-    let edge_bytes = EDGE_BYTES * shape.edges_per_node;
-    let per_node = NODE_BYTES + edge_bytes;
+    let edge_bytes = EDGE_BYTES.saturating_mul(shape.edges_per_node);
+    let per_node = NODE_BYTES.saturating_add(edge_bytes);
     let by_nodes = limits.binding_cap / NODE_BYTES;
     let by_edges = limits
         .binding_cap
@@ -163,10 +163,11 @@ fn chunk_capacity(
 
 /// Chooses the tier and chunk size for `shape`.
 pub fn plan(shape: Shape, limits: &GpuLimits, budgets: &Budgets) -> gpu::Result<Plan> {
-    let per_node = NODE_BYTES + EDGE_BYTES * shape.edges_per_node;
+    let edge_bytes = EDGE_BYTES.saturating_mul(shape.edges_per_node);
+    let per_node = NODE_BYTES.saturating_add(edge_bytes);
     let host_bytes = |tier: Tier| {
         let copies = 2 + u64::from(tier == Tier::File) + u64::from(limits.shared_memory);
-        copies * per_node
+        copies.saturating_mul(per_node)
     };
 
     let ram_cap = chunk_capacity(shape, limits, budgets, host_bytes(Tier::Ram));
@@ -197,7 +198,6 @@ pub fn plan(shape: Shape, limits: &GpuLimits, budgets: &Budgets) -> gpu::Result<
         }
         Err(bound) => {
             let need = per_node;
-            let edge_bytes = EDGE_BYTES * shape.edges_per_node;
             Err(match bound {
                 Bound::Binding => format!(
                     "one node's edges need {edge_bytes} bytes, more than the GPU's per-buffer limit of {}",
@@ -365,6 +365,18 @@ mod tests {
         let err = plan(shape(1, 300_000_000), &radeon(), &budgets(3 * GIB, 8 * GIB))
             .unwrap_err()
             .to_string();
+        assert!(err.contains("per-buffer limit"), "{err}");
+    }
+
+    #[test]
+    fn huge_edge_count_does_not_overflow() {
+        let err = plan(
+            shape(1, 1_000_000_000_000_000_000),
+            &radeon(),
+            &budgets(3 * GIB, 8 * GIB),
+        )
+        .unwrap_err()
+        .to_string();
         assert!(err.contains("per-buffer limit"), "{err}");
     }
 
