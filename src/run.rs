@@ -277,7 +277,7 @@ fn process_in_place(path: &Path, options: &Options) -> gpu::Result<()> {
     }
 
     let interrupt = Interrupt::install()?;
-    interrupt.open_file(path);
+    interrupt.note_existing_file(path);
     let start = Instant::now();
     let plan = &setup.plan;
     let mut processor = ChunkProcessor::try_new(&setup.gpu, shape, plan.chunk_nodes)?;

@@ -186,7 +186,7 @@ impl Interrupt {
     }
 
     /// Notes that the existing file at `path` is processed in place and is still unchanged.
-    pub fn open_file(&self, path: &Path) {
+    pub fn note_existing_file(&self, path: &Path) {
         *self.shared.file() = FileState::Unchanged(path.to_path_buf());
     }
 
