@@ -148,8 +148,17 @@ fn chunk_capacity(
     if by_ram == 0 {
         return Err(Bound::Ram);
     }
-    let cap = by_nodes.min(by_edges).min(by_gpu).min(by_ram);
-    Ok(if cap == 1 { 1 } else { cap & !1 })
+    // A single chunk has no inner boundaries, so only multi-chunk sizes are rounded to even.
+    let cap = by_nodes
+        .min(by_edges)
+        .min(by_gpu)
+        .min(by_ram)
+        .min(shape.nodes);
+    Ok(if cap == shape.nodes || cap == 1 {
+        cap
+    } else {
+        cap & !1
+    })
 }
 
 /// Chooses the tier and chunk size for `shape`.
@@ -165,9 +174,9 @@ pub fn plan(shape: Shape, limits: &GpuLimits, budgets: &Budgets) -> gpu::Result<
         && shape.total_bytes() as u128 + cap as u128 * host_bytes(Tier::Ram) as u128
             <= budgets.ram_bytes as u128
     {
-        let chunk_nodes = cap.min(shape.nodes);
+        let chunk_nodes = cap;
         return Ok(Plan {
-            tier: if cap >= shape.nodes {
+            tier: if cap == shape.nodes {
                 Tier::Gpu
             } else {
                 Tier::Ram
@@ -179,7 +188,7 @@ pub fn plan(shape: Shape, limits: &GpuLimits, budgets: &Budgets) -> gpu::Result<
 
     match chunk_capacity(shape, limits, budgets, host_bytes(Tier::File)) {
         Ok(cap) => {
-            let chunk_nodes = cap.min(shape.nodes);
+            let chunk_nodes = cap;
             Ok(Plan {
                 tier: Tier::File,
                 chunk_nodes,
@@ -247,6 +256,19 @@ mod tests {
     #[test]
     fn odd_node_count_in_one_chunk() {
         let got = plan(shape(1001, 3), &radeon(), &budgets(3 * GIB, 8 * GIB)).unwrap();
+        assert_eq!(
+            got,
+            Plan {
+                tier: Tier::Gpu,
+                chunk_nodes: 1001,
+                chunk_count: 1
+            }
+        );
+    }
+
+    #[test]
+    fn odd_node_count_fits_exactly_in_gpu_budget() {
+        let got = plan(shape(1001, 3), &radeon(), &budgets(1001 * 54, 8 * GIB)).unwrap();
         assert_eq!(
             got,
             Plan {
