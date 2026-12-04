@@ -11,6 +11,12 @@ wgpu = "30"
 pollster = "1"
 # Safe casts between `&[f32]` / `#[repr(C)]` params structs and bytes.
 bytemuck = { version = "1", features = ["derive"] }
+# Progress bars on stderr; hidden automatically when stderr isn't a terminal.
+indicatif = "0.18"
+# Ctrl-C handler, so a run can stop between chunks and clean up.
+ctrlc = "3"
+# Total RAM (default RAM budget) and free disk space (refuse runs that can't finish).
+sysinfo = { version = "0.40", default-features = false, features = ["system", "disk"] }
 
 [dev-dependencies]
 tempfile = "3"

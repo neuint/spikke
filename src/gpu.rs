@@ -10,7 +10,6 @@ use std::time::{Duration, Instant};
 
 use crate::plan::GpuLimits;
 use bytemuck::Pod;
-use wgpu::util::{BufferInitDescriptor, DeviceExt};
 use wgpu::{
     Adapter, AdapterInfo, BindGroupDescriptor, BindGroupEntry, Buffer, BufferDescriptor,
     BufferUsages, CommandEncoderDescriptor, ComputePassDescriptor, ComputePassTimestampWrites,
@@ -120,16 +119,6 @@ impl Gpu {
         }))
     }
 
-    /// Uniform buffer holding `params`, a `#[repr(C)]` struct matching the
-    /// shader's `var<uniform>` struct field for field.
-    pub fn uniform<T: Pod>(&self, params: &T) -> Buffer {
-        self.device.create_buffer_init(&BufferInitDescriptor {
-            label: None,
-            contents: bytemuck::bytes_of(params),
-            usage: BufferUsages::UNIFORM,
-        })
-    }
-
     /// Writes `data` at the start of `buffer`. A length that isn't a multiple
     /// of 4 gets a zero-padded 4-byte tail, as `write_buffer` requires.
     pub fn upload(&self, buffer: &Buffer, data: &[u8]) {
@@ -179,7 +168,6 @@ impl Gpu {
 
     /// Limits for planning chunk sizes. Integrated GPUs and software adapters
     /// share memory with the host.
-    #[allow(dead_code)] // wired up in Task 6
     pub fn plan_limits(&self) -> GpuLimits {
         let limits = self.device.limits();
         GpuLimits::new(
@@ -252,9 +240,8 @@ impl Gpu {
             encoder.resolve_query_set(&timer.queries, 0..2, &timer.resolved, 0);
         }
 
-        // Buffers made with `create_buffer_init` are uploaded on the next
-        // submit; flush that first so the wall-clock fallback times only the
-        // dispatch.
+        // Data queued with `write_buffer` is uploaded on the next submit;
+        // flush that first so the wall-clock fallback times only the dispatch.
         self.queue.submit([]);
         self.device.poll(PollType::wait_indefinitely())?;
 
