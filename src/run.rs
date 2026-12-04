@@ -74,7 +74,7 @@ impl ChunkBytes {
         }
     }
 
-    fn len(&self) -> u64 {
+    fn byte_count(&self) -> u64 {
         (self.nodes.end - self.nodes.start) + (self.edges.end - self.edges.start)
     }
 }
@@ -330,6 +330,9 @@ fn overwrite(
     write: impl FnOnce(&mut GraphFile) -> gpu::Result<Outcome>,
 ) -> gpu::Result<()> {
     let shown = file.path().display().to_string();
+    if interrupt.is_set() {
+        return Err(format!("interrupted: {shown} unchanged").into());
+    }
     let mut warning = format!(
         "WARNING: {shown} is now being overwritten. Interrupting (Ctrl-C, crash, power loss) \
          leaves it corrupted."
@@ -338,11 +341,18 @@ fn overwrite(
         warning.push_str(" The disk may also fill up before it finishes.");
     }
     eprintln!("{warning}");
+    // A Ctrl-C while the warning was printed still leaves the file untouched.
     if interrupt.is_set() {
         return Err(format!("interrupted: {shown} unchanged").into());
     }
 
-    interrupt.start_overwrite(|| file.set_status(Status::Writing))?;
+    interrupt.start_overwrite(|| {
+        file.set_status(Status::Writing).map_err(|err| {
+            // The status may have reached the disk even if the sync failed.
+            format!("{err}; {shown} may now be refused as interrupted (its data is unchanged)")
+                .into()
+        })
+    })?;
     let corrupted = |err: Box<dyn Error>| format!("{err}; {shown} is corrupted");
     let outcome = write(file).map_err(corrupted)?;
     if let Outcome::Interrupted { chunks_done } = outcome {
@@ -378,7 +388,7 @@ fn load_sections(
             &mut nodes[to_usize_range(&bytes.nodes)],
             &mut edges[to_usize_range(&bytes.edges)],
         )?;
-        bar.advance(bytes.len());
+        bar.advance(bytes.byte_count());
         if interrupt.is_set() {
             return Ok(Outcome::Interrupted { chunks_done: done });
         }
@@ -404,7 +414,7 @@ fn process_in_ram(
             &mut nodes[to_usize_range(&bytes.nodes)],
             &mut edges[to_usize_range(&bytes.edges)],
         )?;
-        bar.advance(bytes.len());
+        bar.advance(bytes.byte_count());
         interrupt.chunk_done();
         if interrupt.is_set() {
             return Ok(Outcome::Interrupted { chunks_done: done });
@@ -438,7 +448,7 @@ fn write_sections(
             &nodes[to_usize_range(&bytes.nodes)],
             &edges[to_usize_range(&bytes.edges)],
         )?;
-        bar.advance(bytes.len());
+        bar.advance(bytes.byte_count());
         interrupt.chunk_done();
     }
     bar.finish();
@@ -469,7 +479,7 @@ fn process_in_file(
         read_chunk(file, &bytes, &mut nodes, &mut edges)?;
         processor.process(chunk.start, &mut nodes, &mut edges)?;
         write_chunk(file, &bytes, &nodes, &edges)?;
-        bar.advance(bytes.len());
+        bar.advance(bytes.byte_count());
         interrupt.chunk_done();
     }
     bar.finish();
