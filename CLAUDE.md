@@ -18,8 +18,9 @@ consecutive nodes are streamed through the GPU from RAM (`gpu`/`ram` tiers) or f
 - `shaders/graph.wgsl`: the compute shader, embedded with `include_str!`.
 - `src/main.rs`: entry point (parse, run, print errors).
 - `src/cli.rs`: command-line parsing into a `Command`.
-- `src/run.rs`: runs a command: safety checks, plan output, the chunk loops of each tier, new
-  files and in-place overwrites.
+- `src/run.rs`: runs a command: safety checks, plan output, the chunk loops of each tier
+  (host reads and writes in 64 MiB slices, `IO_SLICE_BYTES`), new files and in-place
+  overwrites.
 - `src/plan.rs`: tier and chunk-size planning (pure, no I/O).
 - `src/format.rs`: file header encode/decode/validation and section layout.
 - `src/graph_file.rs`: positioned section reads and writes, status flag, fsync.

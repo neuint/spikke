@@ -136,6 +136,12 @@ impl Interrupt {
         }
     }
 
+    /// Sets the flag as a first Ctrl-C would, without the message, for unit tests.
+    #[cfg(test)]
+    pub fn set_for_test(&self) {
+        self.shared.stop.store(true, Ordering::SeqCst);
+    }
+
     /// Records that one more chunk step finished (see [`INTERRUPT_AFTER_CHUNKS`]); the test hooks
     /// trigger here.
     pub fn chunk_done(&self) {

@@ -142,6 +142,8 @@ tests/cli.rs           end-to-end tests of the binary (need a GPU adapter)
 
 - The device takes the adapter's own limits, so chunk sizes are bounded by the hardware (e.g.
   3 GiB per storage buffer on a Radeon Pro 555X).
+- Inside a chunk, file reads and writes go in 64 MiB slices, so the bars move and Ctrl-C is
+  noticed at least once per slice, even in the `gpu` tier's single chunk.
 - More than 65 535 workgroups are spread over a 2D grid.
 - The 14-byte edge records aren't word-aligned, so neighbouring edges share a `u32` word in the
   shader. Chunks hold an even number of nodes so that chunk boundaries never split a word.

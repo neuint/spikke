@@ -59,6 +59,11 @@ budgets are streamed through the GPU in chunks, from RAM or from the file."
     );
 }
 
+/// Host-side reads and writes inside a chunk go in slices of this many bytes (64 MiB), so the
+/// progress bars move and Ctrl-C is noticed at least once per slice. Slices are read into and
+/// written from the chunk buffers, so they cost no extra memory.
+const IO_SLICE_BYTES: usize = 64 << 20;
+
 /// Node and edge byte offsets of one chunk within their sections.
 struct ChunkBytes {
     nodes: Range<u64>,
@@ -369,8 +374,8 @@ fn overwrite(
     Ok(())
 }
 
-/// Reads both sections of `file` into `nodes` and `edges` chunk by chunk, with a `loading` bar,
-/// stopping between chunks on Ctrl-C.
+/// Reads both sections of `file` into `nodes` and `edges` chunk by chunk, with a `loading` bar
+/// that moves per slice, stopping between slices on Ctrl-C.
 fn load_sections(
     file: &GraphFile,
     plan: &Plan,
@@ -380,16 +385,17 @@ fn load_sections(
 ) -> gpu::Result<Outcome> {
     let shape = file.shape();
     let bar = Progress::start(Phase::Loading, shape.total_bytes());
-    for (done, chunk) in (1..).zip(plan.chunks(shape)) {
+    for (done, chunk) in (0..).zip(plan.chunks(shape)) {
         let bytes = ChunkBytes::new(shape, &chunk);
-        read_chunk(
+        let transfer = read_chunk(
             file,
             &bytes,
             &mut nodes[to_usize_range(&bytes.nodes)],
             &mut edges[to_usize_range(&bytes.edges)],
+            Some(&bar),
+            interrupt,
         )?;
-        bar.advance(bytes.byte_count());
-        if interrupt.is_set() {
+        if transfer == Transfer::Stopped {
             return Ok(Outcome::Interrupted { chunks_done: done });
         }
     }
@@ -424,9 +430,9 @@ fn process_in_ram(
     Ok(Outcome::Finished)
 }
 
-/// Writes both sections to `file` chunk by chunk, with a bar for `phase`. On Ctrl-C it stops
-/// before the next chunk; once the last chunk is written it finishes, so a Ctrl-C at the very end
-/// doesn't discard a complete file.
+/// Writes both sections to `file` chunk by chunk, with a bar for `phase` that moves per slice. On
+/// Ctrl-C it stops before the next slice; once the last slice is written it finishes, so a
+/// Ctrl-C at the very end doesn't discard a complete file.
 fn write_sections(
     file: &mut GraphFile,
     plan: &Plan,
@@ -438,17 +444,18 @@ fn write_sections(
     let shape = file.shape();
     let bar = Progress::start(phase, shape.total_bytes());
     for (done, chunk) in (0..).zip(plan.chunks(shape)) {
-        if interrupt.is_set() {
-            return Ok(Outcome::Interrupted { chunks_done: done });
-        }
         let bytes = ChunkBytes::new(shape, &chunk);
-        write_chunk(
+        let transfer = write_chunk(
             file,
             &bytes,
             &nodes[to_usize_range(&bytes.nodes)],
             &edges[to_usize_range(&bytes.edges)],
+            &bar,
+            interrupt,
         )?;
-        bar.advance(bytes.byte_count());
+        if transfer == Transfer::Stopped {
+            return Ok(Outcome::Interrupted { chunks_done: done });
+        }
         interrupt.chunk_done();
     }
     bar.finish();
@@ -456,8 +463,8 @@ fn write_sections(
 }
 
 /// Reads, processes and writes back every chunk of `file`, with one bar for `phase` counting
-/// bytes written. On Ctrl-C it stops before the next chunk; once the last chunk is written it
-/// finishes.
+/// bytes written per slice. On Ctrl-C it stops before the next slice; once the last slice is
+/// written it finishes.
 fn process_in_file(
     processor: &mut ChunkProcessor,
     file: &mut GraphFile,
@@ -470,44 +477,123 @@ fn process_in_file(
     let mut nodes: Vec<u8> = Vec::new();
     let mut edges: Vec<u8> = Vec::new();
     for (done, chunk) in (0..).zip(plan.chunks(shape)) {
-        if interrupt.is_set() {
-            return Ok(Outcome::Interrupted { chunks_done: done });
-        }
         let bytes = ChunkBytes::new(shape, &chunk);
         nodes.resize(to_usize_range(&bytes.nodes).len(), 0);
         edges.resize(to_usize_range(&bytes.edges).len(), 0);
-        read_chunk(file, &bytes, &mut nodes, &mut edges)?;
+        let read = read_chunk(file, &bytes, &mut nodes, &mut edges, None, interrupt)?;
+        if read == Transfer::Stopped {
+            return Ok(Outcome::Interrupted { chunks_done: done });
+        }
         processor.process(chunk.start, &mut nodes, &mut edges)?;
-        write_chunk(file, &bytes, &nodes, &edges)?;
-        bar.advance(bytes.byte_count());
+        let written = write_chunk(file, &bytes, &nodes, &edges, &bar, interrupt)?;
+        if written == Transfer::Stopped {
+            return Ok(Outcome::Interrupted { chunks_done: done });
+        }
         interrupt.chunk_done();
     }
     bar.finish();
     Ok(Outcome::Finished)
 }
 
+/// Whether a sliced read or write went through or stopped on Ctrl-C.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Transfer {
+    Complete,
+    Stopped,
+}
+
 /// Reads chunk `bytes` of both sections of `file` into `nodes` and `edges`, which hold exactly
-/// the chunk's records.
+/// the chunk's records, in slices of [`IO_SLICE_BYTES`].
 fn read_chunk(
     file: &GraphFile,
     bytes: &ChunkBytes,
     nodes: &mut [u8],
     edges: &mut [u8],
-) -> gpu::Result<()> {
-    file.read_at(Section::Nodes, bytes.nodes.start, nodes)?;
-    file.read_at(Section::Edges, bytes.edges.start, edges)
+    bar: Option<&Progress>,
+    interrupt: &Interrupt,
+) -> gpu::Result<Transfer> {
+    let pieces = [
+        (Section::Nodes, bytes.nodes.start, nodes),
+        (Section::Edges, bytes.edges.start, edges),
+    ];
+    for (section, offset, buf) in pieces {
+        let transfer = read_slices(file, section, offset, buf, IO_SLICE_BYTES, bar, interrupt)?;
+        if transfer == Transfer::Stopped {
+            return Ok(Transfer::Stopped);
+        }
+    }
+    Ok(Transfer::Complete)
 }
 
-/// Writes `nodes` and `edges`, exactly the records of chunk `bytes`, to both sections of `file`.
-/// The one place every tier writes chunk data.
+/// Writes `nodes` and `edges`, exactly the records of chunk `bytes`, to both sections of `file`
+/// in slices of [`IO_SLICE_BYTES`]. The one place every tier writes chunk data.
 fn write_chunk(
     file: &mut GraphFile,
     bytes: &ChunkBytes,
     nodes: &[u8],
     edges: &[u8],
-) -> gpu::Result<()> {
-    file.write_at(Section::Nodes, bytes.nodes.start, nodes)?;
-    file.write_at(Section::Edges, bytes.edges.start, edges)
+    bar: &Progress,
+    interrupt: &Interrupt,
+) -> gpu::Result<Transfer> {
+    let pieces = [
+        (Section::Nodes, bytes.nodes.start, nodes),
+        (Section::Edges, bytes.edges.start, edges),
+    ];
+    for (section, offset, buf) in pieces {
+        let transfer = write_slices(file, section, offset, buf, IO_SLICE_BYTES, bar, interrupt)?;
+        if transfer == Transfer::Stopped {
+            return Ok(Transfer::Stopped);
+        }
+    }
+    Ok(Transfer::Complete)
+}
+
+/// Fills `buf` from `offset` bytes into `section`, `slice_bytes` at a time, advancing `bar` per
+/// slice and stopping before a slice if Ctrl-C was pressed.
+fn read_slices(
+    file: &GraphFile,
+    section: Section,
+    offset: u64,
+    buf: &mut [u8],
+    slice_bytes: usize,
+    bar: Option<&Progress>,
+    interrupt: &Interrupt,
+) -> gpu::Result<Transfer> {
+    let mut at = offset;
+    for slice in buf.chunks_mut(slice_bytes) {
+        if interrupt.is_set() {
+            return Ok(Transfer::Stopped);
+        }
+        file.read_at(section, at, slice)?;
+        at += slice.len() as u64;
+        if let Some(bar) = bar {
+            bar.advance(slice.len() as u64);
+        }
+    }
+    Ok(Transfer::Complete)
+}
+
+/// Writes `buf` at `offset` bytes into `section`, `slice_bytes` at a time, advancing `bar` per
+/// slice and stopping before a slice if Ctrl-C was pressed.
+fn write_slices(
+    file: &mut GraphFile,
+    section: Section,
+    offset: u64,
+    buf: &[u8],
+    slice_bytes: usize,
+    bar: &Progress,
+    interrupt: &Interrupt,
+) -> gpu::Result<Transfer> {
+    let mut at = offset;
+    for slice in buf.chunks(slice_bytes) {
+        if interrupt.is_set() {
+            return Ok(Transfer::Stopped);
+        }
+        file.write_at(section, at, slice)?;
+        at += slice.len() as u64;
+        bar.advance(slice.len() as u64);
+    }
+    Ok(Transfer::Complete)
 }
 
 #[cfg(test)]
@@ -550,5 +636,51 @@ mod tests {
         let edge_offset = to_usize(shape.edge_section_offset());
         assert!(bytes[64..edge_offset] == nodes[..], "node section differs");
         assert!(bytes[edge_offset..] == edges[..], "edge section differs");
+    }
+
+    #[test]
+    fn sliced_reads_and_writes_cover_every_byte() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("g.bin");
+        let shape = Shape::try_new(1001, 3).expect("shape");
+        let mut file = GraphFile::create_new(&path, shape).expect("create");
+        let interrupt = Interrupt::without_handler();
+        let bar = Progress::start(Phase::Writing, 23);
+        let data = pattern(23, 3);
+
+        // 23 bytes in slices of 5: four whole slices and a 3-byte tail.
+        let written = write_slices(&mut file, Section::Edges, 12, &data, 5, &bar, &interrupt);
+        assert_eq!(written.expect("write"), Transfer::Complete);
+        let mut back = vec![0u8; 23];
+        let read = read_slices(&file, Section::Edges, 12, &mut back, 7, None, &interrupt);
+        assert_eq!(read.expect("read"), Transfer::Complete);
+
+        assert_eq!(back, data);
+        let bytes = fs::read(&path).expect("read file");
+        let at = to_usize(shape.edge_section_offset()) + 12;
+        assert!(bytes[at..at + 23] == data[..], "slices landed elsewhere");
+        assert!(
+            bytes[at - 1] == 0 && bytes[at + 23] == 0,
+            "wrote past the range"
+        );
+    }
+
+    #[test]
+    fn sliced_transfer_stops_before_a_slice_on_ctrl_c() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("g.bin");
+        let shape = Shape::try_new(1001, 3).expect("shape");
+        let mut file = GraphFile::create_new(&path, shape).expect("create");
+        let interrupt = Interrupt::without_handler();
+        interrupt.set_for_test();
+        let bar = Progress::start(Phase::Writing, 23);
+
+        let written = write_slices(&mut file, Section::Nodes, 0, &[1; 23], 5, &bar, &interrupt);
+        assert_eq!(written.expect("write"), Transfer::Stopped);
+        let mut back = vec![0u8; 23];
+        let read = read_slices(&file, Section::Nodes, 0, &mut back, 5, None, &interrupt);
+        assert_eq!(read.expect("read"), Transfer::Stopped);
+        let bytes = fs::read(&path).expect("read file");
+        assert!(bytes[64..87].iter().all(|&b| b == 0), "a slice was written");
     }
 }
