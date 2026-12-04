@@ -11,13 +11,6 @@ use indicatif::{ProgressBar, ProgressState, ProgressStyle};
 const TEMPLATE: &str = "{prefix:<11} [{bar:20}] {percent:>3}%  {done} / {total}  {rate}  ETA {eta}";
 
 /// What a progress bar is counting.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "`Loading` and `Overwriting` are used by the in-place flow (Task 7)"
-    )
-)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
     /// Reading an existing file into RAM.

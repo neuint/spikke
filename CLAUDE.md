@@ -4,35 +4,58 @@ Guidance for Claude Code (and humans) working in this repository.
 
 ## Project
 
-`spikke` runs parallel computations on WebGPU from Rust, through the
-[`wgpu`](https://crates.io/crates/wgpu) crate, with WGSL compute shaders. It is application code,
-not a library: API-design rules below are strong recommendations, and
-simplicity beats generality.
+`spikke` creates and processes node/edge graphs larger than GPU memory and RAM, on WebGPU from
+Rust through the [`wgpu`](https://crates.io/crates/wgpu) crate, with a WGSL compute shader. It
+is application code, not a library: API-design rules below are strong recommendations, and
+simplicity beats generality. macOS and Linux only (`std::os::unix::fs::FileExt`).
 
-Given `NODES` and `EDGES` (edges per node) on the command line, it allocates
-a node buffer of `12 * NODES` bytes (one 12-byte record per node) and an edge
-buffer of `14 * NODES * EDGES` bytes (`EDGES` 14-byte records per node), and
-runs `NODES` shader invocations, one per node.
+A graph has `NODES` 12-byte node records and `EDGES` 14-byte edge records per node, stored in one
+binary graph file (format v1: 64-byte header, then the node and edge sections; see README).
+`spikke NODES EDGES [OUT]` creates a graph file; `spikke PATH` processes one in place. Chunks of
+consecutive nodes are streamed through the GPU from RAM (`gpu`/`ram` tiers) or from the file
+(`file` tier), as planned from the GPU limits and the RAM and GPU budgets.
 
-- `shaders/compute.wgsl`: the compute shader, embedded with `include_str!`.
-- `src/compute.rs`: host side of the job (buffers, dispatch, result check).
+- `shaders/graph.wgsl`: the compute shader, embedded with `include_str!`.
+- `src/main.rs`: entry point (parse, run, print errors).
+- `src/cli.rs`: command-line parsing into a `Command`.
+- `src/run.rs`: runs a command: safety checks, plan output, the chunk loops of each tier, new
+  files and in-place overwrites.
+- `src/plan.rs`: tier and chunk-size planning (pure, no I/O).
+- `src/format.rs`: file header encode/decode/validation and section layout.
+- `src/graph_file.rs`: positioned section reads and writes, status flag, fsync.
+- `src/chunk_processor.rs`: GPU step for one chunk (upload, dispatch, read back, check).
 - `src/gpu.rs`: shared host code (adapter and device pick, pipeline build with
   shader diagnostics, buffer helpers, timed dispatch).
-- `src/main.rs`: CLI.
+- `src/system.rs`: total RAM and free disk space.
+- `src/interrupt.rs`: Ctrl-C flag checked between chunks.
+- `src/progress.rs`: progress bars on stderr and byte formatting.
+- `tests/cli.rs`: end-to-end tests of the binary.
+
+The file format version (`VERSION` in `format.rs`) must be bumped on any change to the file
+layout, so older files are refused instead of misread.
+
+Overwriting a user's file is the dangerous path: the status flag is set to "being written" and
+synced before the first data write, and cleared only after the final sync. Keep that order.
 
 ## Commands
 
 ```bash
 cargo build --release
-cargo run --release -- info     # list WebGPU adapters
-cargo run --release -- 1000 3   # 1000 nodes, 3 edges per node
+cargo run --release -- info             # list WebGPU adapters
+cargo run --release -- 1000 3 g.bin     # new graph: 1000 nodes, 3 edges per node
+cargo run --release -- g.bin            # process g.bin in place
+cargo test --release                    # needs a GPU adapter
 cargo fmt
-cargo clippy --release -- -D warnings
+cargo clippy --release --all-targets -- -D warnings
 ```
 
-Before calling work done: `cargo fmt`, `cargo clippy` clean, and the job
-exits 0 for small, odd and large sizes (e.g. `1 1`, `1000 3`,
-`50000001 3`).
+Before calling work done: `cargo fmt`, `cargo clippy --release --all-targets -- -D warnings`
+clean, and `cargo test --release` passing.
+
+Test-only environment hooks (for the integration tests; never set them in real runs):
+
+- `SPIKKE_TEST_FREE_DISK_BYTES=<n>` replaces the measured free disk space.
+- `SPIKKE_TEST_INTERRUPT_AFTER_CHUNKS=<k>` acts as Ctrl-C right after chunk `k` is processed.
 
 ## Commit messages
 

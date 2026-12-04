@@ -121,7 +121,7 @@ fn refuses_new_out_without_disk_space() {
         &["1000", "3", path_str(&out)],
         &[("SPIKKE_TEST_FREE_DISK_BYTES", "10")],
     );
-    assert_failure_with(&output, "needs");
+    assert_failure_with(&output, "free on its disk");
     assert!(!out.exists(), "file was created");
 }
 
@@ -135,4 +135,138 @@ fn interrupted_new_file_is_removed() {
     let output = spikke(&args, &[("SPIKKE_TEST_INTERRUPT_AFTER_CHUNKS", "3")]);
     assert_failure_with(&output, "was not created");
     assert!(!out.exists(), "interrupted file was left behind");
+}
+
+/// Creates a 1001 × 3 graph at `path` (GPU tier) and returns its bytes.
+fn create_graph(path: &Path) -> Vec<u8> {
+    assert_success_with(&spikke(&["1001", "3", path_str(path)], &[]), "done:");
+    fs::read(path).expect("read new graph")
+}
+
+/// Asserts that the in-place run succeeded and printed the overwrite warning.
+fn assert_overwrote(output: &Output) {
+    assert_success_with(output, "overwritten in");
+    let stderr = text(&output.stderr);
+    assert!(
+        stderr.contains("WARNING: ") && stderr.contains("being overwritten"),
+        "missing overwrite warning in:\n{stderr}"
+    );
+}
+
+#[test]
+fn processing_in_place_counts_runs_across_tiers() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let g = dir.path().join("g.bin");
+    create_graph(&g);
+
+    assert_overwrote(&spikke(&[path_str(&g)], &[]));
+    let mut args = vec![path_str(&g)];
+    args.extend(FILE_TIER);
+    let output = spikke(&args, &[]);
+    assert_overwrote(&output);
+    assert!(text(&output.stdout).contains("tier: file"));
+
+    let bytes = fs::read(&g).expect("read");
+    for node in [0, 500, 1000] {
+        assert_eq!(
+            node_word(&bytes, node, 0),
+            node as u32,
+            "index of node {node}"
+        );
+        assert_eq!(node_word(&bytes, node, 1), 3, "run count of node {node}");
+    }
+    assert_eq!(bytes[12..16], [0, 0, 0, 0], "status must be complete");
+}
+
+#[test]
+fn refuses_damaged_files() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let g = dir.path().join("g.bin");
+    let good = create_graph(&g);
+
+    let damaged: [(&str, Vec<u8>); 3] = [
+        ("truncated or damaged", good[..good.len() - 1].to_vec()),
+        ("not a spikke graph file", {
+            let mut bytes = good.clone();
+            bytes[0..8].copy_from_slice(b"NOTSPIKE");
+            bytes
+        }),
+        ("interrupted while overwriting", {
+            let mut bytes = good.clone();
+            bytes[12] = 1;
+            bytes
+        }),
+    ];
+    for (expected, bytes) in damaged {
+        fs::write(&g, &bytes).expect("write damaged file");
+        assert_failure_with(&spikke(&[path_str(&g)], &[]), expected);
+        assert!(
+            fs::read(&g).expect("read") == bytes,
+            "{expected}: file changed"
+        );
+    }
+}
+
+#[test]
+fn refuses_low_disk_unless_allowed() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let g = dir.path().join("g.bin");
+    let before = create_graph(&g);
+    let low_disk = [("SPIKKE_TEST_FREE_DISK_BYTES", "10")];
+
+    let output = spikke(&[path_str(&g)], &low_disk);
+    assert_failure_with(&output, "--allow-low-disk");
+    assert_failure_with(&output, "free to be overwritten safely");
+    assert!(fs::read(&g).expect("read") == before, "file changed");
+
+    let output = spikke(&[path_str(&g), "--allow-low-disk"], &low_disk);
+    assert_overwrote(&output);
+    let stderr = text(&output.stderr);
+    assert!(stderr.contains("disk may also fill up"), "{stderr}");
+}
+
+#[test]
+fn refuses_read_only_file() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let g = dir.path().join("g.bin");
+    let before = create_graph(&g);
+    fs::set_permissions(&g, fs::Permissions::from_mode(0o444)).expect("chmod");
+
+    assert_failure_with(&spikke(&[path_str(&g)], &[]), "g.bin");
+    assert!(fs::read(&g).expect("read") == before, "file changed");
+}
+
+#[test]
+fn interrupt_during_overwrite_marks_file_corrupted() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let g = dir.path().join("g.bin");
+    create_graph(&g);
+    let mut args = vec![path_str(&g)];
+    args.extend(FILE_TIER);
+
+    let output = spikke(&args, &[("SPIKKE_TEST_INTERRUPT_AFTER_CHUNKS", "3")]);
+    assert_failure_with(&output, "is corrupted (3 of 14 chunks done)");
+    assert_eq!(fs::read(&g).expect("read")[12], 1, "status must stay 1");
+
+    assert_failure_with(
+        &spikke(&[path_str(&g)], &[]),
+        "interrupted while overwriting",
+    );
+}
+
+#[test]
+fn interrupt_before_overwrite_leaves_file_unchanged() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let g = dir.path().join("g.bin");
+    let before = create_graph(&g);
+
+    let output = spikke(
+        &[path_str(&g), "--gpu-budget", "4K"],
+        &[("SPIKKE_TEST_INTERRUPT_AFTER_CHUNKS", "1")],
+    );
+    assert_failure_with(&output, "unchanged");
+    assert!(text(&output.stdout).contains("tier: ram"));
+    assert!(fs::read(&g).expect("read") == before, "file changed");
 }

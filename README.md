@@ -1,45 +1,144 @@
 # spikke
 
-A compute job in Rust on [WebGPU](https://www.w3.org/TR/webgpu/), using the
-[`wgpu`](https://crates.io/crates/wgpu) crate (Metal on macOS, Vulkan or DX12 elsewhere) and a
-WGSL compute shader.
+Creates and processes node/edge graphs larger than GPU memory and RAM, in Rust on
+[WebGPU](https://www.w3.org/TR/webgpu/), using the [`wgpu`](https://crates.io/crates/wgpu) crate
+(Metal on macOS, Vulkan or DX12 elsewhere) and a WGSL compute shader. Graphs are stored in one
+binary graph file and streamed through the GPU in chunks of consecutive nodes. macOS and Linux
+only (positioned file I/O).
 
 ```bash
-cargo run --release -- NODES EDGES   # e.g. 1000 3: 1000 nodes, 3 edges per node
-cargo run --release -- info          # list WebGPU adapters and their limits
+cargo run --release -- NODES EDGES [OUT]   # new graph, e.g. 1000 3: 1000 nodes, 3 edges per node
+cargo run --release -- PATH                # process an existing graph file in place
+cargo run --release -- info                # list WebGPU adapters and their limits
+cargo run --release -- --help              # all options
 WGPU_BACKEND=vulkan cargo run --release -- 1000 3  # force a backend
 ```
 
-## What it does
+## Commands
 
-Given `NODES` and `EDGES` (edges per node), it:
+```
+spikke NODES EDGES [OUT] [--ram-budget SIZE] [--gpu-budget SIZE]
+spikke PATH [--ram-budget SIZE] [--gpu-budget SIZE] [--allow-low-disk]
+spikke info
+```
 
-1. allocates the node buffer: `12 * NODES` bytes, one 12-byte record per node;
-2. allocates the edge buffer: `14 * NODES * EDGES` bytes, `EDGES` 14-byte records per node
-   (rounded up to a multiple of 4, which storage buffers require);
-3. runs `NODES` shader invocations, one per node. Invocation `i` owns node record `i` and edge
-   records `i * EDGES .. (i + 1) * EDGES`.
+- **`NODES EDGES [OUT]`** creates the graph file `OUT` (default `graph.bin`) with `NODES` nodes
+  and `EDGES` edges per node, and processes every node. It refuses an `OUT` that already exists:
+  it never replaces a file you didn't name as input. If the run is interrupted or fails, the
+  incomplete `OUT` is deleted.
+- **`PATH`** processes an existing graph file and overwrites it in place.
+- **`SIZE`** is bytes or a number with a `K`, `M` or `G` suffix (powers of 1024).
 
-For now the shader is a placeholder: it writes each node's index into its node record, and the
-host checks that all `NODES` invocations ran.
+Each run prints the GPU, the graph size and the plan (tier, chunk size, chunk count) on stdout;
+warnings, progress bars and errors go to stderr.
+
+## Budgets and tiers
+
+- `--ram-budget SIZE`: host memory to use. Default: half of the installed RAM.
+- `--gpu-budget SIZE`: GPU memory per chunk. Default: the GPU's largest buffer
+  (`max_buffer_size`); on adapters that share memory with the CPU (Apple Silicon, integrated
+  graphics) at most a quarter of the RAM budget.
+
+From these and the GPU's limits, spikke picks the largest chunk that fits and one of three
+tiers:
+
+| Tier | When | How |
+|---|---|---|
+| `gpu` | the whole graph fits in one chunk | one dispatch, data staged in RAM |
+| `ram` | the whole graph fits in the RAM budget | data in RAM, streamed to the GPU chunk by chunk |
+| `file` | otherwise | each chunk read from the file, processed and written back |
+
+The budgets exist mainly to force the `ram` and `file` tiers in tests and on large machines.
+
+## Overwriting in place
+
+Processing `PATH` writes over your file, and an interruption part way leaves it corrupted. Before
+the first write spikke prints
+
+```
+WARNING: PATH is now being overwritten. Interrupting (Ctrl-C, crash, power loss) leaves it corrupted.
+```
+
+and sets the file's status to "being written"; it sets it back to "complete" only after the last
+write is synced to disk. A file left with status "being written" is refused from then on
+("interrupted while overwriting"). In the `gpu` and `ram` tiers the file is only read until every
+chunk is processed, so a Ctrl-C before the warning leaves it unchanged. In the `file` tier the
+warning comes first.
+
+Ctrl-C stops after the current chunk (`interrupted: PATH is corrupted (k of n chunks done)` while
+overwriting); a second Ctrl-C exits at once.
+
+**Free disk space.** Overwriting needs free space at least the size of the file: on APFS, blocks
+shared with a snapshot (Time Machine takes local snapshots automatically) or a cloned copy get
+new blocks when overwritten, so the disk could fill midway and leave the file corrupted. spikke
+can't cheaply tell whether snapshots exist, so with less free space it refuses:
+
+```
+big.bin needs up to 116.9 GB free to be overwritten safely (macOS snapshots can keep the old
+blocks); 92.0 GB free. Free up space, or pass --allow-low-disk to overwrite anyway.
+```
+
+`--allow-low-disk` overwrites anyway; the warning then adds that the disk may also fill up. A new
+`OUT` needs its full size free on its disk.
+
+## File format (version 1)
+
+All integers little-endian. A fixed 64-byte header, then the node section and the edge section
+back to back, no padding.
+
+| Offset | Size | Field | Value |
+|---|---|---|---|
+| 0 | 8 | magic | ASCII `SPIKKEGR` |
+| 8 | 4 | version | `1` |
+| 12 | 4 | status | `0` = complete, `1` = being written |
+| 16 | 8 | node_count | u64 |
+| 24 | 8 | edges_per_node | u64 |
+| 32 | 4 | node_record_bytes | `12` |
+| 36 | 4 | edge_record_bytes | `14` |
+| 40 | 24 | reserved | zeros |
+
+- Node section: offset 64, length `12 · node_count`. Node `i` at `64 + 12·i`.
+- Edge section: offset `64 + 12·node_count`, length `14 · node_count · edges_per_node`. Edge `j`
+  of node `i` at `edge_offset + 14·(i·edges_per_node + j)`.
+- The file length must equal `64 + 12·N + 14·N·E` exactly.
+
+A file with a wrong magic ("not a spikke graph file"), an unknown version, other record sizes, a
+zero count, a wrong length ("truncated or damaged") or status `1` is refused before any work.
+
+## What the shader does
+
+For now the work is a placeholder that leaves a visible, checkable mark on every run: word 0 of
+node `i`'s record is set to the low 32 bits of `i`, and word 1 counts the runs (1 after creating
+the graph, +1 for each run in place). The host checks every node after each chunk. Edge records
+are uploaded and written back but not changed yet.
 
 ## Layout
 
 ```
-shaders/compute.wgsl  the compute shader
+shaders/graph.wgsl     the compute shader (placeholder node stamping)
 src/
-  main.rs             CLI: parses NODES and EDGES
-  compute.rs          the job: buffers, dispatch, result check
-  gpu.rs              shared host code: adapter/device pick, pipeline build (shader
-                      diagnostics on error), buffer helpers, timed dispatch
+  main.rs              entry point: parse, run, print errors
+  cli.rs               command-line parsing (commands, budgets, sizes)
+  run.rs               runs a command: checks, plan output, the chunk loops of each tier,
+                       creating new files and overwriting existing ones
+  plan.rs              tier and chunk-size planning (pure)
+  format.rs            file header encode/decode and section layout
+  graph_file.rs        positioned section reads/writes, status flag, fsync
+  chunk_processor.rs   GPU step for one chunk: upload, dispatch, read back, check
+  gpu.rs               adapter/device pick, pipeline build (shader diagnostics on error),
+                       buffer helpers, timed dispatch
+  system.rs            total RAM and free disk space
+  interrupt.rs         Ctrl-C flag checked between chunks
+  progress.rs          progress bars and byte formatting
+tests/cli.rs           end-to-end tests of the binary (need a GPU adapter)
 ```
 
 ## Notes
 
-- The device takes the adapter's own limits, so buffer sizes are bounded by the hardware (e.g.
-  3 GiB per storage buffer on a Radeon Pro 555X). Sizes past the limit are reported as errors.
-- More than 65 535 workgroups are spread over a 2D grid, so `NODES` can go well past 16.7 million.
+- The device takes the adapter's own limits, so chunk sizes are bounded by the hardware (e.g.
+  3 GiB per storage buffer on a Radeon Pro 555X).
+- More than 65 535 workgroups are spread over a 2D grid.
 - The 14-byte edge records aren't word-aligned, so neighbouring edges share a `u32` word in the
-  shader. Writes to them from different invocations need atomics or care.
+  shader. Chunks hold an even number of nodes so that chunk boundaries never split a word.
 - Timestamp queries are optional. Intel and AMD GPUs on macOS don't have them, so times there
   are wall-clock (submit to completion) and include submit overhead.

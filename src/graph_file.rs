@@ -92,10 +92,6 @@ impl GraphFile {
     }
 
     /// Opens an existing complete file for reading and writing.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "used by the in-place flow (Task 7)")
-    )]
     pub fn open(path: &Path) -> gpu::Result<GraphFile> {
         let file = OpenOptions::new()
             .read(true)
@@ -111,10 +107,6 @@ impl GraphFile {
     }
 
     /// Reads and validates the header of the file at `path` without opening it for writing.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "used by the in-place flow (Task 7)")
-    )]
     pub fn check_readable(path: &Path) -> gpu::Result<Shape> {
         let file = File::open(path).map_err(|e| format!("opening {}: {e}", path.display()))?;
         Ok(read_header(&file, path)?.shape)
@@ -127,10 +119,6 @@ impl GraphFile {
     }
 
     /// Path the file was opened with.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "used by the in-place flow (Task 7)")
-    )]
     #[must_use]
     pub fn path(&self) -> &Path {
         &self.path

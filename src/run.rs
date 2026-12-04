@@ -1,6 +1,7 @@
 //! Runs a parsed [`Command`]: checks, planning, the chunk loops of each tier, and the messages
 //! on stdout.
 
+use std::error::Error;
 use std::fs;
 use std::ops::Range;
 use std::path::Path;
@@ -29,7 +30,7 @@ pub fn run(command: Command) -> gpu::Result<()> {
             out,
             options,
         } => create(shape, &out, &options),
-        Command::Process { .. } => Err("not implemented yet".into()),
+        Command::Process { path, options } => process_in_place(&path, &options),
     }
 }
 
@@ -82,7 +83,54 @@ impl ChunkBytes {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Outcome {
     Finished,
-    Interrupted,
+    /// Stopped on Ctrl-C after this many chunks of the loop were done.
+    Interrupted {
+        chunks_done: u64,
+    },
+}
+
+/// The GPU and the plan for one run.
+struct Setup {
+    gpu: Gpu,
+    budgets: Budgets,
+    plan: Plan,
+}
+
+impl Setup {
+    /// Picks the GPU, resolves the budgets and plans the chunks for `shape`.
+    fn try_new(shape: Shape, options: &Options) -> gpu::Result<Setup> {
+        let gpu = Gpu::try_new()?;
+        let limits = gpu.plan_limits();
+        let budgets = Budgets::resolve(
+            &limits,
+            system::total_ram_bytes(),
+            options.ram_budget,
+            options.gpu_budget,
+        );
+        let plan = plan::plan(shape, &limits, &budgets)?;
+        Ok(Setup { gpu, budgets, plan })
+    }
+
+    /// Prints the GPU, the graph size and the chosen tier and chunking.
+    fn print(&self, path: &Path, shape: Shape) {
+        let bytes_per_node = NODE_BYTES + shape.edges_per_node * EDGE_BYTES;
+        println!("Using {}", self.gpu.describe());
+        println!(
+            "{}: {} nodes × {} edges per node = {}",
+            path.display(),
+            shape.nodes,
+            shape.edges_per_node,
+            progress::human_bytes(shape.total_bytes())
+        );
+        println!(
+            "tier: {} (RAM budget {}, GPU budget {}), {} per chunk, {} chunks",
+            self.plan.tier,
+            progress::human_bytes(self.budgets.ram_bytes),
+            progress::human_bytes(self.budgets.gpu_bytes),
+            progress::human_bytes(self.plan.chunk_nodes * bytes_per_node),
+            self.plan.chunk_count
+        );
+    }
 }
 
 /// Converts an in-memory size; `usize` is 64 bits on every supported target.
@@ -107,19 +155,11 @@ fn create(shape: Shape, out: &Path, options: &Options) -> gpu::Result<()> {
         Some(parent) if !parent.as_os_str().is_empty() => parent,
         _ => Path::new("."),
     };
-    if !folder.exists() {
+    if !folder.is_dir() {
         return Err(format!("{shown}: folder {} doesn't exist", folder.display()).into());
     }
 
-    let gpu = Gpu::try_new()?;
-    let limits = gpu.plan_limits();
-    let budgets = Budgets::resolve(
-        &limits,
-        system::total_ram_bytes(),
-        options.ram_budget,
-        options.gpu_budget,
-    );
-    let plan = plan::plan(shape, &limits, &budgets)?;
+    let setup = Setup::try_new(shape, options)?;
 
     let free = system::free_disk_bytes(out)?;
     if free < shape.file_len() {
@@ -131,15 +171,15 @@ fn create(shape: Shape, out: &Path, options: &Options) -> gpu::Result<()> {
         .into());
     }
 
-    println!("Using {}", gpu.describe());
-    print_plan(out, shape, &budgets, &plan);
+    setup.print(out, shape);
 
     let interrupt = Interrupt::install()?;
     let start = Instant::now();
-    let mut processor = ChunkProcessor::try_new(&gpu, shape, plan.chunk_nodes)?;
+    let plan = &setup.plan;
+    let mut processor = ChunkProcessor::try_new(&setup.gpu, shape, plan.chunk_nodes)?;
     match plan.tier {
-        Tier::Gpu | Tier::Ram => create_from_ram(&mut processor, shape, &plan, out, &interrupt)?,
-        Tier::File => create_in_file(&mut processor, shape, &plan, out, &interrupt)?,
+        Tier::Gpu | Tier::Ram => create_from_ram(&mut processor, shape, plan, out, &interrupt)?,
+        Tier::File => create_in_file(&mut processor, shape, plan, out, &interrupt)?,
     }
     println!(
         "done: {shown} written in {:.1?}, all {} nodes processed",
@@ -147,26 +187,6 @@ fn create(shape: Shape, out: &Path, options: &Options) -> gpu::Result<()> {
         shape.nodes
     );
     Ok(())
-}
-
-/// Prints the graph size and the chosen tier and chunking.
-fn print_plan(path: &Path, shape: Shape, budgets: &Budgets, plan: &Plan) {
-    let bytes_per_node = NODE_BYTES + shape.edges_per_node * EDGE_BYTES;
-    println!(
-        "{}: {} nodes × {} edges per node = {}",
-        path.display(),
-        shape.nodes,
-        shape.edges_per_node,
-        progress::human_bytes(shape.total_bytes())
-    );
-    println!(
-        "tier: {} (RAM budget {}, GPU budget {}), {} per chunk, {} chunks",
-        plan.tier,
-        progress::human_bytes(budgets.ram_bytes),
-        progress::human_bytes(budgets.gpu_bytes),
-        progress::human_bytes(plan.chunk_nodes * bytes_per_node),
-        plan.chunk_count
-    );
 }
 
 /// GPU and RAM tiers: processes zeroed sections in RAM, then writes them to a new `out`.
@@ -179,15 +199,14 @@ fn create_from_ram(
 ) -> gpu::Result<()> {
     let mut nodes = vec![0u8; to_usize(shape.node_section_bytes())];
     let mut edges = vec![0u8; to_usize(shape.edge_section_bytes())];
-    if process_in_ram(processor, shape, plan, &mut nodes, &mut edges, interrupt)?
-        == Outcome::Interrupted
-    {
+    let outcome = process_in_ram(processor, shape, plan, &mut nodes, &mut edges, interrupt)?;
+    if outcome != Outcome::Finished {
         return Err("interrupted: nothing was written".into());
     }
     let mut file = GraphFile::create_new(out, shape)?;
     remove_on_error(out, || {
-        let outcome = write_sections(&mut file, plan, &nodes, &edges, interrupt)?;
-        if outcome == Outcome::Interrupted {
+        let outcome = write_sections(&mut file, plan, Phase::Writing, &nodes, &edges, interrupt)?;
+        if outcome != Outcome::Finished {
             return Err(format!("interrupted: {} was not created", out.display()).into());
         }
         file.sync()?;
@@ -206,7 +225,7 @@ fn create_in_file(
     let mut file = GraphFile::create_new(out, shape)?;
     remove_on_error(out, || {
         let outcome = process_in_file(processor, &mut file, plan, Phase::Writing, interrupt)?;
-        if outcome == Outcome::Interrupted {
+        if outcome != Outcome::Finished {
             return Err(format!("interrupted: {} was not created", out.display()).into());
         }
         file.sync()?;
@@ -229,6 +248,145 @@ fn remove_on_error(path: &Path, body: impl FnOnce() -> gpu::Result<()>) -> gpu::
     }
 }
 
+/// Processes the existing graph file at `path` and overwrites it (spec "Run flow" 3 and 4).
+fn process_in_place(path: &Path, options: &Options) -> gpu::Result<()> {
+    let shown = path.display();
+    // A damaged header is reported before a missing write permission, and both before any GPU
+    // work; opening for writing here leaves a read-only file untouched.
+    let shape = GraphFile::check_readable(path)?;
+    let mut file = GraphFile::open(path)?;
+    let setup = Setup::try_new(shape, options)?;
+    setup.print(path, shape);
+
+    let free = system::free_disk_bytes(path)?;
+    let low_disk = free < shape.file_len();
+    if low_disk && !options.allow_low_disk {
+        return Err(format!(
+            "{shown} needs up to {} free to be overwritten safely (macOS snapshots can keep the \
+             old blocks); {} free. Free up space, or pass --allow-low-disk to overwrite anyway.",
+            progress::human_bytes(shape.file_len()),
+            progress::human_bytes(free)
+        )
+        .into());
+    }
+
+    let interrupt = Interrupt::install()?;
+    let start = Instant::now();
+    let plan = &setup.plan;
+    let mut processor = ChunkProcessor::try_new(&setup.gpu, shape, plan.chunk_nodes)?;
+    match plan.tier {
+        Tier::Gpu | Tier::Ram => {
+            overwrite_from_ram(&mut processor, &mut file, plan, low_disk, &interrupt)?;
+        }
+        Tier::File => overwrite(&mut file, plan, low_disk, &interrupt, |file| {
+            process_in_file(&mut processor, file, plan, Phase::Overwriting, &interrupt)
+        })?,
+    }
+    println!(
+        "done: {shown} overwritten in {:.1?}, all {} nodes processed",
+        start.elapsed(),
+        shape.nodes
+    );
+    Ok(())
+}
+
+/// GPU and RAM tiers: loads both sections and processes them in RAM, then writes them back over
+/// `file`. Until every chunk is processed the file is only read.
+fn overwrite_from_ram(
+    processor: &mut ChunkProcessor,
+    file: &mut GraphFile,
+    plan: &Plan,
+    low_disk: bool,
+    interrupt: &Interrupt,
+) -> gpu::Result<()> {
+    let shape = file.shape();
+    let mut nodes = vec![0u8; to_usize(shape.node_section_bytes())];
+    let mut edges = vec![0u8; to_usize(shape.edge_section_bytes())];
+    let interrupted = load_sections(file, plan, &mut nodes, &mut edges, interrupt)?
+        != Outcome::Finished
+        || process_in_ram(processor, shape, plan, &mut nodes, &mut edges, interrupt)?
+            != Outcome::Finished;
+    if interrupted {
+        return Err(format!("interrupted: {} unchanged", file.path().display()).into());
+    }
+    overwrite(file, plan, low_disk, interrupt, |file| {
+        write_sections(file, plan, Phase::Overwriting, &nodes, &edges, interrupt)
+    })
+}
+
+/// Prints the overwrite warning, marks `file` as being written, runs `write` (the chunk loop
+/// that writes over it), then syncs and marks it complete.
+///
+/// A Ctrl-C before the status changes leaves the file unchanged. After that, an interrupt or
+/// error leaves the status at "being written", so the file is refused from then on, and the error
+/// says it is corrupted.
+fn overwrite(
+    file: &mut GraphFile,
+    plan: &Plan,
+    low_disk: bool,
+    interrupt: &Interrupt,
+    write: impl FnOnce(&mut GraphFile) -> gpu::Result<Outcome>,
+) -> gpu::Result<()> {
+    let shown = file.path().display().to_string();
+    let mut warning = format!(
+        "WARNING: {shown} is now being overwritten. Interrupting (Ctrl-C, crash, power loss) \
+         leaves it corrupted."
+    );
+    if low_disk {
+        warning.push_str(" The disk may also fill up before it finishes.");
+    }
+    eprintln!("{warning}");
+    if interrupt.is_set() {
+        return Err(format!("interrupted: {shown} unchanged").into());
+    }
+
+    file.set_status(Status::Writing)?;
+    let corrupted = |err: Box<dyn Error>| format!("{err}; {shown} is corrupted");
+    let outcome = write(file).map_err(corrupted)?;
+    if let Outcome::Interrupted { chunks_done } = outcome {
+        return Err(format!(
+            "interrupted: {shown} is corrupted ({chunks_done} of {} chunks done)",
+            plan.chunk_count
+        )
+        .into());
+    }
+    file.sync().map_err(corrupted)?;
+    file.set_status(Status::Complete).map_err(corrupted)?;
+    Ok(())
+}
+
+/// Reads both sections of `file` into `nodes` and `edges` chunk by chunk, with a `loading` bar,
+/// stopping between chunks on Ctrl-C.
+fn load_sections(
+    file: &GraphFile,
+    plan: &Plan,
+    nodes: &mut [u8],
+    edges: &mut [u8],
+    interrupt: &Interrupt,
+) -> gpu::Result<Outcome> {
+    let shape = file.shape();
+    let bar = Progress::start(Phase::Loading, shape.total_bytes());
+    for (done, chunk) in (1..).zip(plan.chunks(shape)) {
+        let bytes = ChunkBytes::new(shape, &chunk);
+        file.read_at(
+            Section::Nodes,
+            bytes.nodes.start,
+            &mut nodes[to_usize_range(&bytes.nodes)],
+        )?;
+        file.read_at(
+            Section::Edges,
+            bytes.edges.start,
+            &mut edges[to_usize_range(&bytes.edges)],
+        )?;
+        bar.advance(bytes.len());
+        if interrupt.is_set() {
+            return Ok(Outcome::Interrupted { chunks_done: done });
+        }
+    }
+    bar.finish();
+    Ok(Outcome::Finished)
+}
+
 /// Processes every chunk of sections held in RAM, with a `processing` bar.
 fn process_in_ram(
     processor: &mut ChunkProcessor,
@@ -239,7 +397,7 @@ fn process_in_ram(
     interrupt: &Interrupt,
 ) -> gpu::Result<Outcome> {
     let bar = Progress::start(Phase::Processing, shape.total_bytes());
-    for chunk in plan.chunks(shape) {
+    for (done, chunk) in (1..).zip(plan.chunks(shape)) {
         let bytes = ChunkBytes::new(shape, &chunk);
         processor.process(
             chunk.start,
@@ -249,28 +407,28 @@ fn process_in_ram(
         bar.advance(bytes.len());
         interrupt.chunk_done();
         if interrupt.is_set() {
-            return Ok(Outcome::Interrupted);
+            return Ok(Outcome::Interrupted { chunks_done: done });
         }
     }
     bar.finish();
     Ok(Outcome::Finished)
 }
 
-/// Writes both sections to `file` chunk by chunk, with a `writing` bar, stopping between chunks
-/// on Ctrl-C.
+/// Writes both sections to `file` chunk by chunk, with a bar for `phase`, stopping after the
+/// current chunk's write on Ctrl-C.
+///
+/// Doesn't count chunks towards the test hook: those count processed chunks.
 fn write_sections(
     file: &mut GraphFile,
     plan: &Plan,
+    phase: Phase,
     nodes: &[u8],
     edges: &[u8],
     interrupt: &Interrupt,
 ) -> gpu::Result<Outcome> {
     let shape = file.shape();
-    let bar = Progress::start(Phase::Writing, shape.total_bytes());
-    for chunk in plan.chunks(shape) {
-        if interrupt.is_set() {
-            return Ok(Outcome::Interrupted);
-        }
+    let bar = Progress::start(phase, shape.total_bytes());
+    for (done, chunk) in (1..).zip(plan.chunks(shape)) {
         let bytes = ChunkBytes::new(shape, &chunk);
         file.write_at(
             Section::Nodes,
@@ -283,6 +441,9 @@ fn write_sections(
             &edges[to_usize_range(&bytes.edges)],
         )?;
         bar.advance(bytes.len());
+        if interrupt.is_set() {
+            return Ok(Outcome::Interrupted { chunks_done: done });
+        }
     }
     bar.finish();
     Ok(Outcome::Finished)
@@ -301,7 +462,7 @@ fn process_in_file(
     let bar = Progress::start(phase, shape.total_bytes());
     let mut nodes: Vec<u8> = Vec::new();
     let mut edges: Vec<u8> = Vec::new();
-    for chunk in plan.chunks(shape) {
+    for (done, chunk) in (1..).zip(plan.chunks(shape)) {
         let bytes = ChunkBytes::new(shape, &chunk);
         nodes.resize(to_usize_range(&bytes.nodes).len(), 0);
         edges.resize(to_usize_range(&bytes.edges).len(), 0);
@@ -313,7 +474,7 @@ fn process_in_file(
         bar.advance(bytes.len());
         interrupt.chunk_done();
         if interrupt.is_set() {
-            return Ok(Outcome::Interrupted);
+            return Ok(Outcome::Interrupted { chunks_done: done });
         }
     }
     bar.finish();
