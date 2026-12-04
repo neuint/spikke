@@ -17,6 +17,9 @@ pub struct Options {
     pub gpu_budget: Option<u64>,
     /// Proceed in place even when free disk space is low (`--allow-low-disk`).
     pub allow_low_disk: bool,
+    /// Part of the adapter line `spikke info` prints, to pick that adapter
+    /// (`--adapter`); `None` picks the high-performance adapter.
+    pub adapter: Option<String>,
 }
 
 /// What the user asked for.
@@ -69,6 +72,16 @@ pub fn parse(args: &[String]) -> gpu::Result<Command> {
                     .ok_or_else(|| format!("{arg} needs a SIZE (try --help)"))?;
                 *slot = Some(parse_size(value).map_err(|err| format!("{arg}: {err}"))?);
             }
+            "--adapter" => {
+                if options.adapter.is_some() {
+                    return Err("--adapter given more than once (try --help)".into());
+                }
+                let name = iter
+                    .next()
+                    .filter(|name| !name.trim().is_empty())
+                    .ok_or("--adapter needs a NAME (try --help)")?;
+                options.adapter = Some(name.clone());
+            }
             "--allow-low-disk" => {
                 if options.allow_low_disk {
                     return Err("--allow-low-disk given more than once (try --help)".into());
@@ -84,6 +97,9 @@ pub fn parse(args: &[String]) -> gpu::Result<Command> {
 
     match positionals.as_slice() {
         [] => Ok(Command::Help),
+        ["info"] if options.adapter.is_some() => {
+            Err("--adapter only applies when running a job, not to info".into())
+        }
         ["info"] => Ok(Command::Info),
         [path] => Ok(Command::Process {
             path: PathBuf::from(path),
@@ -179,7 +195,7 @@ mod tests {
                 options: Options {
                     ram_budget: Some(16384),
                     gpu_budget: Some(4096),
-                    allow_low_disk: false,
+                    ..Options::default()
                 },
             }
         );
@@ -229,6 +245,64 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(err.contains("graph too large"), "{err}");
+    }
+
+    #[test]
+    fn parses_adapter_for_both_commands() {
+        assert_eq!(
+            parse(&args(&["10", "2", "--adapter", "intel"])).unwrap(),
+            Command::New {
+                shape: shape(10, 2),
+                out: PathBuf::from("graph.bin"),
+                options: Options {
+                    adapter: Some("intel".to_string()),
+                    ..Options::default()
+                },
+            }
+        );
+        assert_eq!(
+            parse(&args(&["g.bin", "--adapter", "AMD Radeon"])).unwrap(),
+            Command::Process {
+                path: PathBuf::from("g.bin"),
+                options: Options {
+                    adapter: Some("AMD Radeon".to_string()),
+                    ..Options::default()
+                },
+            }
+        );
+    }
+
+    #[test]
+    fn rejects_adapter_with_info() {
+        let err = parse(&args(&["info", "--adapter", "intel"]))
+            .unwrap_err()
+            .to_string();
+        assert_eq!(
+            err,
+            "--adapter only applies when running a job, not to info"
+        );
+    }
+
+    #[test]
+    fn rejects_empty_adapter() {
+        for value in ["", "  "] {
+            let err = parse(&args(&["10", "2", "--adapter", value]))
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("--adapter needs a NAME"), "{value:?}: {err}");
+        }
+    }
+
+    #[test]
+    fn rejects_repeated_or_missing_adapter() {
+        let twice = parse(&args(&["10", "2", "--adapter", "a", "--adapter", "b"]))
+            .unwrap_err()
+            .to_string();
+        assert!(twice.contains("given more than once"), "{twice}");
+        let missing = parse(&args(&["10", "2", "--adapter"]))
+            .unwrap_err()
+            .to_string();
+        assert!(missing.contains("--adapter needs a NAME"), "{missing}");
     }
 
     #[test]

@@ -88,6 +88,33 @@ fn all_tiers_write_identical_files() {
 }
 
 #[test]
+fn unknown_adapter_creates_nothing() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let out = dir.path().join("g.bin");
+    let output = spikke(
+        &["10", "2", path_str(&out), "--adapter", "no-such-gpu-xyz"],
+        &[],
+    );
+    assert_failure_with(&output, "no adapter matches \"no-such-gpu-xyz\"");
+    assert!(!out.exists(), "a refused run created {}", out.display());
+}
+
+#[test]
+fn selected_adapter_is_used() {
+    let info = spikke(&["info"], &[]);
+    assert_success_with(&info, "Adapter 0: ");
+    let stdout = text(&info.stdout);
+    let line = stdout
+        .lines()
+        .find_map(|line| line.strip_prefix("Adapter 0: "))
+        .expect("info lists adapter 0");
+    let dir = tempfile::tempdir().expect("tempdir");
+    let out = dir.path().join("g.bin");
+    let output = spikke(&["10", "2", path_str(&out), "--adapter", line], &[]);
+    assert_success_with(&output, &format!("Using {line}"));
+}
+
+#[test]
 fn refuses_existing_out() {
     let dir = tempfile::tempdir().expect("tempdir");
     let a = dir.path().join("a.bin");

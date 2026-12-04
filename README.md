@@ -17,8 +17,8 @@ WGPU_BACKEND=vulkan cargo run --release -- 1000 3  # force a backend
 ## Commands
 
 ```
-spikke NODES EDGES [OUT] [--ram-budget SIZE] [--gpu-budget SIZE]
-spikke PATH [--ram-budget SIZE] [--gpu-budget SIZE] [--allow-low-disk]
+spikke NODES EDGES [OUT] [--ram-budget SIZE] [--gpu-budget SIZE] [--adapter NAME]
+spikke PATH [--ram-budget SIZE] [--gpu-budget SIZE] [--adapter NAME] [--allow-low-disk]
 spikke info
 ```
 
@@ -27,6 +27,11 @@ spikke info
   it never replaces a file you didn't name as input. If the run is interrupted (even by a second
   Ctrl-C) or fails, the incomplete `OUT` is deleted.
 - **`PATH`** processes an existing graph file and overwrites it in place.
+- **`--adapter NAME`** runs on the adapter whose `spikke info` line contains `NAME`, ignoring
+  case: `--adapter intel`, `--adapter integrated` or `--adapter "radeon pro"`. An adapter whose
+  name is exactly `NAME` wins; otherwise exactly one line must match, or the run is refused with
+  the candidates listed. Without it, the high-performance adapter is used. The adapter's limits
+  set the chunk size, so a different adapter can change the plan.
 - **`SIZE`** is bytes or a number with a `K`, `M` or `G` suffix (powers of 1024).
 
 Each run prints the GPU, the graph size and the plan (tier, chunk size, chunk count) on stdout,

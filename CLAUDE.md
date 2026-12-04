@@ -49,6 +49,7 @@ cargo build --release
 cargo run --release -- info             # list WebGPU adapters
 cargo run --release -- 1000 3 g.bin     # new graph: 1000 nodes, 3 edges per node
 cargo run --release -- g.bin            # process g.bin in place
+cargo run --release -- g.bin --adapter intel   # on the adapter whose info line contains "intel"
 cargo test --release                    # needs a GPU adapter
 cargo fmt
 cargo clippy --release --all-targets -- -D warnings

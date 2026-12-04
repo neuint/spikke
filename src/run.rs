@@ -37,8 +37,9 @@ pub fn run(command: Command) -> gpu::Result<()> {
 fn print_usage() {
     println!(
         "\
-usage: spikke NODES EDGES [OUT] [--ram-budget SIZE] [--gpu-budget SIZE]
-       spikke PATH [--ram-budget SIZE] [--gpu-budget SIZE] [--allow-low-disk]
+usage: spikke NODES EDGES [OUT] [--ram-budget SIZE] [--gpu-budget SIZE] [--adapter NAME]
+       spikke PATH [--ram-budget SIZE] [--gpu-budget SIZE] [--adapter NAME]
+                   [--allow-low-disk]
        spikke info
 
   NODES EDGES [OUT]  create the graph file OUT (default graph.bin) with NODES nodes
@@ -50,6 +51,8 @@ usage: spikke NODES EDGES [OUT] [--ram-budget SIZE] [--gpu-budget SIZE]
   --ram-budget SIZE  host memory to use (default: half of the RAM)
   --gpu-budget SIZE  GPU memory per chunk (default: the GPU's largest buffer; on
                      shared memory at most a quarter of the RAM budget)
+  --adapter NAME     use the adapter whose `spikke info` line contains NAME (any
+                     case); default: the high-performance one
   --allow-low-disk   overwrite PATH even when the free disk space is less than its
                      size (macOS snapshots can keep the old blocks)
 
@@ -104,7 +107,7 @@ struct Setup {
 impl Setup {
     /// Picks the GPU, resolves the budgets and plans the chunks for `shape`.
     fn try_new(shape: Shape, options: &Options) -> gpu::Result<Setup> {
-        let gpu = Gpu::try_new(None)?;
+        let gpu = Gpu::try_new(options.adapter.as_deref())?;
         let limits = gpu.plan_limits();
         let budgets = Budgets::resolve(
             &limits,
