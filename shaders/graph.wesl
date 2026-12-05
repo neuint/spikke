@@ -1,6 +1,9 @@
 // One invocation per node of the current chunk. Chunk-local node n owns its
 // 12-byte record (3 words at word offset 3 * n) in `nodes`. `edges` holds the
 // chunk's 14-byte edge records; the placeholder doesn't touch them yet.
+
+import package::test::test;
+
 override WORKGROUP_SIZE: u32 = 256u;
 
 struct Params {
@@ -29,6 +32,8 @@ fn process(
     // Placeholder: stamp the global index (wrapping) and count the runs.
     nodes[3u * n] = params.first_node_low + n;
     nodes[3u * n + 1u] += 1u;
+
+    test(1u);
     // Keeps `edges` in the pipeline layout until the real work uses it.
     _ = arrayLength(&edges);
 }

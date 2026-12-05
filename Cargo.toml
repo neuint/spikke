@@ -23,3 +23,8 @@ rustix = { version = "1", features = ["fs"] }
 
 [dev-dependencies]
 tempfile = "3"
+
+[build-dependencies]
+# Compiles the WESL shaders (WGSL plus `import`) to one WGSL module; see build.rs. 0.4: later
+# versions need a newer Rust than the toolchain in use.
+wesl = "0.4"

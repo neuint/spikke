@@ -1,0 +1,4 @@
+# WESL project file: lets wgsl-analyzer resolve `import package::…` between the shaders. The
+# build compiles them with the `wesl` crate in build.rs, which doesn't read this file.
+edition = "2026_pre"
+root = "shaders"

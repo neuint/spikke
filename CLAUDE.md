@@ -15,7 +15,10 @@ binary graph file (format v1: 64-byte header, then the node and edge sections; s
 consecutive nodes are streamed through the GPU from RAM (`gpu`/`ram` tiers) or from the file
 (`file` tier), as planned from the GPU limits and the RAM and GPU budgets.
 
-- `shaders/graph.wgsl`: the compute shader, embedded with `include_str!`.
+- `shaders/graph.wesl`: the compute shader, in WESL (WGSL plus `import package::module::item;`).
+  `build.rs` compiles it and the modules it imports into `$OUT_DIR/graph.wgsl` with the `wesl`
+  crate; `chunk_processor.rs` embeds that with `include_str!`. Shader files are `.wesl`, and
+  `wesl.toml` is the project file wgsl-analyzer needs to resolve the imports in the editor.
 - `src/main.rs`: entry point (parse, run, print errors).
 - `src/cli.rs`: command-line parsing into a `Command`.
 - `src/run.rs`: runs a command: safety checks, plan output, the chunk loops of each tier

@@ -133,7 +133,9 @@ are uploaded and written back but not changed yet.
 ## Layout
 
 ```
-shaders/graph.wgsl     the compute shader (placeholder node stamping)
+shaders/graph.wesl     the compute shader (placeholder node stamping); WESL, i.e. WGSL
+                       plus `import`, compiled to WGSL by build.rs
+wesl.toml              WESL project file, so wgsl-analyzer resolves the imports
 src/
   main.rs              entry point: parse, run, print errors
   cli.rs               command-line parsing (commands, budgets, sizes)

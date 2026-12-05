@@ -48,8 +48,10 @@ impl<'gpu> ChunkProcessor<'gpu> {
             .checked_mul(shape.edges_per_node)
             .and_then(|n| n.checked_mul(EDGE_BYTES))
             .ok_or("chunk edge bytes overflow u64")?;
+        // Built by build.rs from shaders/graph.wesl and its imports. Line numbers in shader
+        // diagnostics refer to this generated WGSL, not to the .wesl files.
         let pipeline = gpu.pipeline(
-            include_str!("../shaders/graph.wgsl"),
+            include_str!(concat!(env!("OUT_DIR"), "/graph.wgsl")),
             "process",
             &[("WORKGROUP_SIZE", f64::from(WORKGROUP_SIZE))],
         )?;
