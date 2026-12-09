@@ -24,9 +24,9 @@ use crate::gpu;
 /// Size of the file header in bytes.
 pub const HEADER_BYTES: u64 = 64;
 /// Size of one node record in bytes.
-pub const NODE_BYTES: u64 = 12;
+pub const NODE_BYTES: u64 = 17;
 /// Size of one edge record in bytes.
-pub const EDGE_BYTES: u64 = 14;
+pub const EDGE_BYTES: u64 = 16;
 
 const MAGIC: &[u8; 8] = b"SPIKKEGR";
 const VERSION: u32 = 1;

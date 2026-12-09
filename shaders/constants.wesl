@@ -1,0 +1,6 @@
+const DIMENTIONS_COUNT: u32 = 5u;
+
+const NEURON_SIZE: u32 = 11u;
+const SENAPSE_SIZE: u32 = 10u;
+const NEURON_VERSION_SIZE: u32 = 1u;
+const COORDINATE_SIZE: u32 = 2u;

@@ -2,18 +2,12 @@
 // 12-byte record (3 words at word offset 3 * n) in `nodes`. `edges` holds the
 // chunk's 14-byte edge records; the placeholder doesn't touch them yet.
 
-import package::test::test;
+import package::structs::Params;
 
 override WORKGROUP_SIZE: u32 = 256u;
 
-struct Params {
-    node_count: u32,
-    edges_per_node: u32,
-    // Low 32 bits of the global index of the chunk's first node.
-    first_node_low: u32,
-    _pad: u32,
-}
-
+@group(0) @binding(0) var<storage, read_write> dimentions: array<u32>;
+@group(0) @binding(0) var<storage, read_write> position: array<u32>;
 @group(0) @binding(0) var<storage, read_write> nodes: array<u32>;
 @group(0) @binding(1) var<storage, read_write> edges: array<u32>;
 @group(0) @binding(2) var<uniform> params: Params;
@@ -25,15 +19,10 @@ fn process(
 ) {
     // Large dispatches are spread over a 2D grid (see `Gpu::dispatch`).
     let n = gid.x + gid.y * groups.x * WORKGROUP_SIZE;
-    if (n >= params.node_count) {
+    if (n >= params.nodeCount) {
         return;
     }
 
-    // Placeholder: stamp the global index (wrapping) and count the runs.
-    nodes[3u * n] = params.first_node_low + n;
-    nodes[3u * n + 1u] += 1u;
-
-    test(1u);
     // Keeps `edges` in the pipeline layout until the real work uses it.
     _ = arrayLength(&edges);
 }
