@@ -1,0 +1,32 @@
+//! Creates and processes node/edge graphs larger than GPU memory and RAM, streaming chunks of
+//! consecutive nodes through a WebGPU (wgpu) compute shader and storing them in one graph file.
+//!
+//!   cargo run --release -- info                # list adapters
+//!   cargo run --release -- SPACE EDGES [OUT]   # new graph, e.g. 64x64x16 3; EDGES per node
+//!   cargo run --release -- --help              # all options
+
+mod chunk_processor;
+mod cli;
+mod format;
+mod gpu;
+mod graph_file;
+mod interrupt;
+mod plan;
+mod progress;
+mod run;
+#[cfg(test)]
+mod shader_tests;
+mod system;
+
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match cli::parse(&args).and_then(run::run) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("error: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}

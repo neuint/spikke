@@ -1,0 +1,141 @@
+import {
+  isOnSlice,
+  nodeCount,
+  type Point3,
+  type ProjectionMatrix,
+  positionOf,
+  project,
+  type Sizes,
+  type Slice,
+} from '@domain/space';
+import { ViewMode } from '../enums';
+
+export type Camera = {
+  yaw: number;
+  pitch: number;
+  /** 1 fits the whole space into the view; larger is closer. */
+  zoom: number;
+  /** How far the picture is moved from the centre of the view, in pixels. */
+  panX: number;
+  panY: number;
+};
+
+export const MIN_ZOOM = 0.25;
+export const MAX_ZOOM = 16;
+const ZOOM_STEP = 1.4;
+
+/**
+ * Zooms by `factor`, within the limits, keeping the point of the picture at (`atX`, `atY`) where
+ * it is. The point is given in pixels from the centre of the view.
+ */
+export function zoomedAt(camera: Camera, factor: number, atX: number, atY: number): Camera {
+  const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, camera.zoom * factor));
+  const ratio = zoom / camera.zoom;
+  return {
+    ...camera,
+    zoom,
+    panX: atX - (atX - camera.panX) * ratio,
+    panY: atY - (atY - camera.panY) * ratio,
+  };
+}
+
+/** One step closer (`direction` 1) or further (-1), around the centre of the view. */
+export function zoomed(camera: Camera, direction: 1 | -1): Camera {
+  return zoomedAt(camera, direction === 1 ? ZOOM_STEP : 1 / ZOOM_STEP, 0, 0);
+}
+
+export function panned(camera: Camera, dx: number, dy: number): Camera {
+  return { ...camera, panX: camera.panX + dx, panY: camera.panY + dy };
+}
+
+/** Whether dragging turns the space. A flat space has nothing to turn, so dragging moves it. */
+export function canOrbit(sizes: Sizes): boolean {
+  return sizes.length > 2;
+}
+
+export type ScenePoint = {
+  index: number;
+  x: number;
+  y: number;
+  /** Larger is further away. */
+  depth: number;
+  /** Size factor from perspective. */
+  scale: number;
+};
+
+/** The slice filter of a view: only dimensions past the third can be hidden. */
+export function sliceOf(sizes: Sizes, mode: ViewMode, hidden: [number, number]): Slice {
+  const slice: Slice = [null, null, null, null, null];
+  if (mode !== ViewMode.Slice) return slice;
+  if (sizes.length > 3) slice[3] = Math.min(hidden[0], sizes[3] - 1);
+  if (sizes.length > 4) slice[4] = Math.min(hidden[1], sizes[4] - 1);
+  return slice;
+}
+
+/** The camera that fits the whole space: a flat space from above, others slightly turned. */
+export function initialCamera(sizes: Sizes): Camera {
+  const centred = { zoom: 1, panX: 0, panY: 0 };
+  return canOrbit(sizes) ? { yaw: 0.6, pitch: 0.35, ...centred } : { yaw: 0, pitch: 0, ...centred };
+}
+
+function toScreen(point: Point3, camera: Camera, zoom: number, width: number, height: number) {
+  const cosYaw = Math.cos(camera.yaw);
+  const sinYaw = Math.sin(camera.yaw);
+  const cosPitch = Math.cos(camera.pitch);
+  const sinPitch = Math.sin(camera.pitch);
+  const x = point[0] * cosYaw + point[2] * sinYaw;
+  const z = -point[0] * sinYaw + point[2] * cosYaw;
+  const y = point[1] * cosPitch - z * sinPitch;
+  const depth = point[1] * sinPitch + z * cosPitch;
+  const scale = 14 / (14 + depth);
+  return {
+    x: width / 2 + camera.panX + x * zoom * scale,
+    y: height / 2 + camera.panY - y * zoom * scale,
+    depth,
+    scale,
+  };
+}
+
+/** Screen positions of the first `limit` neurons that are on the slice, furthest first. */
+export function buildScene(
+  sizes: Sizes,
+  matrix: ProjectionMatrix,
+  slice: Slice,
+  camera: Camera,
+  width: number,
+  height: number,
+  limit: number,
+): ScenePoint[] {
+  const extent = Math.max(...sizes.slice(0, 3)) + (sizes.length > 3 ? 2 : 0);
+  const zoom = ((Math.min(width, height) * 0.8) / extent) * camera.zoom;
+  const count = Math.min(nodeCount(sizes), limit);
+  const points: ScenePoint[] = [];
+  for (let index = 0; index < count; index++) {
+    const position = positionOf(sizes, index);
+    if (!isOnSlice(position, slice)) continue;
+    points.push({
+      index,
+      ...toScreen(project(matrix, sizes, position), camera, zoom, width, height),
+    });
+  }
+  return points.sort((a, b) => b.depth - a.depth);
+}
+
+/** The neuron nearest to a screen point, within `radius` pixels. */
+export function pickNeuron(
+  points: ScenePoint[],
+  x: number,
+  y: number,
+  radius: number,
+): number | null {
+  let best: number | null = null;
+  let bestDistance = radius * radius;
+  for (const point of points) {
+    const distance = (point.x - x) ** 2 + (point.y - y) ** 2;
+    if (distance <= bestDistance) {
+      bestDistance = distance;
+      best = point.index;
+    }
+  }
+  return best;
+}

@@ -2,6 +2,15 @@
 
 Guidance for Claude Code (and humans) working in this repository.
 
+## Layout
+
+Two applications in one repository:
+
+- `rust/`: the `spikke` binary (Cargo project). Everything from "Project" to "Rust style guide"
+  below is about it; run every `cargo` command from `rust/`.
+- `web/`: the monitor's web page (React, TypeScript, Rsbuild). See "Web application" at the end.
+- `docs/architecture/`: the proposals (HTML). `architecture-overview.html` joins them.
+
 ## Project
 
 `spikke` creates and processes node/edge graphs larger than GPU memory and RAM, on WebGPU from
@@ -9,33 +18,45 @@ Rust through the [`wgpu`](https://crates.io/crates/wgpu) crate, with a WGSL comp
 is application code, not a library: API-design rules below are strong recommendations, and
 simplicity beats generality. macOS and Linux only (`std::os::unix::fs::FileExt`).
 
-A graph has `NODES` 12-byte node records and `EDGES` 14-byte edge records per node, stored in one
-binary graph file (format v1: 64-byte header, then the node and edge sections; see README).
-`spikke NODES EDGES [OUT]` creates a graph file; `spikke PATH` processes one in place. Chunks of
+A graph's nodes live in a space of up to 5 dimensions (sizes up to 65 536, `SPACE` like
+`64x64x16`), one node per point, numbered in mixed radix with dimension 0 the least significant.
+A node record is 17 bytes (version byte + 16 info bytes) and an edge record 16 bytes (version
+byte + "to", the target's position as 5 × u16, + 5 info bytes), `EDGES` per node. Positions and
+an edge's "from" aren't stored: they follow from the record's index. All in one binary graph file
+(format v2: 64-byte header with the dimension sizes, then the node and edge sections; see
+README).
+`spikke SPACE EDGES [OUT]` creates a graph file; `spikke PATH` processes one in place. Chunks of
 consecutive nodes are streamed through the GPU from RAM (`gpu`/`ram` tiers) or from the file
 (`file` tier), as planned from the GPU limits and the RAM and GPU budgets.
 
-- `shaders/graph.wesl`: the compute shader, in WESL (WGSL plus `import package::module::item;`).
+- `rust/shaders/graph.wesl`: the compute shader, in WESL (WGSL plus `import package::module::item;`).
   `build.rs` compiles it and the modules it imports into `$OUT_DIR/graph.wgsl` with the `wesl`
   crate; `chunk_processor.rs` embeds that with `include_str!`. Shader files are `.wesl`, and
   `wesl.toml` is the project file wgsl-analyzer needs to resolve the imports in the editor.
-- `src/main.rs`: entry point (parse, run, print errors).
-- `src/cli.rs`: command-line parsing into a `Command`.
-- `src/run.rs`: runs a command: safety checks, plan output, the chunk loops of each tier
+  `navigate.wesl` holds the record and space helpers, `bindings.wesl` the buffers (declared once,
+  imported elsewhere), `constants.wesl` the record layout (must match `format.rs`).
+- `rust/shaders/navigate_test.wesl`: test entry points for the helpers, compiled by `build.rs` to
+  `$OUT_DIR/navigate_test.wgsl` and run by `src/shader_tests.rs`.
+- `rust/src/main.rs`: entry point (parse, run, print errors).
+- `rust/src/cli.rs`: command-line parsing into a `Command`.
+- `rust/src/run.rs`: runs a command: safety checks, plan output, the chunk loops of each tier
   (host reads and writes in 64 MiB slices, `IO_SLICE_BYTES`), new files and in-place
   overwrites.
-- `src/plan.rs`: tier and chunk-size planning (pure, no I/O).
-- `src/format.rs`: file header encode/decode/validation and section layout.
-- `src/graph_file.rs`: positioned section reads and writes, status flag, fsync, and the advisory
+- `rust/src/plan.rs`: tier and chunk-size planning (pure, no I/O).
+- `rust/src/format.rs`: file header encode/decode/validation, section layout, `Dimensions` and
+  positions.
+- `rust/src/graph_file.rs`: positioned section reads and writes, status flag, fsync, and the advisory
   lock (`flock`) that keeps two runs off one file.
-- `src/chunk_processor.rs`: GPU step for one chunk (upload, dispatch, read back, check).
-- `src/gpu.rs`: shared host code (adapter and device pick, pipeline build with
+- `rust/src/chunk_processor.rs`: GPU step for one chunk (upload, dispatch, read back, check).
+- `rust/src/gpu.rs`: shared host code (adapter and device pick, pipeline build with
   shader diagnostics, buffer helpers, timed dispatch).
-- `src/system.rs`: total RAM and free disk space.
-- `src/interrupt.rs`: Ctrl-C: the stop flag checked between steps, and the file state a second
+- `rust/src/shader_tests.rs`: GPU tests of the `navigate.wesl` helpers, each through one entry point
+  of `navigate_test.wesl`, compared with the host's computation.
+- `rust/src/system.rs`: total RAM and free disk space.
+- `rust/src/interrupt.rs`: Ctrl-C: the stop flag checked between steps, and the file state a second
   Ctrl-C cleans up or reports before it quits.
-- `src/progress.rs`: progress bars on stderr and byte formatting.
-- `tests/cli.rs`: end-to-end tests of the binary.
+- `rust/src/progress.rs`: progress bars on stderr and byte formatting.
+- `rust/tests/cli.rs`: end-to-end tests of the binary.
 
 The file format version (`VERSION` in `format.rs`) must be bumped on any change to the file
 layout, so older files are refused instead of misread.
@@ -48,9 +69,10 @@ second Ctrl-C reports or removes the file according to the status it really has.
 ## Commands
 
 ```bash
+cd rust
 cargo build --release
 cargo run --release -- info             # list WebGPU adapters
-cargo run --release -- 1000 3 g.bin     # new graph: 1000 nodes, 3 edges per node
+cargo run --release -- 64x64x16 3 g.bin # new graph: a 64 × 64 × 16 space, 3 edges per node
 cargo run --release -- g.bin            # process g.bin in place
 cargo run --release -- g.bin --adapter intel   # on the adapter whose info line contains "intel"
 cargo test --release                    # needs a GPU adapter
@@ -97,10 +119,15 @@ with a scope: `<type>(<scope>): <message>`.
 - Dispatch `gpu::group_count(n, WORKGROUP_SIZE)` workgroups. `Gpu::dispatch`
   spreads them over a 2D grid past 65 535, so shaders use the flat index
   `gid.x + gid.y * num_workgroups.x * WORKGROUP_SIZE` and guard `if (i < n)`.
-- Storage arrays are `u32` words, but the 14-byte edge records aren't
-  word-aligned: neighbouring edges share a word. Writes to a shared word
-  from different invocations race; use atomics or give each invocation whole
-  words.
+- Storage arrays are `u32` words, but the 17-byte node records aren't
+  word-aligned: neighbouring nodes share a word. Writes to a shared word from
+  different invocations race; use atomics or give each invocation whole words
+  (`process` takes 4 nodes = 17 words, plus their 16-byte edges, per
+  invocation).
+- Declare bindings once, in `bindings.wesl`, and import them. naga's Metal
+  backend can't pass a storage array where a function expects a value array
+  (`Position`): copy it element by element (`getFirstPosition`).
+- `target` is a reserved word in WGSL; don't use it as a name.
 - Workgroup barriers must be in uniform control flow: every invocation
   reaches them.
 - Pass compile-time constants as WGSL `override` constants through
@@ -215,3 +242,45 @@ read the source for the reasoning.
   return type already is, like `Result`).
 - Operator overloading only for its math/logic meaning.
 - No code that runs before `main()`.
+
+## Web application
+
+`web/` is the page `spikke monitor` will serve (see `docs/architecture/web-monitor-proposal.html`).
+The monitor doesn't exist yet: without `PUBLIC_MONITOR_URL` the page answers its own requests from
+generated example data (`src/core/api/mockBaseQuery.ts`), with the same paths the monitor will have.
+
+```bash
+cd web
+npm install
+npm start            # dev server
+npm run build        # production build into web/build
+npm test             # vitest
+npm run check        # biome: lint and format check
+npm run typecheck
+```
+
+Before calling web work done: `npm run check`, `npm run typecheck` and `npm test` clean.
+
+Layers in `web/src`, each allowed to import only from those listed:
+
+- `app/`: entry point, providers, routing. Imports anything.
+- `pages/`: one folder per route (`X.page.tsx`, `useXPage.ts`, `X.css.ts`, `index.ts`). A page
+  composes features and holds no logic of its own beyond its hook. Imports anything below.
+- `features/`: one capability each (`api/`, `store/`, `components/`, `hooks/`, `utils/`,
+  `constants/`, `index.ts` as the public API). Imports domain, shared, core, design system. A
+  feature doesn't import another feature; the page connects them.
+- `domain/`: entities and pure logic (`space`, `record`, `replica`, `traffic`), no React. Imports
+  shared and core. `domain/record/constants` must match `rust/src/format.rs`.
+- `designSystem/`: the components of `@neuint/system-ui`, re-exported as `@ds`, and the tokens
+  (its palette) for the app's own layout. Import components from `@ds`, never from the package.
+  Add a component of our own only when the library has none; no Tailwind, no other UI library.
+- `shared/`: generic helpers. Imports core.
+- `core/`: store, the one API (`monitorApi`, features inject endpoints), routes, page layout.
+  `core/store/store.ts` lists the feature reducers; nothing else in core imports a feature.
+
+Conventions: components are `Name.component.tsx` with styles in `Name.css.ts` (Vanilla Extract,
+design tokens only, for layout and what the library doesn't cover) and props in `Name.props.d.ts`; a Redux slice has its own folder with
+`xSlice.ts`, `xSlice.types.d.ts`, `xSlice.selectors.ts`, `tests/`, `index.ts`; data from the API
+goes into the store unprocessed and is shaped in selectors, hooks or domain utilities; tests sit
+in a `tests/` folder next to what they test; imports use the aliases (`@core`, `@domain/*`,
+`@features/*`, `@ds`, `@shared/*`, `@pages/*`, `@testing`).

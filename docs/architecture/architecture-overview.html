@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>spikke: the whole architecture, top to bottom</title>
+<style>
+  :root {
+    --bg: #fbfaf7; --panel: #ffffff; --ink: #1d2230; --ink-soft: #5a6275; --line: #d6d3ca;
+    --accent: #0f766e; --accent-soft: #d5efeb; --warm: #b45309; --warm-soft: #fdebd0;
+    --violet: #6d4bc4; --violet-soft: #e8e1fa; --bad: #b3261e; --bad-soft: #f9dedc; --code: #f1efe8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14161b; --panel: #1c1f27; --ink: #e7e9ee; --ink-soft: #9aa3b5; --line: #353a47;
+      --accent: #4fd1c5; --accent-soft: #153f3c; --warm: #f0a94e; --warm-soft: #46321a;
+      --violet: #b39df2; --violet-soft: #2f2750; --bad: #ff8a80; --bad-soft: #4a1f1c; --code: #252934;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 40px 24px 80px; }
+  h1 { font-size: 30px; line-height: 1.2; margin: 0 0 8px; letter-spacing: -0.01em; }
+  h2 { font-size: 22px; margin: 56px 0 12px; padding-top: 20px; border-top: 1px solid var(--line); }
+  h3 { font-size: 17px; margin: 28px 0 8px; }
+  p { margin: 10px 0; }
+  .lede { color: var(--ink-soft); font-size: 17px; margin-bottom: 24px; }
+  code { background: var(--code); padding: 1px 5px; border-radius: 4px;
+    font: 13.5px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  pre { background: var(--code); padding: 14px 16px; border-radius: 8px; overflow-x: auto; }
+  pre code { background: none; padding: 0; }
+  .summary { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--accent);
+    border-radius: 8px; padding: 16px 20px; }
+  .summary ol { margin: 8px 0 0; padding-left: 22px; }
+  .summary li { margin: 6px 0; }
+  figure { margin: 20px 0; }
+  .scroll { overflow-x: auto; }
+  figure svg { display: block; width: 100%; min-width: 720px; height: auto; }
+  figcaption { color: var(--ink-soft); font-size: 14px; margin-top: 8px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14.5px; margin: 14px 0; }
+  th, td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+  th { color: var(--ink-soft); font-weight: 600; font-size: 13px; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .cost { color: var(--bad); }
+  .ok { color: var(--accent); font-weight: 600; }
+  .calc { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px 20px; }
+  .calc .inputs { display: flex; flex-wrap: wrap; gap: 14px 20px; margin-bottom: 8px; }
+  .calc label { display: flex; flex-direction: column; font-size: 13px; color: var(--ink-soft); gap: 4px; }
+  .calc input { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line);
+    border-radius: 6px; padding: 6px 9px; width: 170px; }
+  .calc .error { color: var(--bad); font-size: 14px; min-height: 1.4em; }
+  .steps { counter-reset: step; list-style: none; padding: 0; }
+  .steps li { counter-increment: step; position: relative; padding: 10px 0 10px 46px; border-bottom: 1px solid var(--line); }
+  .steps li::before { content: counter(step); position: absolute; left: 0; top: 10px; width: 30px; height: 30px;
+    border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-weight: 700;
+    display: flex; align-items: center; justify-content: center; }
+  .steps b { display: block; }
+  .steps span { color: var(--ink-soft); font-size: 14.5px; }
+
+  svg text { fill: var(--ink); font: 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  svg .t-title { font-weight: 700; font-size: 14px; }
+  svg .t-soft { fill: var(--ink-soft); font-size: 12px; }
+  svg .t-mid { text-anchor: middle; }
+  svg .t-vio { fill: var(--violet); font-weight: 600; }
+  svg .t-bad { fill: var(--bad); font-weight: 700; }
+  svg .panel { fill: var(--panel); stroke: var(--line); }
+  svg .box { fill: var(--panel); stroke: var(--ink-soft); stroke-width: 1.2; }
+  svg .box.hot { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2.4; }
+  svg .acc { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.5; }
+  svg .warm { fill: var(--warm-soft); stroke: var(--warm); stroke-width: 1.5; }
+  svg .vio { fill: var(--violet-soft); stroke: var(--violet); stroke-width: 1.5; }
+  svg .wait { fill: none; stroke: var(--ink-soft); stroke-dasharray: 4 4; }
+  svg .wire { stroke: var(--ink-soft); stroke-width: 1.5; fill: none; }
+  svg .dash { stroke-dasharray: 4 4; }
+  svg .head { fill: var(--ink-soft); }
+  svg .barrier { stroke: var(--violet); stroke-width: 2; stroke-dasharray: 6 4; }
+  svg .commit { stroke: var(--accent); stroke-width: 2.5; }
+  svg .lane { fill: none; stroke: var(--line); stroke-width: 1.5; }
+  svg .track { fill: var(--bg); stroke: var(--line); }
+  svg .bar-run { fill: var(--accent); }
+  svg .bar-stop { fill: var(--violet); }
+  svg .bar-bad { fill: var(--bad); }
+  svg .bar-off { fill: none; }
+  svg .packet { fill: var(--warm-soft); stroke: var(--warm); stroke-width: 1.5; }
+  svg .result { fill: var(--bg); stroke: var(--ink-soft); }
+  svg .result.done { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2; }
+  svg .result.wrong { fill: var(--bad-soft); stroke: var(--bad); stroke-width: 2; }
+  .sim { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .sim-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 8px; }
+  .sim-bar button, .sim-bar select { font: inherit; font-size: 14px; color: var(--ink); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
+  .sim-bar button:hover { border-color: var(--accent); }
+  .sim-bar label { font-size: 13px; color: var(--ink-soft); display: flex; align-items: center; gap: 6px; }
+  .sim-bar .right { margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .sim svg { display: block; width: 100%; min-width: 760px; height: auto; }
+  .sim-note { font-size: 14.5px; margin: 8px 0 2px; min-height: 3.2em; }
+  #gpu-caption { margin: 10px 0 2px; min-height: 7.2em; }
+  #gpu-caption b { display: block; margin-bottom: 2px; }
+  #gpu-caption span { color: var(--ink-soft); font-size: 14.5px; }
+
+  .dash { width: 100%; font-size: 14px; }
+  .dash tr.row { cursor: pointer; }
+  .dash tr.row:hover td { background: var(--bg); }
+  .dash tr.sel td { background: var(--accent-soft); }
+  .dash svg { display: inline-block; width: 120px; min-width: 0; height: 26px; vertical-align: middle; }
+  .dash polyline { fill: none; stroke-width: 1.5; }
+  .dash .in { stroke: var(--accent); } .dash .out { stroke: var(--warm); }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12.5px; }
+  .pill.run { background: var(--accent-soft); color: var(--accent); }
+  .pill.idle { background: var(--code); color: var(--ink-soft); }
+  .c-in { color: var(--accent); font-weight: 600; } .c-out { color: var(--warm); font-weight: 600; }
+  #space-canvas { display: block; width: 100%; height: 420px; background: var(--bg); border: 1px solid var(--line);
+    border-radius: 8px; cursor: grab; touch-action: none; }
+  .matrix { font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre; color: var(--ink-soft); }
+  .hex { font: 13px/1.9 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; max-height: 330px; overflow: auto;
+    border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; background: var(--bg); }
+  .hex div { white-space: nowrap; cursor: pointer; border-radius: 4px; padding: 0 4px; }
+  .hex div.sel { outline: 2px solid var(--accent); }
+  .hex .addr { color: var(--ink-soft); margin-right: 10px; }
+  .hex span.f { padding: 2px 4px; border-radius: 3px; margin-right: 4px; }
+  .f-ver { background: var(--warm-soft); } .f-to { background: var(--violet-soft); } .f-info { background: var(--accent-soft); }
+  .bytes-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 14px; }
+  @media (max-width: 760px) { .bytes-grid { grid-template-columns: 1fr; } }
+  .bytes-grid table { margin: 0; font-size: 13.5px; }
+  .bytes-grid td { padding: 5px 8px; word-break: break-word; }
+
+  .tag { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .tag.now { background: var(--accent-soft); color: var(--accent); }
+  .tag.v3 { background: var(--warm-soft); color: var(--warm); }
+  .tag.rep { background: var(--violet-soft); color: var(--violet); }
+  .tag.mon { background: var(--code); color: var(--ink-soft); }
+  nav.toc { columns: 2; font-size: 14.5px; margin: 14px 0; }
+  nav.toc a { color: var(--accent); text-decoration: none; display: block; padding: 2px 0; }
+  svg a text { fill: var(--ink); }
+  svg .lv { fill: var(--panel); stroke: var(--ink-soft); stroke-width: 1.2; cursor: pointer; }
+  svg .lv.hot { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2.6; }
+  #walk-caption, #arr-caption { margin: 10px 0 2px; min-height: 6.4em; }
+  #walk-caption b, #arr-caption b { display: block; margin-bottom: 2px; }
+  #walk-caption span, #arr-caption span { color: var(--ink-soft); font-size: 14.5px; }
+  .arrays { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 8px 12px; align-items: center; font-size: 13px; }
+  .arrays .name { font-weight: 600; } .arrays .name small { display: block; font-weight: 400; color: var(--ink-soft); }
+  .cells { display: flex; flex-wrap: wrap; gap: 4px; }
+  .cell { font: 12.5px/1.2 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; border: 1px solid var(--line);
+    border-radius: 4px; padding: 3px 6px; min-width: 34px; text-align: center; background: var(--bg); }
+  .cell small { display: block; color: var(--ink-soft); font-size: 10.5px; }
+  .cell.hot { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1.5px var(--accent); }
+  .cell.own { border-color: var(--ink-soft); }
+  .word { display: flex; gap: 0; border: 1px solid var(--ink-soft); border-radius: 4px; overflow: hidden; }
+  .word.hot { box-shadow: 0 0 0 1.5px var(--accent); border-color: var(--accent); }
+  .word span { font: 12.5px/1.2 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; padding: 4px 5px; border-right: 1px solid var(--line); }
+  .word span:last-child { border-right: 0; }
+  .word .other { color: var(--ink-soft); background: var(--code); }
+  .wordbox { text-align: center; } .wordbox small { color: var(--ink-soft); font-size: 10.5px; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>spikke: the whole architecture, top to bottom</h1>
+<p class="lede">One document for everything: from a run spread over continents down to one GPU invocation adding a
+number into an array. It joins the three proposals in this folder (framework version 3, replicas and quorum, the
+monitor) with what the code does today.</p>
+
+<div class="summary">
+  <b>What is real and what is planned</b>
+  <p style="margin:8px 0 0">Every part below carries one of four marks.</p>
+  <ol style="list-style:none;padding-left:0">
+    <li><span class="tag now">today</span> In the repository and tested: one process, one graph file, chunks streamed through one GPU, a placeholder <code>process</code> step.</li>
+    <li><span class="tag v3">framework</span> Proposed in "spikke as a framework": models, ticks, signals, inboxes, several instances over TCP.</li>
+    <li><span class="tag rep">replicas</span> Proposed in "replicas, first result wins, and quorum": replica groups, votes, commit, stop, checkpoints.</li>
+    <li><span class="tag mon">monitor</span> Proposed in "spikke monitor": the local web application.</li>
+  </ol>
+</div>
+
+<nav class="toc">
+  <a href="#map">Map: eight levels and one signal through all of them</a>
+  <a href="#l1">1. Architecture: the run</a>
+  <a href="#l2">2. Instances: shards and their files</a>
+  <a href="#l3">3. Replication</a>
+  <a href="#l4">4. Communications</a>
+  <a href="#l5">5. Web application</a>
+  <a href="#l6">6. Rust application</a>
+  <a href="#l7">7. Parallel computation</a>
+  <a href="#l8">8. GPU level: neurons, inboxes, outputs, arrays</a>
+  <a href="#build">Build order across all three proposals</a>
+</nav>
+
+<h2 id="map">Map: eight levels and one signal through all of them</h2>
+<p>Step through to follow one signal: neuron 5 on shard 0 fires, and its synapse leads to a neuron on shard 1, on
+another continent. Click a level to jump to its section.</p>
+<div class="sim">
+  <div class="sim-bar">
+    <button id="walk-prev" type="button">Back</button>
+    <button id="walk-play" type="button">Pause</button>
+    <button id="walk-next" type="button">Next</button>
+    <span class="right" id="walk-step"></span>
+  </div>
+  <div id="walk-caption"></div>
+  <div class="scroll">
+  <svg id="walk-svg" viewBox="0 0 940 470" role="img" aria-label="The eight levels of the architecture">
+    <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0 0L10 5L0 10z"/></marker></defs>
+    <a href="#l1"><rect class="lv" id="lv-1" x="10" y="8" width="700" height="50" rx="8"/><text class="t-title" x="26" y="30">1 · Run</text><text class="t-soft" x="26" y="48">one network in one space · a manifest: shards, replicas, quorum, model</text></a>
+    <a href="#l2"><rect class="lv" id="lv-2" x="30" y="66" width="680" height="50" rx="8"/><text class="t-title" x="46" y="88">2 · Instances (shards)</text><text class="t-soft" x="46" y="106">a contiguous range of neurons, with its synapses and inboxes, in one file</text></a>
+    <a href="#l3"><rect class="lv" id="lv-3" x="50" y="124" width="660" height="50" rx="8"/><text class="t-title" x="66" y="146">3 · Replication</text><text class="t-soft" x="66" y="164">R copies of a shard compute the same tick · Q equal votes commit it</text></a>
+    <a href="#l4"><rect class="lv" id="lv-4" x="70" y="182" width="640" height="50" rx="8"/><text class="t-title" x="86" y="204">4 · Communications</text><text class="t-soft" x="86" y="222">TLS links between replicas · VOTE, BATCH, DELTA · the barrier</text></a>
+    <a href="#l6"><rect class="lv" id="lv-6" x="90" y="240" width="620" height="50" rx="8"/><text class="t-title" x="106" y="262">6 · Rust application</text><text class="t-soft" x="106" y="280">one process per replica: tick loop, network thread, plan, file, GPU host code</text></a>
+    <a href="#l7"><rect class="lv" id="lv-7" x="110" y="298" width="600" height="50" rx="8"/><text class="t-title" x="126" y="320">7 · Parallel computation</text><text class="t-soft" x="126" y="338">chunks through the GPU · workgroups of 256 invocations · 4 neurons each</text></a>
+    <a href="#l8"><rect class="lv" id="lv-8" x="130" y="356" width="580" height="50" rx="8"/><text class="t-title" x="146" y="378">8 · GPU</text><text class="t-soft" x="146" y="396">arrays of 32-bit words: neurons, synapses, inboxes, outputs, outbox, digest</text></a>
+    <a href="#l5"><rect class="lv" id="lv-5" x="730" y="182" width="200" height="224" rx="8"/><text class="t-title" x="746" y="206">5 · Web application</text><text class="t-soft" x="746" y="228">spikke monitor, on your</text><text class="t-soft" x="746" y="245">machine: replicas, traffic,</text><text class="t-soft" x="746" y="262">the network in its space,</text><text class="t-soft" x="746" y="279">any record as bytes</text><text class="t-soft" x="746" y="310">reads levels 2 to 8,</text><text class="t-soft" x="746" y="327">changes nothing</text></a>
+    <path class="wire dash" marker-end="url(#ah)" d="M730 265H714"/>
+    <text class="t-soft" x="10" y="436">Each level contains the next. The web application stands beside them: it looks in from the side.</text>
+    <text class="t-soft" x="10" y="456">Level numbers follow the sections of this document.</text>
+  </svg>
+  </div>
+</div>
+
+<h2 id="l1">1. Architecture: the run</h2>
+<figure>
+  <div class="scroll">
+  <svg viewBox="0 0 920 360" role="img" aria-label="A run: two shards, each with three replicas on three continents">
+    <rect class="box" x="300" y="8" width="320" height="50" rx="6"/><text class="t-mid t-title" x="460" y="30">run manifest (run.toml)</text><text class="t-mid t-soft" x="460" y="48">graph ID · model hash · shards · replicas + keys · Q</text>
+    <rect class="lane" x="10" y="78" width="290" height="270" rx="10"/><text class="t-title" x="24" y="100">Frankfurt · your machine</text>
+    <rect class="lane" x="315" y="78" width="290" height="270" rx="10"/><text class="t-title" x="329" y="100">Virginia · yours</text>
+    <rect class="lane" x="620" y="78" width="290" height="270" rx="10"/><text class="t-title" x="634" y="100">Singapore · partner</text>
+    <rect class="acc" x="30" y="116" width="250" height="56" rx="6"/><text class="t-title" x="44" y="139">replica 0a</text><text class="t-soft" x="44" y="158">shard 0 · net.0of2.bin · GPU</text>
+    <rect class="acc" x="335" y="116" width="250" height="56" rx="6"/><text class="t-title" x="349" y="139">replica 0b</text><text class="t-soft" x="349" y="158">shard 0 · the same bytes</text>
+    <rect class="acc" x="640" y="116" width="250" height="56" rx="6"/><text class="t-title" x="654" y="139">replica 0c</text><text class="t-soft" x="654" y="158">shard 0 · the same bytes</text>
+    <rect class="vio" x="30" y="196" width="250" height="56" rx="6"/><text class="t-title" x="44" y="219">replica 1a</text><text class="t-soft" x="44" y="238">shard 1 · net.1of2.bin · GPU</text>
+    <rect class="vio" x="335" y="196" width="250" height="56" rx="6"/><text class="t-title" x="349" y="219">replica 1b</text><text class="t-soft" x="349" y="238">shard 1</text>
+    <rect class="vio" x="640" y="196" width="250" height="56" rx="6"/><text class="t-title" x="654" y="219">replica 1c</text><text class="t-soft" x="654" y="238">shard 1</text>
+    <path class="wire" marker-start="url(#ah)" marker-end="url(#ah)" d="M280 144H335"/><path class="wire" marker-start="url(#ah)" marker-end="url(#ah)" d="M585 144H640"/>
+    <path class="wire" marker-start="url(#ah)" marker-end="url(#ah)" d="M280 224H335"/><path class="wire" marker-start="url(#ah)" marker-end="url(#ah)" d="M585 224H640"/>
+    <path class="wire dash" marker-start="url(#ah)" marker-end="url(#ah)" d="M155 172V196"/><path class="wire dash" marker-start="url(#ah)" marker-end="url(#ah)" d="M460 172V196"/><path class="wire dash" marker-start="url(#ah)" marker-end="url(#ah)" d="M765 172V196"/>
+    <rect class="box" x="30" y="280" width="250" height="52" rx="6"/><text class="t-title" x="44" y="302">spikke monitor</text><text class="t-soft" x="44" y="320">127.0.0.1 · sees 0a and 1a</text>
+    <path class="wire dash" d="M155 252V280"/>
+    <text class="t-soft" x="335" y="300">solid: links inside a replica group (votes, deltas)</text>
+    <text class="t-soft" x="335" y="320">dashed: links between shards (votes, signal batches); every replica connects to every other</text>
+  </svg>
+  </div>
+</figure>
+<table>
+  <tr><th style="width:20%">Thing</th><th style="width:12%"></th><th>What it is</th></tr>
+  <tr><td><b>Space</b></td><td><span class="tag now">today</span></td><td>Up to 5 dimensions, each 1 to 65 536 long. One neuron per point. A neuron's index is its position in mixed radix, dimension 0 least significant.</td></tr>
+  <tr><td><b>Network</b></td><td><span class="tag now">today</span></td><td>N neurons (17 bytes each) and <code>EDGES</code> outgoing synapses per neuron (16 bytes each). Positions and a synapse's "from" are not stored: they follow from the index.</td></tr>
+  <tr><td><b>Model</b></td><td><span class="tag v3">framework</span></td><td>One WESL file with <code>neuron()</code>, <code>synapse()</code>, <code>initNeuron()</code>, <code>initSynapse()</code>. It gives the info bytes their meaning. The framework does everything else.</td></tr>
+  <tr><td><b>Tick</b></td><td><span class="tag v3">framework</span></td><td>One step of the whole network: every neuron reads its inbox and may produce an output; synapses of neurons with an output send signals, which arrive in the next tick.</td></tr>
+  <tr><td><b>Shard</b></td><td><span class="tag v3">framework</span></td><td>A contiguous range of neuron indices: "instance <code>k</code> of <code>K</code>".</td></tr>
+  <tr><td><b>Replica</b></td><td><span class="tag rep">replicas</span></td><td>One running copy of a whole shard: one process, one GPU, one file.</td></tr>
+  <tr><td><b>Manifest</b></td><td><span class="tag rep">replicas</span></td><td>The same file on every replica: who takes part, with which key, and the quorum Q.</td></tr>
+  <tr><td><b>Monitor</b></td><td><span class="tag mon">monitor</span></td><td>A local web page that looks at the replicas and files of one machine.</td></tr>
+</table>
+<p><b>The one rule everything rests on:</b> a tick is deterministic. Signals are integers and are <i>added</i> into
+inboxes, and addition gives the same sum in any order. That is why chunks, GPUs, shards and replicas can all compute
+in parallel and still end with identical bytes.</p>
+
+<h2 id="l2">2. Instances: shards and their files</h2>
+<ul>
+  <li><b>Split</b> <span class="tag v3">framework</span>: the index range 0 … N is cut into K contiguous parts, slabs along the highest dimension.
+    Shard k owns its neurons, their <i>outgoing</i> synapses and their inboxes.</li>
+  <li><b>A synapse may lead anywhere.</b> If its target is in the same shard the signal is added locally; otherwise it
+    goes to the outbox and travels (level 4).</li>
+  <li><b>Nothing is shared.</b> No shard reads another shard's records. Only signals cross.</li>
+</ul>
+<table>
+  <tr><th style="width:22%">File part</th><th style="width:12%"></th><th>Content</th></tr>
+  <tr><td>Header, 64 bytes</td><td><span class="tag now">today</span></td><td>Magic <code>SPIKKEGR</code>, format version 2, status flag, node count, edges per node, record sizes, the 5 dimension sizes.</td></tr>
+  <tr><td>Node section</td><td><span class="tag now">today</span></td><td>N × 17 bytes: version byte, 16 info bytes.</td></tr>
+  <tr><td>Edge section</td><td><span class="tag now">today</span></td><td>N × <code>EDGES</code> × 16 bytes: version byte, "to" as 5 × u16, 5 info bytes.</td></tr>
+  <tr><td>Inbox section</td><td><span class="tag v3">framework</span></td><td>N × <code>CHANNELS</code> × 4 bytes. Between ticks the state is neurons + synapses + inboxes.</td></tr>
+  <tr><td>More header fields</td><td><span class="tag v3">framework</span> <span class="tag rep">replicas</span></td><td>Tick counter, <code>CHANNELS</code>, model hash, shard range; hash of the edge section, last committed checkpoint.</td></tr>
+</table>
+<p><b>Overwriting is the dangerous path</b> <span class="tag now">today</span>: the status flag is set to "being written" and synced before the first
+data write, and cleared only after the final sync. An advisory lock keeps two runs off one file.</p>
+
+<h2 id="l3">3. Replication <span class="tag rep">replicas</span></h2>
+<figure>
+  <div class="scroll">
+  <svg viewBox="0 0 920 230" role="img" aria-label="One tick in a group of three replicas with quorum two">
+    <text x="20" y="62">0a · Frankfurt</text><text x="20" y="112">0b · Virginia</text><text x="20" y="162">0c · Singapore</text>
+    <rect class="acc" x="140" y="44" width="300" height="28" rx="4"/><text class="t-mid" x="290" y="63">compute</text>
+    <rect class="acc" x="140" y="94" width="420" height="28" rx="4"/><text class="t-mid" x="350" y="113">compute</text>
+    <rect class="acc" x="140" y="144" width="420" height="28" rx="4"/><text class="t-mid" x="350" y="163">compute …</text>
+    <rect class="warm" x="440" y="44" width="120" height="28" rx="4"/><text class="t-mid" x="500" y="63">voted 3fa1</text>
+    <path class="commit" d="M562 30L562 186"/><text class="t-mid t-title" x="562" y="20">commit: 2 votes for 3fa1</text>
+    <rect class="vio" x="566" y="144" width="150" height="28" rx="4"/><text class="t-mid" x="641" y="163">stop · take delta</text>
+    <rect class="wait" x="566" y="44" width="234" height="28" rx="4"/><rect class="wait" x="566" y="94" width="234" height="28" rx="4"/><rect class="wait" x="716" y="144" width="84" height="28" rx="4"/>
+    <path class="barrier" d="M804 30L804 186"/><text class="t-mid t-vio" x="804" y="20">barrier</text>
+    <text class="t-soft" x="20" y="214">R = 3, Q = 2. With Q = 1 the first vote alone commits: "first result wins".</text>
+  </svg>
+  </div>
+</figure>
+<table>
+  <tr><th style="width:22%">Step</th><th>What happens</th></tr>
+  <tr><td><b>Compute</b></td><td>All R replicas of a shard run the same tick on the same state. They are not splitting work: each does all of it.</td></tr>
+  <tr><td><b>Digest</b></td><td>D = BLAKE3 over the hashes of the signal batches, the neuron digest and the local inbox digest (the last two summed on the GPU, level 8).</td></tr>
+  <tr><td><b>Vote</b></td><td>(shard, replica, tick, D), signed with the replica's Ed25519 key, sent to everyone.</td></tr>
+  <tr><td><b>Commit</b></td><td>Q votes with the same D. No coordinator: every replica counts votes itself.</td></tr>
+  <tr><td><b>Stop</b></td><td>A replica still computing stops at its next chunk boundary, keeps the neuron blocks whose digest already matches, and fetches the rest from its group.</td></tr>
+  <tr><td><b>Checkpoint and rejoin</b></td><td>Every C ticks the file is written and its full hash voted on. A replica that was away takes the last checkpoint, replays the logged batches and joins at the next barrier.</td></tr>
+</table>
+<table>
+  <tr><th style="width:22%">R, Q</th><th style="width:30%">Survives</th><th>Use</th></tr>
+  <tr><td>3, 1</td><td>2 outages, 0 wrong results</td><td>Your own machines, or partners you fully trust. A wrong result that arrives first is accepted.</td></tr>
+  <tr><td>3, 2</td><td>1 outage or 1 wrong result</td><td>Partners you don't fully trust; broken hardware.</td></tr>
+  <tr><td>5, 3</td><td>2 outages or 2 wrong results</td><td>Stricter.</td></tr>
+</table>
+
+<h2 id="l4">4. Communications</h2>
+<p>Three separate paths, each with its own protocol.</p>
+<table>
+  <tr><th style="width:20%">Path</th><th style="width:12%"></th><th style="width:24%">Transport</th><th>Carries</th></tr>
+  <tr><td><b>Replica ⇄ replica</b></td><td><span class="tag v3">framework</span> <span class="tag rep">replicas</span></td><td>TCP with TLS 1.3, both sides prove the keys in the manifest. Full mesh.</td><td>Votes, signal batches, deltas, sync.</td></tr>
+  <tr><td><b>Replica ⇄ monitor</b></td><td><span class="tag mon">monitor</span></td><td>A Unix socket per replica, on one machine.</td><td><code>STATUS</code>, <code>TRAFFIC</code>, <code>VIEW</code>, <code>READ</code>. Answered at the barrier.</td></tr>
+  <tr><td><b>Monitor ⇄ browser</b></td><td><span class="tag mon">monitor</span></td><td>HTTP on <code>127.0.0.1</code> with a token; an event stream for live updates.</td><td>JSON, raw byte ranges, view cells.</td></tr>
+</table>
+<h3>Messages between replicas</h3>
+<table>
+  <tr><th style="width:22%">Message</th><th>Carries</th><th>Purpose</th></tr>
+  <tr><td><code>HELLO</code></td><td>manifest hash, replica name, last committed tick, signature</td><td>Same run, same model, known key.</td></tr>
+  <tr><td><code>VOTE</code></td><td>shard, replica, tick, D, component hashes, signature</td><td>The agreement. A relayed vote is as good as a direct one.</td></tr>
+  <tr><td><code>BATCH</code></td><td>from shard, to shard, tick; signals sorted by (target, channel) and merged</td><td>The signals of one tick for one shard. Used only after its hash matches a committed vote.</td></tr>
+  <tr><td><code>HAVE</code></td><td>batch hash</td><td>Stops duplicate transfers.</td></tr>
+  <tr><td><code>DELTA_REQUEST</code>, <code>DELTA</code></td><td>tick, block numbers; neuron blocks, sparse inboxes</td><td>Catch-up of a stopped replica.</td></tr>
+  <tr><td><code>SYNC_REQUEST</code>, <code>SYNC</code></td><td>checkpoint and logged batches</td><td>Rejoin.</td></tr>
+  <tr><td><code>STOP</code>, <code>ABORT</code></td><td>reason; conflicting signed votes as evidence</td><td>End of the run.</td></tr>
+</table>
+<h3>One tick on the wire</h3>
+<pre><code>            shard 0 (0a, 0b, 0c)                         shard 1 (1a, 1b, 1c)
+tick t      compute ───────────────┐                     compute ───────────────┐
+            VOTE(0, t, D0) ────────┼──── to everyone ────┼─────── VOTE(1, t, D1)
+            Q equal votes: commit  │                     │  Q equal votes: commit
+            BATCH(0→1, t) ─────────┼────────────────────►│  check hash against D0, add to inboxes
+            add to inboxes, check ◄┼─────────────────────┼─────── BATCH(1→0, t)
+barrier     ═══════ tick t of every shard committed and delivered ═══════
+tick t+1    compute …                                    compute …</code></pre>
+<ul>
+  <li><b>The barrier waits for commits, not for machines.</b> A slow or lost replica delays nobody while Q others agree.</li>
+  <li><b>Every message is named</b> by (shard, replica, tick) or by content hash, so resending after a reconnect is
+    harmless and any replica can pass on what it holds.</li>
+  <li><b>Traffic is counted</b> per peer and message type where messages are written and read; the monitor shows it.</li>
+</ul>
+
+<h2 id="l5">5. Web application <span class="tag mon">monitor</span></h2>
+<table>
+  <tr><th style="width:22%">Screen</th><th style="width:40%">Shows</th><th>Reads from</th></tr>
+  <tr><td><b>Machine and traffic</b></td><td>Every local replica: shard, file, tier, adapter, tick, state; bytes in and out per second, per peer, per message type.</td><td>The registry directory and each replica's counters.</td></tr>
+  <tr><td><b>Network</b></td><td>The neurons in their space. 1 to 3 dimensions directly. 4 and 5 through <code>screen = P · (position − centre)</code>, P a 3 × 5 matrix: slice the hidden dimensions, or turn them into view.</td><td>View cells summed on the replica's GPU during the neuron phase; outputs and synapses of what you zoom into.</td></tr>
+  <tr><td><b>Bytes</b></td><td>Any range of neurons, synapses, inboxes, outputs and signal batches as hex, fields coloured and decoded.</td><td>GPU buffer, host memory or file, depending on the tier; the file itself when no replica runs.</td></tr>
+</table>
+<ul>
+  <li><b>One process per machine</b>, started with <code>spikke monitor</code>; the page is embedded in the binary.</li>
+  <li><b>Read-only and local-only.</b> It binds <code>127.0.0.1</code>, needs the token from its link, and no request
+    changes a file or a run.</li>
+  <li><b>One tick per picture.</b> A replica serves monitor requests between two ticks, so nothing shown mixes two ticks.</li>
+  <li><b>Drawing</b> happens in the browser with WebGPU; the projection is applied there, so turning needs no new data.</li>
+</ul>
+
+<h2 id="l6">6. Rust application</h2>
+<figure>
+  <div class="scroll">
+  <svg viewBox="0 0 920 330" role="img" aria-label="Threads and modules inside one replica process">
+    <rect class="lane" x="10" y="10" width="900" height="310" rx="10"/><text class="t-soft" x="24" y="32">one replica = one spikke process</text>
+    <rect class="acc" x="30" y="48" width="270" height="150" rx="8"/><text class="t-title" x="46" y="72">tick loop (main thread)</text>
+    <text class="t-soft" x="46" y="94">plan.rs · run.rs · chunk_processor.rs</text><text class="t-soft" x="46" y="114">for each tick: neuron phase,</text><text class="t-soft" x="46" y="131">synapse phase, seal, read back</text><text class="t-soft" x="46" y="151">reads two flags between chunks:</text><text class="t-soft" x="46" y="168">Ctrl-C and "committed elsewhere"</text><text class="t-soft" x="46" y="188">serves monitor requests at the barrier</text>
+    <rect class="vio" x="325" y="48" width="270" height="150" rx="8"/><text class="t-title" x="341" y="72">network thread</text>
+    <text class="t-soft" x="341" y="94">replica.rs · vote.rs · manifest.rs</text><text class="t-soft" x="341" y="114">TLS links to every other replica</text><text class="t-soft" x="341" y="131">counts votes, applies the commit rule</text><text class="t-soft" x="341" y="151">sets the cancel flag</text><text class="t-soft" x="341" y="168">traffic.rs: counters per peer</text>
+    <rect class="box" x="620" y="48" width="270" height="150" rx="8"/><text class="t-title" x="636" y="72">monitor socket thread</text>
+    <text class="t-soft" x="636" y="94">monitor_socket.rs · registry.rs</text><text class="t-soft" x="636" y="114">only queues requests;</text><text class="t-soft" x="636" y="131">answers STATUS and TRAFFIC itself</text>
+    <path class="wire" marker-start="url(#ah)" marker-end="url(#ah)" d="M300 123H325"/><path class="wire" marker-start="url(#ah)" marker-end="url(#ah)" d="M595 123H620"/>
+    <rect class="box" x="30" y="226" width="270" height="76" rx="8"/><text class="t-title" x="46" y="250">graph_file.rs · format.rs</text><text class="t-soft" x="46" y="270">positioned reads and writes, 64 MiB</text><text class="t-soft" x="46" y="287">slices, status flag, fsync, lock</text>
+    <rect class="warm" x="325" y="226" width="270" height="76" rx="8"/><text class="t-title" x="341" y="250">gpu.rs</text><text class="t-soft" x="341" y="270">adapter and device, pipelines, buffers</text><text class="t-soft" x="341" y="287">in error scopes, timed dispatch</text>
+    <rect class="box" x="620" y="226" width="270" height="76" rx="8"/><text class="t-title" x="636" y="250">interrupt.rs · progress.rs · system.rs</text><text class="t-soft" x="636" y="270">stop flags and file state, progress</text><text class="t-soft" x="636" y="287">bars, RAM and free disk</text>
+    <path class="wire" marker-end="url(#ah)" d="M120 198V226"/><path class="wire" marker-end="url(#ah)" d="M240 198L400 226"/>
+  </svg>
+  </div>
+  <figcaption>The bottom row and the tick loop's modules exist today. The network and monitor threads are proposed.</figcaption>
+</figure>
+<table>
+  <tr><th style="width:26%">Module</th><th style="width:12%"></th><th>Job</th></tr>
+  <tr><td><code>main.rs</code>, <code>cli.rs</code></td><td><span class="tag now">today</span></td><td>Parse the command line into a <code>Command</code>, run it, print errors.</td></tr>
+  <tr><td><code>run.rs</code></td><td><span class="tag now">today</span></td><td>Safety checks, the plan printout, the chunk loops of each tier, new files and in-place overwrites.</td></tr>
+  <tr><td><code>plan.rs</code></td><td><span class="tag now">today</span></td><td>Pure planning: tier and chunk size from the GPU limits and the RAM and GPU budgets.</td></tr>
+  <tr><td><code>format.rs</code>, <code>graph_file.rs</code></td><td><span class="tag now">today</span></td><td>Header, sections, <code>Dimensions</code>, positions; positioned I/O, status flag, fsync, lock.</td></tr>
+  <tr><td><code>chunk_processor.rs</code>, <code>gpu.rs</code></td><td><span class="tag now">today</span></td><td>The GPU step for one chunk: upload, dispatch, read back, check. Shared wgpu host code.</td></tr>
+  <tr><td><code>interrupt.rs</code></td><td><span class="tag now">today</span></td><td>Ctrl-C: a flag checked between steps; a second Ctrl-C cleans up or reports the file's real state.</td></tr>
+  <tr><td><code>shader_tests.rs</code>, <code>tests/cli.rs</code></td><td><span class="tag now">today</span></td><td>GPU tests of the shader helpers against the host's computation; end-to-end tests of the binary.</td></tr>
+  <tr><td>tick loop, model loading</td><td><span class="tag v3">framework</span></td><td>The loop over ticks inside each tier; the model compiled with the <code>wesl</code> crate at start-up.</td></tr>
+  <tr><td><code>manifest.rs</code>, <code>vote.rs</code>, <code>replica.rs</code></td><td><span class="tag rep">replicas</span></td><td>Manifest and keys; digest, signature, commit rule (pure); the group protocol, stop, delta, sync.</td></tr>
+  <tr><td><code>monitor.rs</code>, <code>registry.rs</code>, <code>monitor_socket.rs</code>, <code>traffic.rs</code></td><td><span class="tag mon">monitor</span></td><td>The local web server; the list of running replicas; the replica's side of the monitor; counters.</td></tr>
+</table>
+<h3>Tiers: where a shard's records are while it runs <span class="tag now">today</span></h3>
+<table>
+  <tr><th style="width:12%">Tier</th><th style="width:34%">Chosen when</th><th>Per pass</th></tr>
+  <tr><td><code>gpu</code></td><td>Everything fits in GPU memory.</td><td>One upload, dispatches, one read back.</td></tr>
+  <tr><td><code>ram</code></td><td>Fits in RAM, not on the GPU.</td><td>Chunks of consecutive neurons go RAM → GPU → RAM.</td></tr>
+  <tr><td><code>file</code></td><td>Larger than RAM.</td><td>Chunks go file → GPU → file, in 64 MiB slices.</td></tr>
+</table>
+<p>With ticks <span class="tag v3">framework</span>, inboxes and outputs stay on the GPU for the whole run and are taken out of the GPU budget
+first; the neuron phase and the synapse phase get their own chunk sizes.</p>
+
+<h2 id="l7">7. Parallel computation</h2>
+<p>There are five kinds of "at the same time" in the design. They nest, and each is safe for a different reason.</p>
+<table>
+  <tr><th style="width:18%">Level</th><th style="width:10%"></th><th style="width:30%">What runs in parallel</th><th>Why the result is still one result</th></tr>
+  <tr><td><b>Replicas</b></td><td><span class="tag rep">replicas</span></td><td>R processes compute the <i>same</i> tick of the same shard. Redundant on purpose.</td><td>Deterministic ticks give equal digests; Q equal votes pick the result.</td></tr>
+  <tr><td><b>Shards</b></td><td><span class="tag v3">framework</span></td><td>K shards compute <i>different</i> parts of the same tick.</td><td>No shard reads another's records. Signals sent in tick t arrive in t + 1, after the barrier.</td></tr>
+  <tr><td><b>Threads in a process</b></td><td><span class="tag rep">replicas</span> <span class="tag mon">monitor</span></td><td>Tick loop, network thread, monitor thread.</td><td>The other threads only set flags and queue requests. The tick loop alone touches the file and the GPU.</td></tr>
+  <tr><td><b>Chunks</b></td><td><span class="tag now">today</span></td><td>Not parallel: chunks go through the GPU one after another. This is what lets a shard be larger than GPU memory and RAM.</td><td>A chunk is a multiple of 4 neurons, so no word is split between chunks.</td></tr>
+  <tr><td><b>Invocations</b></td><td><span class="tag now">today</span></td><td>Inside a dispatch: workgroups of 256 invocations, each owning 4 neurons. One workgroup covers 1 024 neurons.</td><td>Below.</td></tr>
+</table>
+<h3>Why invocations don't race</h3>
+<table>
+  <tr><th style="width:22%">Array</th><th style="width:10%"></th><th style="width:28%">Written by</th><th>Why it is safe</th></tr>
+  <tr><td>Neuron records</td><td><span class="tag now">today</span></td><td>The invocation that owns the neuron.</td><td>17-byte records aren't word-aligned, so neighbours share a word. 4 neurons = 68 bytes = 17 whole words: an invocation owns whole words only.</td></tr>
+  <tr><td>Synapse records</td><td><span class="tag now">today</span></td><td>Today: the owner of the neuron. With ticks: nobody after creation.</td><td>16 bytes = 4 whole words per synapse.</td></tr>
+  <tr><td>Inboxes</td><td><span class="tag v3">framework</span></td><td>Neuron phase: the owner. Synapse phase: anyone.</td><td>Atomic words. The two phases never overlap in time.</td></tr>
+  <tr><td>Outputs</td><td><span class="tag v3">framework</span></td><td>The owner.</td><td>One whole word per neuron.</td></tr>
+  <tr><td>Outbox</td><td><span class="tag v3">framework</span></td><td>Any synapse invocation.</td><td>A slot is reserved with <code>atomicAdd</code> on a counter. The host sizes it to (neurons with an output) × <code>EDGES</code>, so it can't overflow.</td></tr>
+  <tr><td>Digest words, view cells</td><td><span class="tag rep">replicas</span> <span class="tag mon">monitor</span></td><td>Any neuron invocation.</td><td>Wrapping atomic sums: the same in any order.</td></tr>
+</table>
+<ul>
+  <li><b>Dispatch size</b> <span class="tag now">today</span>: <code>group_count(n, WORKGROUP_SIZE)</code> workgroups; past 65 535 they are spread over a 2-D grid
+    and the shader rebuilds the flat index <code>gid.x + gid.y * num_workgroups.x * WORKGROUP_SIZE</code>, guarded by <code>if (i &lt; n)</code>.</li>
+  <li><b>A dispatch can't be interrupted.</b> Ctrl-C, "committed elsewhere" and monitor requests all take effect between chunks.</li>
+</ul>
+
+<h2 id="l8">8. GPU level: neurons, inboxes, outputs, arrays</h2>
+<p>On the GPU there are no neurons, only arrays of 32-bit words. Everything above is arithmetic on indices.</p>
+<table>
+  <tr><th style="width:20%">Array</th><th style="width:10%"></th><th style="width:26%">Type</th><th>Layout</th></tr>
+  <tr><td><code>nodes</code></td><td><span class="tag now">today</span></td><td><code>array&lt;u32&gt;</code>, read-write</td><td>Neuron n of the chunk starts at byte 17·n: word 17·n / 4, byte 17·n mod 4 inside it.</td></tr>
+  <tr><td><code>edges</code></td><td><span class="tag now">today</span></td><td><code>array&lt;u32&gt;</code></td><td>Synapse s = n · <code>EDGES</code> + i starts at word 4·s. "To" is bytes 1 to 10: five u16.</td></tr>
+  <tr><td><code>params</code></td><td><span class="tag now">today</span></td><td>uniform struct</td><td>Node count of the chunk, edges per node.</td></tr>
+  <tr><td><code>dimensions</code>, <code>firstPosition</code></td><td><span class="tag now">today</span></td><td><code>array&lt;u32, 5&gt;</code>, read</td><td>The space, and the position of the chunk's first neuron. Every other position is "first + n" in mixed radix.</td></tr>
+  <tr><td><code>inboxes</code></td><td><span class="tag v3">framework</span></td><td><code>array&lt;atomic&lt;i32&gt;&gt;</code></td><td>Word n · <code>CHANNELS</code> + c, for the whole shard, on the GPU for the whole run.</td></tr>
+  <tr><td><code>outputs</code></td><td><span class="tag v3">framework</span></td><td><code>array&lt;u32&gt;</code></td><td>Word n. 0 means nothing to send.</td></tr>
+  <tr><td><code>outbox</code></td><td><span class="tag v3">framework</span></td><td>atomic counter + <code>array&lt;u32&gt;</code></td><td>One entry per signal for another shard: target, channel, amount.</td></tr>
+  <tr><td><code>batch</code></td><td><span class="tag v3">framework</span></td><td><code>array&lt;u32&gt;</code>, read</td><td>Committed signals from other shards, uploaded for <code>deliver</code>.</td></tr>
+  <tr><td><code>digest</code>, <code>inboxDigest</code></td><td><span class="tag rep">replicas</span></td><td><code>array&lt;atomic&lt;u32&gt;&gt;</code></td><td>4 words per block of neurons.</td></tr>
+  <tr><td><code>viewCells</code></td><td><span class="tag mon">monitor</span></td><td><code>array&lt;atomic&lt;u32&gt;&gt;</code></td><td>2 words per cell of the picture; bound only while a page is watching.</td></tr>
+</table>
+<table>
+  <tr><th style="width:16%">Entry point</th><th style="width:10%"></th><th style="width:28%">One invocation handles</th><th>What it does</th></tr>
+  <tr><td><code>process</code></td><td><span class="tag now">today</span></td><td>4 neurons and their synapses</td><td>Placeholder: adds 1 to every version byte. The host checks each went up by 1.</td></tr>
+  <tr><td><code>create</code></td><td><span class="tag v3">framework</span></td><td>4 neurons and their synapses</td><td>Calls <code>initNeuron()</code> and <code>initSynapse()</code>, writes the first records.</td></tr>
+  <tr><td><code>neurons</code></td><td><span class="tag v3">framework</span></td><td>4 neurons</td><td>Takes each inbox (leaves 0), calls <code>neuron()</code>, writes record and output; adds to the digest and view cells.</td></tr>
+  <tr><td><code>synapses</code></td><td><span class="tag v3">framework</span></td><td>the synapses of one neuron with an output</td><td>Calls <code>synapse()</code>; local target: <code>atomicAdd</code> into its inbox; other shard: an outbox entry.</td></tr>
+  <tr><td><code>seal</code></td><td><span class="tag rep">replicas</span></td><td>one neuron's inbox</td><td>Digest of the inboxes as this shard's own synapses left them.</td></tr>
+  <tr><td><code>deliver</code></td><td><span class="tag v3">framework</span></td><td>one signal of a batch</td><td><code>atomicAdd</code> into the target's inbox.</td></tr>
+</table>
+
+<h3>See it run: one neuron in the arrays</h3>
+<p>A 4 × 4 space, 2 synapses per neuron, 1 channel. This shard owns neurons 0 to 7 as one chunk. Follow neuron 5,
+at position (1, 1). The info bytes use example model A: potential in bytes 0 to 3, threshold in bytes 4 to 7.</p>
+<div class="sim">
+  <div class="sim-bar">
+    <button id="arr-prev" type="button">Back</button>
+    <button id="arr-play" type="button">Pause</button>
+    <button id="arr-next" type="button">Next</button>
+    <span class="right" id="arr-step"></span>
+  </div>
+  <div id="arr-caption"></div>
+  <div class="arrays" id="arr-view"></div>
+</div>
+<pre><code>// The arithmetic behind the picture (navigate.wesl today, extended for ticks)
+byte b of nodes      = (nodes[b / 4] >> (8 * (b % 4))) & 0xFF          // little-endian inside a word
+neuron n, info byte k = byte 17 * n + 1 + k
+synapse (n, i)       : s = n * EDGES + i,  words 4 * s … 4 * s + 3,  from = s / EDGES
+position of neuron n = positionAfter(firstPosition, n)                 // mixed radix, dimension 0 first
+target of a synapse  : to → global index → index in this shard, or NOT_IN_CHUNK → outbox</code></pre>
+
+<h2 id="build">Build order across all three proposals</h2>
+<ol class="steps">
+  <li><b>Monitor on files</b><span><span class="tag mon">monitor</span> Bytes screen, network screen and projection for a format-2 file. Needs nothing else; useful for every later step.</span></li>
+  <li><b>The tick on one GPU</b><span><span class="tag v3">framework</span> Model API, <code>neurons</code> and <code>synapses</code> entry points, inboxes and outputs, format 3, the tick loop in each tier.</span></li>
+  <li><b>Several shards</b><span><span class="tag v3">framework</span> Outbox, batches, the barrier, TCP. Test: K shards give the same bytes as one.</span></li>
+  <li><b>Deterministic results</b><span><span class="tag rep">replicas</span> Canonical batches, digest words, <code>seal</code>. Test: the same D on every tier and chunk size.</span></li>
+  <li><b>Votes, first wins, stop</b><span><span class="tag rep">replicas</span> Manifest, keys, <code>VOTE</code>, Q = 1, the cancel flag and <code>DELTA</code>.</span></li>
+  <li><b>Quorum, checkpoints, rejoin</b><span><span class="tag rep">replicas</span> Q ≥ 2, evidence, committed checkpoints, <code>spikke sync</code>.</span></li>
+  <li><b>Live monitor</b><span><span class="tag mon">monitor</span> Registry, monitor socket, reads at the barrier, view cells, traffic.</span></li>
+</ol>
+<p>The open questions of each part are in its own document: <a href="spike-propagation-proposal.html">framework</a>,
+<a href="replication-and-quorum-proposal.html">replicas and quorum</a>, <a href="web-monitor-proposal.html">monitor</a>.</p>
+
+</main>
+<script>
+function stepper(prefix, steps, show, seconds) {
+  let step = 0, playing = true, timer = null;
+  const caption = document.getElementById(prefix + "-caption"), label = document.getElementById(prefix + "-step");
+  function render() {
+    const current = steps[step];
+    caption.innerHTML = "";
+    const title = document.createElement("b"), text = document.createElement("span");
+    title.textContent = current.title; text.textContent = current.text;
+    caption.append(title, text);
+    label.textContent = "step " + (step + 1) + " of " + steps.length;
+    show(step);
+  }
+  function go(delta) { step = (step + delta + steps.length) % steps.length; render(); }
+  function schedule() { clearInterval(timer); if (playing) timer = setInterval(() => go(1), seconds * 1000); }
+  document.getElementById(prefix + "-prev").addEventListener("click", () => { go(-1); schedule(); });
+  document.getElementById(prefix + "-next").addEventListener("click", () => { go(1); schedule(); });
+  const play = document.getElementById(prefix + "-play");
+  play.addEventListener("click", () => { playing = !playing; play.textContent = playing ? "Pause" : "Play"; schedule(); });
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) { playing = false; play.textContent = "Play"; }
+  render(); schedule();
+}
+(function () {
+  const STEPS = [
+    { hot: [1], title: "Run: the manifest sets the scene",
+      text: "Two shards. Shard 0 has replicas 0a, 0b and 0c on three continents and quorum 2. All start from the same file bytes and the same model." },
+    { hot: [2, 6], title: "Instance: replica 0a is at the barrier",
+      text: "Tick t − 1 of every shard is committed. The tick loop of 0a starts tick t. Its inboxes already hold every signal sent to shard 0 in tick t − 1." },
+    { hot: [7], title: "Parallel computation: the chunk goes to the GPU",
+      text: "The loop uploads a chunk of neurons and dispatches workgroups. Each invocation owns 4 neurons: 17 whole words. Neuron 5 belongs to invocation 1." },
+    { hot: [8], title: "GPU: neuron 5 fires",
+      text: "The invocation takes inbox[5], calls the model's neuron(), writes the record and output[5] = 1. In the synapse phase one of its synapses leads to neuron 10, which shard 1 owns: the signal becomes an outbox entry." },
+    { hot: [6], title: "Rust application: read back and make it canonical",
+      text: "The host reads the outbox and the digest words, sorts the signals by target and channel, merges equal ones, and hashes the batch for shard 1 with BLAKE3." },
+    { hot: [3], title: "Replication: vote and commit",
+      text: "0a signs a vote with digest D and sends it. 0b finishes with the same D: two equal votes, the tick of shard 0 is committed. 0c was still computing; it stops and takes the result." },
+    { hot: [4], title: "Communications: the batch crosses the ocean",
+      text: "BATCH(0→1, t) goes over TLS to the replicas of shard 1, from whichever replica of shard 0 offers it first. Each receiver checks its hash against the committed vote." },
+    { hot: [2, 8], title: "Instance on the other side: deliver",
+      text: "On each replica of shard 1 the batch is uploaded and the deliver entry point adds the amount into the inbox of neuron 10 with atomicAdd." },
+    { hot: [4, 3], title: "Barrier",
+      text: "Tick t of every shard is committed and every batch delivered. All replicas of a shard hold identical bytes. Tick t + 1 starts, and neuron 10 finds the signal in its inbox." },
+    { hot: [5], title: "Web application: you watch it",
+      text: "At the same barrier, 0a answers the monitor: the traffic counters now include the vote and the batch, the view cells show where neurons fired, and a READ returns the 4 bytes of output[5]." },
+  ];
+  stepper("walk", STEPS, (step) => {
+    for (let level = 1; level <= 8; level++) {
+      document.getElementById("lv-" + level).classList.toggle("hot", STEPS[step].hot.includes(level));
+    }
+  }, 6);
+})();
+(function () {
+  // State after each step; later steps inherit earlier changes.
+  const BASE = { inbox: [0, 3, 0, 1, 0, 7, 0, 2], output: [0, 0, 0, 0, 0, 0, 0, 0], potential: 12, outbox: [], count: 0, digest: "0000", hot: [] };
+  const STEPS = [
+    { title: "Barrier: what the arrays hold", text: "inbox[5] is 7: the sum of the signals sent to neuron 5 in the last tick. Its record says potential 12, threshold 16. Neuron 5's 17 bytes are bytes 85 to 101 of nodes: they start in the middle of word 21 and end in the middle of word 25.", hot: ["inbox5", "w21", "w22", "w23", "w24", "w25"] },
+    { title: "Neuron phase: invocation 1 owns neurons 4 to 7", text: "4 neurons × 17 bytes = 68 bytes = words 17 to 33, all of them and nothing else. The grey bytes in words 21 and 25 belong to neurons 4 and 6, and this same invocation owns those too, so no other invocation writes these words.", hot: ["w21", "w22", "w23", "w24", "w25"] },
+    { title: "Take the inbox", text: "inbox = atomicExchange(&inboxes[5 * CHANNELS + 0], 0). The invocation has 7; the array holds 0, ready for the signals of this tick.", set: { inbox5: 0 }, hot: ["inbox5"] },
+    { title: "Read the record out of the words", text: "Info byte 0 is byte 86: (nodes[21] >> 16) & 0xFF = 0x0c. The framework collects the 16 info bytes into a NeuronInfo value and hands it to the model. The model never sees the array.", hot: ["w21", "w22"] },
+    { title: "The model's neuron()", text: "potential = 12 − 12 / 4 + 7 = 16. That reaches the threshold 16, so the neuron fires: potential becomes 0 and the function returns output 1. This is model A; another model would compute something else from the same bytes.", hot: [] },
+    { title: "Write the record and the output", text: "The framework writes the new info bytes back into words 21 and 22 and sets outputs[5] = 1. In the same pass it adds a mix of (index, inbox taken, new info, output) to the digest words of the block.", set: { potential: 0, output5: 1, digest: "3fa1" }, hot: ["w21", "w22", "output5", "digest"] },
+    { title: "Synapse phase: only neurons with an output", text: "outputs[5] is not 0, so neuron 5's synapses are visited: s = 5 × 2 + 0 = 10 and s = 11, at words 40 to 47 of edges. Neurons with output 0 cost nothing here.", hot: ["output5", "syn10", "syn11"] },
+    { title: "Synapse 10: a target in this shard", text: "Its \"to\" bytes decode to (3, 1), which is neuron 7, inside this shard. The model's synapse() returns channel 0, amount 5. atomicAdd(&inboxes[7], 5): 2 becomes 7. Any number of synapses may add to the same word at once.", set: { inbox7: 7 }, hot: ["syn10", "inbox7"] },
+    { title: "Synapse 11: a target on another shard", text: "\"To\" is (2, 2) = neuron 10, which shard 1 owns. slot = atomicAdd(&outboxCount, 1), then the entry (target 10, channel 0, amount −3) is written into that slot.", set: { count: 1, outbox: ["→ 10 · ch 0 · −3"] }, hot: ["syn11", "outbox0", "count"] },
+    { title: "Seal and read back", text: "The seal entry point sums a digest of the inboxes. The host reads back the outbox and the digest words, a few hundred bytes, builds the batch for shard 1 and the vote. The inboxes stay on the GPU.", hot: ["outbox0", "digest", "count"] },
+    { title: "Deliver: signals from the other shard", text: "Shard 1's committed batch for this tick contains (target 2, channel 0, amount +4). It is uploaded and the deliver entry point runs atomicAdd(&inboxes[2], 4). The arrays now hold the state for the next tick.", set: { inbox2: 4, count: 0, outbox: [] }, hot: ["inbox2"] },
+  ];
+  const view = document.getElementById("arr-view");
+  const hex = (b) => b.toString(16).padStart(2, "0");
+  function state(upTo) {
+    const s = JSON.parse(JSON.stringify(BASE));
+    for (let i = 0; i <= upTo; i++) {
+      const set = STEPS[i].set || {};
+      for (const key in set) {
+        const match = /^(inbox|output)(\d)$/.exec(key);
+        if (match) s[match[1]][Number(match[2])] = set[key]; else s[key] = set[key];
+      }
+    }
+    s.hot = STEPS[upTo].hot;
+    return s;
+  }
+  function row(name, note, html) {
+    return '<div class="name">' + name + "<small>" + note + '</small></div><div class="cells">' + html + "</div>";
+  }
+  function cells(prefix, values, s, own) {
+    return values.map((v, i) => '<div class="cell' + (s.hot.includes(prefix + i) ? " hot" : "") + (i === own ? " own" : "") + '"><small>' + i + "</small>" + v + "</div>").join("");
+  }
+  function show(step) {
+    const s = state(step);
+    // Bytes 84..103: last byte of neuron 4, neuron 5 (version + 16 info), first 2 bytes of neuron 6.
+    const record = [1, s.potential, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    const bytes = [{ v: 0x4e, c: "other" }].concat(record.map((v, i) => ({ v: v, c: i === 0 ? "f-ver" : "f-info" })), [{ v: 1, c: "other" }, { v: 0x09, c: "other" }]);
+    let words = "";
+    for (let w = 0; w < 5; w++) {
+      const id = "w" + (21 + w);
+      words += '<div class="wordbox"><small>word ' + (21 + w) + '</small><div class="word' + (s.hot.includes(id) ? " hot" : "") + '">' +
+        bytes.slice(4 * w, 4 * w + 4).map((b) => '<span class="' + b.c + '">' + hex(b.v) + "</span>").join("") + "</div></div>";
+    }
+    const synapse = (id, label) => '<div class="cell' + (s.hot.includes(id) ? " hot" : "") + '">' + label + "</div>";
+    view.innerHTML =
+      row("nodes", "array&lt;u32&gt; · bytes 84 to 103", words) +
+      row("inboxes", "array&lt;atomic&lt;i32&gt;&gt; · one word per neuron", cells("inbox", s.inbox, s, 5)) +
+      row("outputs", "array&lt;u32&gt; · one word per neuron", cells("output", s.output, s, 5)) +
+      row("edges", "array&lt;u32&gt; · 4 words per synapse", synapse("syn10", "<small>s 10 · words 40–43</small>to (3, 1) · weight 5") + synapse("syn11", "<small>s 11 · words 44–47</small>to (2, 2) · weight −3")) +
+      row("outbox", "atomic counter + entries", '<div class="cell' + (s.hot.includes("count") ? " hot" : "") + '"><small>count</small>' + s.count + "</div>" +
+        (s.outbox.length ? s.outbox.map((e, i) => '<div class="cell' + (s.hot.includes("outbox" + i) ? " hot" : "") + '"><small>slot ' + i + "</small>" + e + "</div>").join("") : '<div class="cell"><small>slot 0</small>empty</div>')) +
+      row("digest", "atomic words of block 0", '<div class="cell' + (s.hot.includes("digest") ? " hot" : "") + '"><small>sum</small>' + s.digest + "…</div>");
+  }
+  stepper("arr", STEPS, show, 7);
+})();
+</script>
+</body>
+</html>

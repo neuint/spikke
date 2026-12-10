@@ -1,1 +1,7 @@
+/rust/target
+/web/node_modules
+/web/build
+/web/coverage
+/web/.vitest
+/web/.env
 /target

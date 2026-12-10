@@ -1,0 +1,3 @@
+export const TRAFFIC_POLLING_INTERVAL = 1000;
+export const SPARKLINE_WIDTH = 120;
+export const SPARKLINE_HEIGHT = 26;

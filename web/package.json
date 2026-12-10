@@ -1,0 +1,42 @@
+{
+  "name": "spikke-web",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "rsbuild dev",
+    "build": "rsbuild build",
+    "serve": "rsbuild preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "biome lint --write",
+    "format": "biome format --write",
+    "check": "biome check",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@neuint/system-ui": "0.0.2",
+    "@reduxjs/toolkit": "2.16.0",
+    "@vanilla-extract/css": "1.21.3",
+    "clsx": "2.1.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-redux": "9.3.1",
+    "react-router-dom": "7.18.7"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "@rsbuild/core": "2.3.10",
+    "@rsbuild/plugin-react": "2.1.1",
+    "@testing-library/jest-dom": "8.0.0",
+    "@testing-library/react": "16.3.3",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vanilla-extract/vite-plugin": "5.2.6",
+    "@vanilla-extract/webpack-plugin": "2.3.27",
+    "jsdom": "31.1.0",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}
