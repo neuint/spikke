@@ -7,7 +7,7 @@ runs them as networks of neurons spread over several machines.
 |---|---|
 | [`rust/`](rust/) | The `spikke` binary: graph files, chunk streaming, the compute shaders. See [rust/README.md](rust/README.md). |
 | [`web/`](web/) | The web page of `spikke monitor`: replicas and traffic, the network in its space, any record as bytes. See [web/README.md](web/README.md). |
-| [`docs/guide.html`](docs/guide.html) | The interactive guide: how everything that is built works, from the space down to the shader. Open it in a browser. |
+| [`docs/`](docs/) | The documentation site, published at <https://neuint.github.io/spikke/>. [`guide.html`](docs/guide.html) is the interactive guide: how everything that is built works, from the space down to the shader. |
 | [`docs/architecture/`](docs/architecture/) | The proposals. Start with `architecture-overview.html`. |
 
 ```bash
