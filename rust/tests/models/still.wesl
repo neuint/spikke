@@ -2,6 +2,7 @@
 // sends. A tick only counts: byte 0 of every neuron's info goes up by one, wrapping at 256.
 
 import package::structs::{NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseContext, SynapseInfo, SynapseInit};
+import package::api::{getNeuronU8, setNeuronU8};
 
 const CHANNELS: u32 = 1u;
 
@@ -17,8 +18,7 @@ fn initSynapse(context: SynapseContext) -> SynapseInit {
 
 fn neuron(info: NeuronInfo, inbox: array<i32, CHANNELS>, context: NeuronContext) -> NeuronResult {
     var next = info;
-    var bytes = info;
-    next[0] = (bytes[0] + 1u) & 0xFFu;
+    setNeuronU8(&next, 0u, getNeuronU8(info, 0u) + 1u);
     return NeuronResult(next, 0u);
 }
 

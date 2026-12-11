@@ -68,35 +68,49 @@ fn setCoordinate(position: ptr<function, Position>, d: u32, value: u32) {
     }
 }
 
-// Little-endian i32 in bytes `at..at + 4` of a neuron's info.
+// A neuron's info is four words and a synapse's two, four bytes to a word (`NeuronInfo` and
+// `SynapseInfo` in `structs.wesl`): use a word as it is (`info[1]` is the u32 in bytes 4..8), or
+// read and write single bytes and integers at any byte with the functions below.
+
+// Little-endian i32 in bytes `at..at + 4` of a neuron's info; it may straddle two words.
 fn getNeuronI32(info: NeuronInfo, at: u32) -> i32 {
-    var bytes = info;
-    return bitcast<i32>(bytes[at] | (bytes[at + 1u] << 8u) | (bytes[at + 2u] << 16u) | (bytes[at + 3u] << 24u));
+    var words = info;
+    let shift = (at % 4u) * 8u;
+    if (shift == 0u) {
+        return bitcast<i32>(words[at / 4u]);
+    }
+    return bitcast<i32>((words[at / 4u] >> shift) | (words[at / 4u + 1u] << (32u - shift)));
 }
 
 // Writes `value` as a little-endian i32 into bytes `at..at + 4` of a neuron's info.
 fn setNeuronI32(info: ptr<function, NeuronInfo>, at: u32, value: i32) {
     let bits = bitcast<u32>(value);
-    for (var k = 0u; k < 4u; k++) {
-        (*info)[at + k] = (bits >> (8u * k)) & 0xFFu;
+    let shift = (at % 4u) * 8u;
+    if (shift == 0u) {
+        (*info)[at / 4u] = bits;
+        return;
     }
+    // The bytes before `at` in the first word and those after the four in the second stay.
+    let before = (1u << shift) - 1u;
+    (*info)[at / 4u] = ((*info)[at / 4u] & before) | (bits << shift);
+    (*info)[at / 4u + 1u] = ((*info)[at / 4u + 1u] & ~before) | (bits >> (32u - shift));
 }
 
 // Byte `at` of a neuron's info.
 fn getNeuronU8(info: NeuronInfo, at: u32) -> u32 {
-    var bytes = info;
-    return bytes[at];
+    var words = info;
+    return (words[at / 4u] >> ((at % 4u) * 8u)) & 0xFFu;
 }
 
 // Sets byte `at` of a neuron's info to the low 8 bits of `value`.
 fn setNeuronU8(info: ptr<function, NeuronInfo>, at: u32, value: u32) {
-    (*info)[at] = value & 0xFFu;
+    let shift = (at % 4u) * 8u;
+    (*info)[at / 4u] = ((*info)[at / 4u] & ~(0xFFu << shift)) | ((value & 0xFFu) << shift);
 }
 
 // Little-endian i16 in bytes `at..at + 2` of a synapse's info.
 fn getSynapseI16(info: SynapseInfo, at: u32) -> i32 {
-    var bytes = info;
-    let bits = bytes[at] | (bytes[at + 1u] << 8u);
+    let bits = getSynapseU8(info, at) | (getSynapseU8(info, at + 1u) << 8u);
     // Sign-extends the 16 bits.
     return bitcast<i32>(bits << 16u) >> 16u;
 }
@@ -104,17 +118,18 @@ fn getSynapseI16(info: SynapseInfo, at: u32) -> i32 {
 // Writes `value` as a little-endian i16 into bytes `at..at + 2` of a synapse's info.
 fn setSynapseI16(info: ptr<function, SynapseInfo>, at: u32, value: i32) {
     let bits = bitcast<u32>(value);
-    (*info)[at] = bits & 0xFFu;
-    (*info)[at + 1u] = (bits >> 8u) & 0xFFu;
+    setSynapseU8(info, at, bits);
+    setSynapseU8(info, at + 1u, bits >> 8u);
 }
 
 // Byte `at` of a synapse's info.
 fn getSynapseU8(info: SynapseInfo, at: u32) -> u32 {
-    var bytes = info;
-    return bytes[at];
+    var words = info;
+    return (words[at / 4u] >> ((at % 4u) * 8u)) & 0xFFu;
 }
 
 // Sets byte `at` of a synapse's info to the low 8 bits of `value`.
 fn setSynapseU8(info: ptr<function, SynapseInfo>, at: u32, value: u32) {
-    (*info)[at] = value & 0xFFu;
+    let shift = (at % 4u) * 8u;
+    (*info)[at / 4u] = ((*info)[at / 4u] & ~(0xFFu << shift)) | ((value & 0xFFu) << shift);
 }

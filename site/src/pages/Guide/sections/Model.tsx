@@ -253,14 +253,18 @@ fn learn(info: SynapseInfo, neuron: NeuronInfo, output: u32, context: SynapseCon
             [
               <Code>NeuronInfo</Code>,
               <>
-                <Code>array&lt;u32, 16&gt;</Code>: the 16 info bytes of a neuron, one byte (0 to
-                255) per element.
+                <Code>array&lt;u32, 4&gt;</Code>: the 16 info bytes of a neuron, four to a word.
+                Byte <Code>b</Code> is bits <Code>8 · (b % 4)</Code> on of word <Code>b / 4</Code>,
+                little-endian as in the file, so <Code>info[1]</Code> is the 32-bit number in bytes
+                4..8.
               </>,
             ],
             [
               <Code>SynapseInfo</Code>,
               <>
-                <Code>array&lt;u32, 5&gt;</Code>: the 5 info bytes of a synapse, one per element.
+                <Code>array&lt;u32, 2&gt;</Code>: the 5 info bytes of a synapse, laid out the same
+                way: <Code>info[0]</Code> is bytes 0..4 and the low 8 bits of <Code>info[1]</Code>{' '}
+                are byte 4. The other 24 bits of <Code>info[1]</Code> aren't kept: they read as 0.
               </>,
             ],
             [
@@ -340,7 +344,10 @@ fn learn(info: SynapseInfo, neuron: NeuronInfo, output: u32, context: SynapseCon
               <>
                 <Code>getNeuronI32(info, at)</Code>, <Code>setNeuronI32(&amp;info, at, value)</Code>
               </>,
-              <>A little-endian 32-bit integer in info bytes at..at + 4 of a neuron.</>,
+              <>
+                A little-endian 32-bit integer in info bytes at..at + 4 of a neuron, at any byte: it
+                may lie across two words.
+              </>,
             ],
             [
               <>

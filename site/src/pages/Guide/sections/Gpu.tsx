@@ -248,6 +248,10 @@ export function Gpu() {
         <P>
           A 16-bit coordinate can straddle two words (<Code>getNodesU16</Code>,{' '}
           <Code>getEdgesU16</Code>): it is read as two bytes, low byte first, never as half a word.
+          A record's info bytes are handed to the model four to a word (<Ref to="model" />
+          ), and such a word starts at any byte of a storage word (<Code>getNodesU32</Code>,{' '}
+          <Code>getEdgesU32</Code>): it is one storage word when it starts at byte 0 of one, and
+          otherwise the high part of one joined to the low part of the next.
         </P>
       </Section>
       <Section id="dispatch" title={title('dispatch')} tags={['GPU']}>
@@ -495,11 +499,21 @@ fn tick(@builtin(global_invocation_id) gid: vec3<u32>,
             ],
             [
               <>
-                <Code>getNeuronVersion</Code>, <Code>setNeuronVersion</Code>,{' '}
-                <Code>getNeuronInfo</Code>
+                <Code>getNodesU32</Code>, <Code>getEdgesU32</Code>, <Code>setNodesU32</Code>,{' '}
+                <Code>setEdgesU32</Code>
               </>,
               <>
-                Fields of chunk-local neuron <Code>n</Code>.
+                Four bytes at any byte, as one little-endian number: one word, or parts of two. The
+                setters keep the other bytes of those words, which the caller must own.
+              </>,
+            ],
+            [
+              <>
+                <Code>getNeuronVersion</Code>, <Code>setNeuronVersion</Code>,{' '}
+                <Code>getNeuronInfo</Code>, <Code>setNeuronInfo</Code>
+              </>,
+              <>
+                Fields of chunk-local neuron <Code>n</Code>; the info as four words.
               </>,
             ],
             [
@@ -518,10 +532,11 @@ fn tick(@builtin(global_invocation_id) gid: vec3<u32>,
             [
               <>
                 <Code>getSynapseVersion</Code>, <Code>setSynapseVersion</Code>, the "to" and info
-                readers
+                readers and setters
               </>,
               <>
-                Fields of synapse <Code>s</Code>.
+                Fields of synapse <Code>s</Code>; the info as two words, of which the second holds
+                only the fifth byte.
               </>,
             ],
             [

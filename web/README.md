@@ -9,7 +9,7 @@ synapses, inboxes and outputs as bytes.
 
 The production build is embedded in the `spikke` binary and served by `spikke monitor PATH…`.
 What the monitor answers, how a running replica is shown and how the page puts the shards of a
-network together is in [the guide](https://neuint.github.io/spikke/guide.html#monitor); this
+network together is in [the guide](https://neuint.github.io/spikke/#monitor); this
 file is about working on the page.
 
 ```bash

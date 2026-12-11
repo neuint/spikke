@@ -15,12 +15,16 @@ const COORDINATE_SIZE: u32 = 2u;
 const NEURON_VERSION_SIZE: u32 = 1u;
 const NEURON_INFO_SIZE: u32 = 16u;
 const NEURON_SIZE: u32 = NEURON_VERSION_SIZE + NEURON_INFO_SIZE;
+// Words a model holds a neuron's info in (`NeuronInfo`): four bytes to a word.
+const NEURON_INFO_WORDS: u32 = (NEURON_INFO_SIZE + 3u) / 4u;
 
 // Synapse record: version byte, the position of the neuron it leads to ("to"), then info bytes.
 // "To" holds a coordinate for each dimension the space uses (`params.dimensionCount`), so the
 // record's size isn't a constant: see `getSynapseSize` in `navigate.wesl`.
 const SYNAPSE_VERSION_SIZE: u32 = 1u;
 const SYNAPSE_INFO_SIZE: u32 = 5u;
+// Words a model holds a synapse's info in (`SynapseInfo`): the last has only the fifth byte.
+const SYNAPSE_INFO_WORDS: u32 = (SYNAPSE_INFO_SIZE + 3u) / 4u;
 
 // Words of one outbox record: the receiver's position, a word per coordinate, then the channel
 // and the amount. Must match `outbox_record_words` in `src/chunk_processor.rs`.

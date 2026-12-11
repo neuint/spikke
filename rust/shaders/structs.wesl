@@ -1,4 +1,4 @@
-import package::constants::{DIMENSIONS_COUNT, NEURON_INFO_SIZE, SYNAPSE_INFO_SIZE};
+import package::constants::{DIMENSIONS_COUNT, NEURON_INFO_WORDS, SYNAPSE_INFO_WORDS};
 
 // Per-chunk scalars; field for field `Params` in `src/chunk_processor.rs`.
 struct Params {
@@ -26,11 +26,13 @@ struct Params {
 // A point of the space: one coordinate per dimension, dimension 0 first.
 alias Position = array<u32, DIMENSIONS_COUNT>;
 
-// A neuron's info bytes, one per element (0..=255).
-alias NeuronInfo = array<u32, NEURON_INFO_SIZE>;
+// A neuron's 16 info bytes as four words: byte `b` is bits `8 * (b % 4)` on of word `b / 4`
+// (little-endian, as in the file), so word `k` is the u32 in bytes `4k..4k + 4`.
+alias NeuronInfo = array<u32, NEURON_INFO_WORDS>;
 
-// A synapse's info bytes, one per element (0..=255).
-alias SynapseInfo = array<u32, SYNAPSE_INFO_SIZE>;
+// A synapse's 5 info bytes as two words, laid out like `NeuronInfo`: word 0 is bytes 0..4, and
+// the low 8 bits of word 1 are byte 4. The rest of word 1 isn't kept: it reads as 0.
+alias SynapseInfo = array<u32, SYNAPSE_INFO_WORDS>;
 
 // What `neuron` and `initNeuron` are told about the neuron they are called for.
 struct NeuronContext {

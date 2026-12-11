@@ -1,4 +1,5 @@
-//! GPU tests of the shader helpers in `shaders/navigate.wesl`. Each test runs one entry point of
+//! GPU tests of the shader helpers in `shaders/navigate.wesl` and of the info helpers a model is
+//! written with (`shaders/api.wesl`). Each test runs one entry point of
 //! `shaders/navigate_test.wesl` (compiled by build.rs) and compares what it wrote with the host's
 //! own computation, from `format.rs`. They need a GPU adapter.
 
@@ -26,6 +27,9 @@ const WORKGROUP_SIZE: u32 = 64;
 const NOT_IN_CHUNK: u32 = u32::MAX;
 
 const NODE: usize = NODE_BYTES as usize;
+/// Words a model holds a node's info in, and an edge's: four bytes to a word.
+const NODE_INFO_WORDS: usize = (NODE_INFO_BYTES as usize).div_ceil(4);
+const EDGE_INFO_WORDS: usize = (EDGE_INFO_BYTES as usize).div_ceil(4);
 
 /// The bindings of one run of a test entry point.
 struct Inputs<'data> {
@@ -128,6 +132,28 @@ fn pattern(len: usize, seed: usize) -> Vec<u8> {
     (0..len).map(|k| ((k * 37 + seed) % 251) as u8).collect()
 }
 
+/// `bytes` as the shader holds info: little-endian words, the last filled up with zeros.
+fn words_of(bytes: &[u8]) -> Vec<u32> {
+    let mut words: Vec<u32> = Vec::new();
+    for chunk in bytes.chunks(4) {
+        let mut word = [0u8; 4];
+        word[..chunk.len()].copy_from_slice(chunk);
+        words.push(u32::from_le_bytes(word));
+    }
+    words
+}
+
+/// The first `len` bytes of the little-endian `words`.
+fn bytes_of(words: &[u32], len: usize) -> Vec<u8> {
+    let bytes: &[u8] = bytemuck::cast_slice(words);
+    bytes[..len].to_vec()
+}
+
+/// Word `k` of the info `writeRecords` writes for `value`: `infoWord` in the test shader.
+fn info_word(value: u32, k: usize) -> u32 {
+    value ^ (k as u32).wrapping_mul(0x9E37_79B9)
+}
+
 /// The position of node `index` of `space`, as the test shader holds one.
 fn position_of(space: Dimensions, index: u64) -> Position {
     let mut position = [0; DIMENSIONS];
@@ -145,7 +171,7 @@ fn constants_match_the_host_layout() {
     let spaces: [&[u32]; 5] = [&[9], &[9, 9], &[9, 9, 9], &[9, 9, 9, 9], &[9, 9, 9, 9, 9]];
     for sizes in spaces {
         let space = dimensions(sizes);
-        let out = run("constants", &Inputs::new(space), 10, 1);
+        let out = run("constants", &Inputs::new(space), 12, 1);
         let names = [
             "DIMENSIONS_COUNT",
             "COORDINATE_SIZE",
@@ -157,6 +183,8 @@ fn constants_match_the_host_layout() {
             "NEURONS_PER_INVOCATION",
             "getSynapseToSize()",
             "getSynapseSize()",
+            "NEURON_INFO_WORDS",
+            "SYNAPSE_INFO_WORDS",
         ];
         let host = [
             DIMENSIONS as u64,
@@ -169,6 +197,8 @@ fn constants_match_the_host_layout() {
             u64::from(NODES_PER_INVOCATION),
             space.edge_to_bytes(),
             space.edge_bytes(),
+            NODE_INFO_WORDS as u64,
+            EDGE_INFO_WORDS as u64,
         ];
         for ((name, &shader), &host) in names.iter().zip(&out.results).zip(&host) {
             assert_eq!(u64::from(shader), host, "{name} in a {space} space");
@@ -177,29 +207,33 @@ fn constants_match_the_host_layout() {
 }
 
 #[test]
-fn reads_bytes_and_u16_across_word_boundaries() {
+fn reads_bytes_u16_and_u32_across_word_boundaries() {
     let nodes = pattern(23, 5);
     let edges = pattern(19, 101);
-    // The u16 at byte i also reads byte i + 1, so stop one byte before the shorter buffer ends.
-    let count = edges.len() - 1;
+    // The u32 at byte i also reads bytes i + 1 to i + 3, so stop three bytes before the shorter
+    // buffer ends.
+    let count = edges.len() - 3;
     let inputs = Inputs {
         nodes: &nodes,
         edges: &edges,
         ..Inputs::new(dimensions(&[1]))
     };
-    let out = run("readBytes", &inputs, 4 * count, groups(count));
+    let out = run("readBytes", &inputs, 6 * count, groups(count));
     let u16_at = |bytes: &[u8], i: usize| u32::from(bytes[i]) | u32::from(bytes[i + 1]) << 8;
+    let u32_at = |bytes: &[u8], i: usize| words_of(&bytes[i..i + 4])[0];
     for i in 0..count {
-        let got = &out.results[4 * i..4 * i + 4];
+        let got = &out.results[6 * i..6 * i + 6];
         let expected = [
             u32::from(nodes[i]),
             u32::from(edges[i]),
             u16_at(&nodes, i),
             u16_at(&edges, i),
+            u32_at(&nodes, i),
+            u32_at(&edges, i),
         ];
         assert_eq!(
             got, expected,
-            "byte {i}: nodes, edges, nodes u16, edges u16"
+            "byte {i}: nodes, edges, nodes u16, edges u16, nodes u32, edges u32"
         );
     }
 }
@@ -301,11 +335,11 @@ fn reads_neuron_versions_info_and_positions() {
         first_position: position_of(space, first),
         ..Inputs::new(space)
     };
-    let per_neuron = 1 + NODE_INFO_BYTES as usize + DIMENSIONS;
+    let per_neuron = 1 + NODE_INFO_WORDS + DIMENSIONS;
     let out = run("neuronRecords", &inputs, per_neuron * count, 1);
     for (k, record) in nodes.chunks_exact(NODE).enumerate() {
         let got = &out.results[per_neuron * k..per_neuron * (k + 1)];
-        let info: Vec<u32> = record[1..].iter().map(|&b| u32::from(b)).collect();
+        let info = words_of(&record[1..]);
         assert_eq!(got[0], 200 + k as u32, "version of neuron {k}");
         assert_eq!(got[1..1 + info.len()], info[..], "info of neuron {k}");
         let position = position_of(space, first + k as u64);
@@ -360,7 +394,7 @@ fn reads_synapse_versions_to_info_and_from() {
             first_position: position_of(space, first),
             ..Inputs::new(space)
         };
-        let per_synapse = 1 + DIMENSIONS + EDGE_INFO_BYTES as usize + 1 + DIMENSIONS;
+        let per_synapse = 1 + DIMENSIONS + EDGE_INFO_WORDS + 1 + DIMENSIONS;
         let out = run("synapseRecords", &inputs, per_synapse * synapses, 1);
         for (s, record) in edges.chunks_exact(edge).enumerate() {
             let (n, i) = (s / edges_per_node, s % edges_per_node);
@@ -368,12 +402,10 @@ fn reads_synapse_versions_to_info_and_from() {
             let got = &out.results[per_synapse * s..per_synapse * (s + 1)];
             let (version, rest) = got.split_at(1);
             let (to, rest) = rest.split_at(DIMENSIONS);
-            let (info, rest) = rest.split_at(EDGE_INFO_BYTES as usize);
+            let (info, rest) = rest.split_at(EDGE_INFO_WORDS);
             let (neuron, from) = rest.split_at(1);
-            let expected_info: Vec<u32> = record[1 + to_bytes..]
-                .iter()
-                .map(|&b| u32::from(b))
-                .collect();
+            // The bytes the record doesn't have read as zeros.
+            let expected_info = words_of(&record[1 + to_bytes..]);
             assert_eq!(version, [100 + s as u32], "version of {label}");
             assert_eq!(to, targets[s], "to of {label}");
             assert_eq!(info, expected_info, "info of {label}");
@@ -500,4 +532,118 @@ fn writes_bytes_and_versions_in_place() {
     }
     assert_eq!(out.nodes, expected_nodes);
     assert_eq!(out.edges, expected_edges);
+}
+
+#[test]
+fn writes_u32_and_info_in_place() {
+    // 4 dimensions: a synapse record is 14 bytes, so it isn't word-aligned either.
+    let space = dimensions(&[2, 2, 2, 2]);
+    let edge = space.edge_bytes() as usize;
+    let info_at = edge - EDGE_INFO_BYTES as usize;
+    let nodes = pattern(5 * NODE + 3, 9);
+    let edges = pattern(5 * edge + 6, 41);
+    // (operation, index, value): 4 sets the u32 at byte `index` of `nodes`, 5 of `edges`, 6 the
+    // info of neuron `index`, 7 of synapse `index`. The u32s start at every offset within a
+    // word, past the records the infos are written to. So do the infos of neurons 0 to 3, at
+    // bytes 1, 18, 35 and 52; those of synapses 0 to 3 are at bytes 9, 23, 37 and 51 (a
+    // synapse's info never starts at an even byte).
+    let mut cases: Vec<u32> = Vec::new();
+    for k in 0..4u32 {
+        cases.extend([4, 69 + 5 * k, 0xA1B2_C3D4 ^ (k * 0x0101_0101)]);
+        cases.extend([5, 57 + 5 * k, 0x1F2E_3D4C ^ (k * 0x1010_1010)]);
+        cases.extend([6, k, 0xDEAD_BEEF ^ (k * 0x0123_4567)]);
+        cases.extend([7, k, 0xFEED_F00D ^ (k * 0x0765_4321)]);
+    }
+    let inputs = Inputs {
+        nodes: &nodes,
+        edges: &edges,
+        cases: &cases,
+        ..Inputs::new(space)
+    };
+    let out = run("writeRecords", &inputs, 1, 1);
+
+    let mut expected_nodes = nodes.clone();
+    let mut expected_edges = edges.clone();
+    for case in cases.chunks_exact(3) {
+        let (index, value) = (case[1] as usize, case[2]);
+        let info = |words: usize, bytes: u64| -> Vec<u8> {
+            let made: Vec<u32> = (0..words).map(|k| info_word(value, k)).collect();
+            // What the last word holds past the record's bytes is dropped.
+            bytes_of(&made, bytes as usize)
+        };
+        match case[0] {
+            4 => expected_nodes[index..index + 4].copy_from_slice(&value.to_le_bytes()),
+            5 => expected_edges[index..index + 4].copy_from_slice(&value.to_le_bytes()),
+            6 => expected_nodes[index * NODE + 1..(index + 1) * NODE]
+                .copy_from_slice(&info(NODE_INFO_WORDS, NODE_INFO_BYTES)),
+            _ => expected_edges[index * edge + info_at..(index + 1) * edge]
+                .copy_from_slice(&info(EDGE_INFO_WORDS, EDGE_INFO_BYTES)),
+        }
+    }
+    assert_eq!(out.nodes, expected_nodes, "nodes");
+    assert_eq!(out.edges, expected_edges, "edges");
+}
+
+#[test]
+fn a_model_reads_and_writes_bytes_and_integers_of_a_neurons_info() {
+    let info = pattern(NODE_INFO_BYTES as usize, 77);
+    // High bits that a byte must drop, and four different bytes.
+    let value = 0x8A6B_4C2Du32;
+    let mut cases = words_of(&info);
+    cases.push(value);
+    let inputs = Inputs {
+        cases: &cases,
+        ..Inputs::new(dimensions(&[1]))
+    };
+    let per_case = 2 + 2 * NODE_INFO_WORDS;
+    let out = run("neuronHelpers", &inputs, per_case * info.len(), 1);
+    for at in 0..info.len() {
+        let got = &out.results[per_case * at..per_case * (at + 1)];
+        let (read, written) = got.split_at(2);
+        let (with_byte, with_i32) = written.split_at(NODE_INFO_WORDS);
+        let mut expected_byte = info.clone();
+        expected_byte[at] = value as u8;
+        let mut expected_i32 = info.clone();
+        let mut integer = 0;
+        // An i32 fits at bytes 0 to 12; from 1 on, unless at 4, 8 or 12, it straddles two words.
+        if at + 4 <= info.len() {
+            integer = words_of(&info[at..at + 4])[0];
+            expected_i32[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        assert_eq!(read, [u32::from(info[at]), integer], "byte and i32 at {at}");
+        assert_eq!(with_byte, words_of(&expected_byte), "a byte set at {at}");
+        assert_eq!(with_i32, words_of(&expected_i32), "an i32 set at {at}");
+    }
+}
+
+#[test]
+fn a_model_reads_and_writes_bytes_and_integers_of_a_synapses_info() {
+    // Bytes 3 and 4 are an i16 that straddles the two words, and a negative one.
+    let info: Vec<u8> = vec![0x34, 0x12, 0xFE, 0x80, 0xFF];
+    let value = 0x8A6B_C72Du32;
+    let mut cases = words_of(&info);
+    cases.push(value);
+    let inputs = Inputs {
+        cases: &cases,
+        ..Inputs::new(dimensions(&[1]))
+    };
+    let per_case = 2 + 2 * EDGE_INFO_WORDS;
+    let out = run("synapseHelpers", &inputs, per_case * info.len(), 1);
+    for at in 0..info.len() {
+        let got = &out.results[per_case * at..per_case * (at + 1)];
+        let (read, written) = got.split_at(2);
+        let (with_byte, with_i16) = written.split_at(EDGE_INFO_WORDS);
+        let mut expected_byte = info.clone();
+        expected_byte[at] = value as u8;
+        let mut expected_i16 = info.clone();
+        let mut integer = 0;
+        if at + 2 <= info.len() {
+            // Sign-extended, as the model gets it.
+            integer = i32::from(i16::from_le_bytes([info[at], info[at + 1]])) as u32;
+            expected_i16[at..at + 2].copy_from_slice(&(value as u16).to_le_bytes());
+        }
+        assert_eq!(read, [u32::from(info[at]), integer], "byte and i16 at {at}");
+        assert_eq!(with_byte, words_of(&expected_byte), "a byte set at {at}");
+        assert_eq!(with_i16, words_of(&expected_i16), "an i16 set at {at}");
+    }
 }

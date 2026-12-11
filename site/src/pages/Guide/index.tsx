@@ -1,7 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import '../../site.css';
 import { Page } from '../../components';
-import { Link, Text } from '../../ds';
+import { Text } from '../../ds';
 import { Data } from './sections/Data';
 import { Gpu } from './sections/Gpu';
 import { Looking } from './sections/Looking';
@@ -14,7 +14,6 @@ import { Start } from './sections/Start';
 function Guide() {
   return (
     <Page nav={NAV}>
-      <Link href="./">← spikke documentation</Link>
       <Text as="h1" variant="title" id="top">
         spikke: the guide
       </Text>

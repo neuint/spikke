@@ -22,7 +22,7 @@
 // of a tick, adds what the file's own synapses sent: sums that are the same on every machine
 // that ran the tick, whatever its chunks, so replicas of a shard can compare results.
 
-import package::constants::{DIGEST_BLOCK_SIZE, DIGEST_WORDS, DIMENSIONS_COUNT, INCOMING_RECORD_SIZE, NEURONS_PER_INVOCATION, NEURON_INFO_SIZE, OUTBOX_RECORD_SIZE};
+import package::constants::{DIGEST_BLOCK_SIZE, DIGEST_WORDS, DIMENSIONS_COUNT, INCOMING_RECORD_SIZE, NEURONS_PER_INVOCATION, NEURON_INFO_WORDS, OUTBOX_RECORD_SIZE};
 import package::structs::{Neuron, NeuronContext, Position, Synapse, SynapseContext};
 import package::bindings::{digest, dimensions, incoming, inbox, nextInbox, outbox, outputs, params, ran};
 import package::navigate::{NOT_IN_SHARD, getNeuronInfo, getNeuronPosition, getNeuronVersion, getShardNeuronIndex, getSynapseIndex, getSynapseInfo, getSynapseTo, getSynapseVersion, setNeuronInfo, setNeuronVersion, setSynapseInfo, setSynapseTo, setSynapseVersion};
@@ -136,8 +136,8 @@ fn tick(
         // The neuron's index in the file, its version and its info bytes, four to a word.
         var written = result.info;
         var h = mix(mix(0x6E6F6465u, params.firstNode + n), version);
-        for (var k = 0u; k < NEURON_INFO_SIZE; k += 4u) {
-            h = mix(h, written[k] | (written[k + 1u] << 8u) | (written[k + 2u] << 16u) | (written[k + 3u] << 24u));
+        for (var k = 0u; k < NEURON_INFO_WORDS; k++) {
+            h = mix(h, written[k]);
         }
         addToDigest((params.firstNode + n) / DIGEST_BLOCK_SIZE, h);
         // A whole word per neuron, so invocations don't share one.
@@ -162,8 +162,8 @@ fn tick(
                 for (var d = 0u; d < DIMENSIONS_COUNT; d++) {
                     e = mix(e, to[d]);
                 }
-                e = mix(e, synapseVersion | ((kept[0] & 0xFFu) << 8u) | ((kept[1] & 0xFFu) << 16u) | ((kept[2] & 0xFFu) << 24u));
-                e = mix(e, (kept[3] & 0xFFu) | ((kept[4] & 0xFFu) << 8u));
+                e = mix(e, synapseVersion | (kept[0] << 8u));
+                e = mix(e, (kept[0] >> 24u) | ((kept[1] & 0xFFu) << 8u));
                 if (i + 1u == params.edgesPerNode) {
                     addToDigest(2u * digestBlocks() + (params.firstNode + n) / DIGEST_BLOCK_SIZE, e);
                 }

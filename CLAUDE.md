@@ -9,11 +9,11 @@ Three applications in one repository:
 - `rust/`: the `spikke` binary (Cargo project). Everything from "Project" to "Rust style guide"
   below is about it; run every `cargo` command from `rust/`.
 - `web/`: the monitor's web page (React, TypeScript, Rsbuild). See "Web application" at the end.
-- `site/`: the documentation site (React, TypeScript, Rsbuild): the front page and the
-  interactive guide to everything that is built, from the space down to the shader. See
-  "Documentation site" at the end.
+- `site/`: the documentation site (React, TypeScript, Rsbuild): one page, the interactive
+  guide to everything that is built, from the space down to the shader. See "Documentation
+  site" at the end.
 - `docs/`: what GitHub Pages serves (branch `main`, folder `/docs`). All of it is the build of
-  `site/`: `index.html`, `guide.html` and `static/`. Never edit it, and commit it with the change that made it.
+  `site/`: `index.html` (the guide) and `static/`. Never edit it, and commit it with the change that made it.
 
 ## Project
 
@@ -288,6 +288,11 @@ with a scope: `<type>(<scope>): <message>`.
   (`create` and `tick` take 4 nodes = 17 words, plus their edges, per invocation: edges
   of a space with an even number of dimensions share words too, but the edges of 4 nodes are
   always whole words).
+- A model holds a record's info four bytes to a word, little-endian as in the file
+  (`NeuronInfo`: 4 words; `SynapseInfo`: 2, of which only the low byte of the second is kept
+  and the rest reads as 0), read and written with `getNodesU32`, `setNodesU32` and the edges'
+  twins, which join the parts of two storage words. Don't spread what a model changes one byte
+  to a `u32`.
 - An entry point's pipeline has only the bindings it uses: `Gpu::dispatch_bindings` takes each
   buffer with its binding number (`create` 0 to 4, `tick` 0 to 8 and 10 to 12, `deliver` 2, 6 and 9,
   `seal` 2, 6 and 10).
@@ -480,8 +485,8 @@ in a `tests/` folder next to what they test; imports use the aliases (`@core`, `
 
 ## Documentation site
 
-`site/` builds into `docs/` (`npm run build` removes `docs/static` and writes the two pages and
-their assets again; every page is written again). Every component comes from
+`site/` builds into `docs/` (`npm run build` removes `docs/static` and writes the page,
+`index.html`, and its assets again). Every component comes from
 `@neuint/system-ui`, re-exported by `src/ds.ts`: import from there, never from the package, and
 add a component of our own only when the library has none. `src/site.css` holds the layout and
 the drawings the library has no part for (byte rows, bars, lanes), in the library's colours.
@@ -492,15 +497,16 @@ the drawings the library has no part for (byte rows, bars, lanes), in the librar
   repeat.
 - `src/components/`: the page layout and the parts every section uses (`Section`, `Lab`, `Field`,
   `Out`, `DataTable`, …).
-- `src/pages/Home/`: the front page. `src/pages/Guide/`: `sections/` is the text, `labs/` the
-  interactive blocks, one component each.
+- `src/pages/Guide/`: the site's one page. `sections/` is the text, `labs/` the interactive
+  blocks, one component each.
   The guide is the one detailed description of what is built: the READMEs are entry points
   that link into it, so a detail goes into the guide, once, and other places point at it.
   `sections/nav.ts` (`GROUPS`) is the only list of sections and their order: numbers come from
   it, so write `title('id')` for a section's title and `<Ref to="id" />` for a pointer to it,
   never a number. Change the guide with the code it describes.
 - `src/pages/Guide/labs/network.ts` (with `svg.ts`) changes its SVG directly, sixty times a
-  second; everything else is React. A new page needs an entry in `rsbuild.config.ts`.
+  second; everything else is React. A page beside the guide needs an entry in
+  `rsbuild.config.ts`.
 
 ```bash
 cd site
@@ -513,4 +519,4 @@ npm run typecheck
 ```
 
 Before calling documentation work done: `npm run check`, `npm run typecheck` and `npm test`
-clean, then `npm run build`, and look at both pages in a browser.
+clean, then `npm run build`, and look at the page in a browser.

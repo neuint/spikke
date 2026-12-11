@@ -11,7 +11,7 @@
 // synapses share words with their neighbours too.
 // The synapses of four consecutive neurons always fill whole words.
 
-import package::constants::{COORDINATE_SIZE, DIMENSIONS_COUNT, NEURON_INFO_SIZE, NEURON_SIZE, NEURON_VERSION_SIZE, SYNAPSE_INFO_SIZE, SYNAPSE_VERSION_SIZE};
+import package::constants::{COORDINATE_SIZE, DIMENSIONS_COUNT, NEURON_INFO_WORDS, NEURON_SIZE, NEURON_VERSION_SIZE, SYNAPSE_INFO_SIZE, SYNAPSE_VERSION_SIZE};
 import package::structs::{NeuronInfo, Position, SynapseInfo};
 import package::bindings::{dimensions, edges, firstPosition, nodes, params, shardBounds};
 
@@ -58,6 +58,26 @@ fn getEdgesU16(index: u32) -> u32 {
     return getEdgesByte(index) | getEdgesByteLeftShift(index + 1u, 8u);
 }
 
+// Little-endian u32 at byte `index` of `nodes`; it may straddle two words.
+fn getNodesU32(index: u32) -> u32 {
+    let at = index / 4u;
+    let shift = (index % 4u) * 8u;
+    if (shift == 0u) {
+        return nodes[at];
+    }
+    return (nodes[at] >> shift) | (nodes[at + 1u] << (32u - shift));
+}
+
+// Little-endian u32 at byte `index` of `edges`; it may straddle two words.
+fn getEdgesU32(index: u32) -> u32 {
+    let at = index / 4u;
+    let shift = (index % 4u) * 8u;
+    if (shift == 0u) {
+        return edges[at];
+    }
+    return (edges[at] >> shift) | (edges[at + 1u] << (32u - shift));
+}
+
 // `word` with its byte at `index % 4` replaced by the low 8 bits of `value`.
 fn withByte(word: u32, index: u32, value: u32) -> u32 {
     let shift = (index % 4u) * 8u;
@@ -73,6 +93,34 @@ fn setNodesByte(index: u32, value: u32) {
 // Sets byte `index` of `edges` to the low 8 bits of `value`; the same rule as `setNodesByte`.
 fn setEdgesByte(index: u32, value: u32) {
     edges[index / 4u] = withByte(edges[index / 4u], index, value);
+}
+
+// Sets the four bytes at byte `index` of `nodes` to `value`, little-endian. A read-modify-write
+// of the one or two words they are in: the calling invocation must own every byte of them.
+fn setNodesU32(index: u32, value: u32) {
+    let at = index / 4u;
+    let shift = (index % 4u) * 8u;
+    if (shift == 0u) {
+        nodes[at] = value;
+        return;
+    }
+    // The bytes before `index` in the first word and those after the four in the second stay.
+    let before = (1u << shift) - 1u;
+    nodes[at] = (nodes[at] & before) | (value << shift);
+    nodes[at + 1u] = (nodes[at + 1u] & ~before) | (value >> (32u - shift));
+}
+
+// Sets the four bytes at byte `index` of `edges` to `value`; the same rule as `setNodesU32`.
+fn setEdgesU32(index: u32, value: u32) {
+    let at = index / 4u;
+    let shift = (index % 4u) * 8u;
+    if (shift == 0u) {
+        edges[at] = value;
+        return;
+    }
+    let before = (1u << shift) - 1u;
+    edges[at] = (edges[at] & before) | (value << shift);
+    edges[at + 1u] = (edges[at + 1u] & ~before) | (value >> (32u - shift));
 }
 
 // Position of the chunk's first neuron, as a `Position` value. Copied coordinate by coordinate:
@@ -96,12 +144,12 @@ fn setNeuronVersion(n: u32, version: u32) {
     setNodesByte(n * NEURON_SIZE, version);
 }
 
-// Info bytes of chunk-local neuron `n`.
+// Info bytes of chunk-local neuron `n`, four to a word (they are whole words).
 fn getNeuronInfo(n: u32) -> NeuronInfo {
     let start = n * NEURON_SIZE + NEURON_VERSION_SIZE;
     var info: NeuronInfo;
-    for (var k = 0u; k < NEURON_INFO_SIZE; k++) {
-        info[k] = getNodesByte(start + k);
+    for (var k = 0u; k < NEURON_INFO_WORDS; k++) {
+        info[k] = getNodesU32(start + 4u * k);
     }
     return info;
 }
@@ -159,12 +207,16 @@ fn getSynapseTo(s: u32) -> Position {
     return position;
 }
 
-// Info bytes of synapse `s`.
+// Info bytes of synapse `s`, four to a word: the whole words first, then the bytes left over,
+// which leave the rest of the last word 0.
 fn getSynapseInfo(s: u32) -> SynapseInfo {
     let start = s * getSynapseSize() + SYNAPSE_VERSION_SIZE + getSynapseToSize();
     var info: SynapseInfo;
-    for (var k = 0u; k < SYNAPSE_INFO_SIZE; k++) {
-        info[k] = getEdgesByte(start + k);
+    for (var k = 0u; k < SYNAPSE_INFO_SIZE / 4u; k++) {
+        info[k] = getEdgesU32(start + 4u * k);
+    }
+    for (var b = SYNAPSE_INFO_SIZE - SYNAPSE_INFO_SIZE % 4u; b < SYNAPSE_INFO_SIZE; b++) {
+        info[b / 4u] |= getEdgesByteLeftShift(start + b, (b % 4u) * 8u);
     }
     return info;
 }
@@ -229,9 +281,9 @@ fn getLocalNeuronIndex(position: Position) -> u32 {
 // (see `setNodesByte`).
 fn setNeuronInfo(n: u32, info: NeuronInfo) {
     let start = n * NEURON_SIZE + NEURON_VERSION_SIZE;
-    var bytes = info;
-    for (var k = 0u; k < NEURON_INFO_SIZE; k++) {
-        setNodesByte(start + k, bytes[k]);
+    var words = info;
+    for (var k = 0u; k < NEURON_INFO_WORDS; k++) {
+        setNodesU32(start + 4u * k, words[k]);
     }
 }
 
@@ -247,12 +299,16 @@ fn setSynapseTo(s: u32, position: Position) {
     }
 }
 
-// Sets the info bytes of synapse `s`; the same rule as `setSynapseTo`.
+// Sets the info bytes of synapse `s`; the same rule as `setSynapseTo`. Of the last word only
+// the bytes the record has are written: what `info` holds above them is dropped.
 fn setSynapseInfo(s: u32, info: SynapseInfo) {
     let start = s * getSynapseSize() + SYNAPSE_VERSION_SIZE + getSynapseToSize();
-    var bytes = info;
-    for (var k = 0u; k < SYNAPSE_INFO_SIZE; k++) {
-        setEdgesByte(start + k, bytes[k]);
+    var words = info;
+    for (var k = 0u; k < SYNAPSE_INFO_SIZE / 4u; k++) {
+        setEdgesU32(start + 4u * k, words[k]);
+    }
+    for (var b = SYNAPSE_INFO_SIZE - SYNAPSE_INFO_SIZE % 4u; b < SYNAPSE_INFO_SIZE; b++) {
+        setEdgesByte(start + b, words[b / 4u] >> ((b % 4u) * 8u));
     }
 }
 

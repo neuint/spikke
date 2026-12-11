@@ -8,7 +8,7 @@ processes of their own on several machines, where replicas of a shard vote on ev
 macOS and Linux only.
 
 This file says how to build, run and test. **How everything works, down to the bytes, is in
-[the guide](https://neuint.github.io/spikke/guide.html)** (its source is `../site/`); each line
+[the guide](https://neuint.github.io/spikke/)** (its source is `../site/`); each line
 of the table below links to the section that has the details.
 
 ## Build and run
@@ -49,20 +49,20 @@ spikke monitor [PATH…] [--port NUMBER] [--dev-origin URL]
 
 | To | Run | Details in the guide |
 |---|---|---|
-| Create a network | `spikke 64x64x16 3 g.bin` | [The space](https://neuint.github.io/spikke/guide.html#space), [Records](https://neuint.github.io/spikke/guide.html#records), [The file](https://neuint.github.io/spikke/guide.html#file) |
-| Run ticks of it, in place | `spikke g.bin --ticks 100` | [A tick](https://neuint.github.io/spikke/guide.html#tick), [Planning: tiers and chunks](https://neuint.github.io/spikke/guide.html#plan), [The four run flows](https://neuint.github.io/spikke/guide.html#flow) |
-| Know what happens to your file, and on Ctrl-C | | [Safety and Ctrl-C](https://neuint.github.io/spikke/guide.html#safety), [Every refusal](https://neuint.github.io/spikke/guide.html#errors) |
-| Use your own neurons and synapses | `--model my.wesl` | [Writing a model](https://neuint.github.io/spikke/guide.html#model) |
-| Have several kinds of neuron and synapse, or change the new records | `--setup kinds.wesl` | [Versions and set-up files](https://neuint.github.io/spikke/guide.html#setup) |
-| Feed signals in, record the neurons | `--input in.txt --record out.rec` | [Signals in, records out](https://neuint.github.io/spikke/guide.html#feeds) |
-| Split a network into parts | `--shard 0/2`, `--network ID` | [Shards and networks](https://neuint.github.io/spikke/guide.html#shards) |
-| Run the parts in one process | `spikke p0.bin p1.bin --ticks 100` | [Shards run together](https://neuint.github.io/spikke/guide.html#together) |
-| Run the parts in processes or on machines of their own, with copies that check each other | `spikke p0.bin --manifest run.manifest --identity 0a.key`, `spikke sync …` | [Replicas, votes and quorum](https://neuint.github.io/spikke/guide.html#replicas) |
-| Check that two runs agree | `spikke digest PATH…` | [A tick](https://neuint.github.io/spikke/guide.html#tick) |
-| Look at files and running replicas in a browser | `spikke monitor PATH…` | [The monitor](https://neuint.github.io/spikke/guide.html#monitor), [The web page](https://neuint.github.io/spikke/guide.html#page) |
-| See the files of other machines too | `spikke key new`, `--identity`, `--listen`, `--peers` | [The encrypted link](https://neuint.github.io/spikke/guide.html#link), [One network from many machines](https://neuint.github.io/spikke/guide.html#stitch) |
-| Understand the GPU side | | [The host side](https://neuint.github.io/spikke/guide.html#host), [Bytes in words](https://neuint.github.io/spikke/guide.html#words), [Dispatch](https://neuint.github.io/spikke/guide.html#dispatch), [The shader](https://neuint.github.io/spikke/guide.html#shader) |
-| Look up an option, an error or a word | | [Every command and option](https://neuint.github.io/spikke/guide.html#cli), [Every refusal](https://neuint.github.io/spikke/guide.html#errors), [Words used](https://neuint.github.io/spikke/guide.html#glossary) |
+| Create a network | `spikke 64x64x16 3 g.bin` | [The space](https://neuint.github.io/spikke/#space), [Records](https://neuint.github.io/spikke/#records), [The file](https://neuint.github.io/spikke/#file) |
+| Run ticks of it, in place | `spikke g.bin --ticks 100` | [A tick](https://neuint.github.io/spikke/#tick), [Planning: tiers and chunks](https://neuint.github.io/spikke/#plan), [The four run flows](https://neuint.github.io/spikke/#flow) |
+| Know what happens to your file, and on Ctrl-C | | [Safety and Ctrl-C](https://neuint.github.io/spikke/#safety), [Every refusal](https://neuint.github.io/spikke/#errors) |
+| Use your own neurons and synapses | `--model my.wesl` | [Writing a model](https://neuint.github.io/spikke/#model) |
+| Have several kinds of neuron and synapse, or change the new records | `--setup kinds.wesl` | [Versions and set-up files](https://neuint.github.io/spikke/#setup) |
+| Feed signals in, record the neurons | `--input in.txt --record out.rec` | [Signals in, records out](https://neuint.github.io/spikke/#feeds) |
+| Split a network into parts | `--shard 0/2`, `--network ID` | [Shards and networks](https://neuint.github.io/spikke/#shards) |
+| Run the parts in one process | `spikke p0.bin p1.bin --ticks 100` | [Shards run together](https://neuint.github.io/spikke/#together) |
+| Run the parts in processes or on machines of their own, with copies that check each other | `spikke p0.bin --manifest run.manifest --identity 0a.key`, `spikke sync …` | [Replicas, votes and quorum](https://neuint.github.io/spikke/#replicas) |
+| Check that two runs agree | `spikke digest PATH…` | [A tick](https://neuint.github.io/spikke/#tick) |
+| Look at files and running replicas in a browser | `spikke monitor PATH…` | [The monitor](https://neuint.github.io/spikke/#monitor), [The web page](https://neuint.github.io/spikke/#page) |
+| See the files of other machines too | `spikke key new`, `--identity`, `--listen`, `--peers` | [The encrypted link](https://neuint.github.io/spikke/#link), [One network from many machines](https://neuint.github.io/spikke/#stitch) |
+| Understand the GPU side | | [The host side](https://neuint.github.io/spikke/#host), [Bytes in words](https://neuint.github.io/spikke/#words), [Dispatch](https://neuint.github.io/spikke/#dispatch), [The shader](https://neuint.github.io/spikke/#shader) |
+| Look up an option, an error or a word | | [Every command and option](https://neuint.github.io/spikke/#cli), [Every refusal](https://neuint.github.io/spikke/#errors), [Words used](https://neuint.github.io/spikke/#glossary) |
 
 Three things to know before the first run:
 
@@ -91,7 +91,7 @@ set them in a real run.
 `src/` is the binary and `shaders/` the compute shader (`.wesl` files, compiled with the model
 when a run starts and again by `build.rs`, so a mistake stops the build). `../CLAUDE.md` says
 what every file holds and the rules the code keeps;
-[Where the code is](https://neuint.github.io/spikke/guide.html#modules) in the guide maps the
+[Where the code is](https://neuint.github.io/spikke/#modules) in the guide maps the
 files to the levels it explains.
 
 ## License
