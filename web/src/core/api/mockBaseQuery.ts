@@ -205,6 +205,51 @@ function traffic(replica: MockReplica) {
   return { samples, peers: replica.running ? peers : [] };
 }
 
+/** As `Traffic::history` in `rust/src/traffic.rs`: the whole minutes of the last three hours. */
+function trafficHistory(replica: MockReplica) {
+  if (!replica.running) return { minutes: [] };
+  const base = 60 * (3_000_000 + 1_000_000 * replica.shard);
+  const last = Math.floor(Date.now() / 60_000) - 1;
+  const minutes = [];
+  for (let at = last - 179; at <= last; at++) {
+    const wave = 0.6 + 0.4 * Math.sin(at / 20);
+    minutes.push({
+      minute: at,
+      inBytes: Math.round(base * wave * (0.75 + (hash(at, replica.shard) % 500) / 1000)),
+      outBytes: Math.round(
+        base * 0.9 * wave * (0.75 + (hash(at, replica.shard + 50) % 500) / 1000),
+      ),
+    });
+  }
+  return { minutes };
+}
+
+const MOCK_EVENTS = [
+  { kind: 'run', text: 'every shard has its quorum at tick 0: running until tick 1000000' },
+  { kind: 'members', text: 'starting without replica(s) 1c: they join when they are up' },
+  {
+    kind: 'warning',
+    text: "this replica's result of tick 4096 is not the committed one: taking the committed result from its group",
+  },
+  {
+    kind: 'warning',
+    text: 'took the result of tick 4096 from replica 0b: 64.00 KiB of its 18.40 MiB over the link',
+  },
+  { kind: 'run', text: 'wrote net.0of2.bin at tick 8192' },
+];
+
+/** As `Events::page` in `rust/src/events.rs`. */
+function events(replica: MockReplica, after: number) {
+  if (!replica.running) return { events: [], next: 0 };
+  const list = MOCK_EVENTS.map((event, number) => ({
+    number,
+    atMs: startedAt - 1000 * 60 * (MOCK_EVENTS.length - number),
+    tick: [0, 0, 4096, 4096, 8192][number],
+    ...event,
+  }));
+  return { events: list.filter(event => event.number >= after), next: list.length };
+}
+
 export const mockBaseQuery: BaseQueryFn<string | { url: string }> = async request => {
   const url = typeof request === 'string' ? request : request.url;
   const [path, query = ''] = url.split('?');
@@ -228,7 +273,11 @@ export const mockBaseQuery: BaseQueryFn<string | { url: string }> = async reques
   if (parts[0] !== 'replicas' || !replica) {
     return { error: { status: 404, data: `unknown path ${path}` } };
   }
+  if (parts[2] === 'traffic' && params.has('history')) return { data: trafficHistory(replica) };
   if (parts[2] === 'traffic') return { data: traffic(replica) };
+  if (parts[2] === 'events') {
+    return { data: events(replica, Number(params.get('after') ?? 0)) };
+  }
   if (parts[2] === 'bytes') {
     const section = params.get('section') ?? 'neurons';
     const first = Number(params.get('first') ?? 0);

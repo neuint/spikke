@@ -46,21 +46,27 @@ edge sends (`synapse`). In a tick the nodes read `inbox` and edges add to `nextI
 sent in tick `t` is read in `t + 1` and every tier gives the same bytes. Keep that: a model's
 functions are pure and use integers, and nothing in a tick may depend on the order of chunks or
 invocations. Both inbox buffers hold the whole file and stay on the GPU for the run. A node's
-version byte counts its ticks; edges are only read by a tick.
+version byte counts its ticks; edges are only read by a tick, unless the model has a `learn`
+function (`Model::learns`): then `tick` writes every edge's info (what `learn` returns) and
+version after `synapse` read the old info, and the host reads the edges back and writes them
+with the nodes (`ChunkProcessor::tick_chunk_learning`, `read_edges`).
 
 `spikke A.bin B.bin … --ticks N` runs all the shards of one network together (`run_shards`):
 what an edge sends to a node of another shard goes to the `outbox` (room for every edge of a
 chunk, drained by the host after every dispatch), and at the barrier (every part has run the
 tick) `route` sums it per node and channel in a fixed order and each part's `deliver` adds it to
 its `nextInbox`; only then does every part end the tick. The parts together must give the same
-bytes as the whole network in one file: a test holds that. A shard run alone drops what it
+bytes as the whole network in one file: a test holds that. Each part has its own plan; one in
+the `file` tier is changed by every tick, so its status is "being written" from before the
+first tick (`Interrupt::start_overwrite_of`) until the run made it whole. A shard run alone drops what it
 sends. `spikke digest PATH…` (`run.rs`) hashes a network's state, the same for a whole file and
 for its parts; change `DIGEST_LABEL` with what it covers.
 
 `spikke PATH --manifest M --identity K` runs one shard as one replica of a run of several
 processes (`replica.rs`): every replica of a shard computes every tick, signs a vote for the
 digest of its result (`vote.rs`: the batches to the other shards by SHA-256, and the GPU's
-digest words of the node records and of what the shard's own edges sent), and a tick of a shard
+digest words of the node records, of what the shard's own edges sent, and of the edge records,
+which are zeros unless the model learns), and a tick of a shard
 is committed when its quorum (`manifest.rs`) of replicas voted the same. Replicas talk only
 over the link, and nothing in `replica.rs` trusts an answer: votes are signed, and batches and
 results taken from others are compared with the committed votes before use. Keep that. The
@@ -69,6 +75,26 @@ invocation order, and `digest.rs` must compute the same words on the host: a tes
 A replica writes its file only at a barrier (end of run, checkpoints, the tick a Ctrl-C stopped
 everyone at), status flag first.
 
+More of the replica protocol, all in `replica.rs` unless named (the guide's "replicas" section
+has the details):
+
+- A replica that isn't in the committed group takes the committed result: of a result it holds
+  most of, only the digest blocks that differ (`/replica/words`, `fetch_blocks`), each checked
+  against the committed vote like a whole result.
+- A vote carries an `attempt` (signed). When no group of an attempt can reach the quorum any
+  more (`Tally::can_commit`), every replica computes the tick again from the records before it
+  (`compute_again`), up to the manifest's `retries` times.
+- Votes and batches of the last `log` ticks (manifest) are kept: a replica that was away
+  computes the ticks it missed from them (`replaying`), and takes a result only when the log
+  doesn't reach back.
+- A replica whose shard doesn't fit in RAM runs in the `file` tier: its file is "being written"
+  between barriers, the result it serves the others is an unlinked copy beside the shard
+  (`keep_in_file`), and `retries` is refused with it.
+- The replicas of a run change only through `<manifest>.next`: a manifest with a `from TICK`
+  line, which every replica of both manifests must show (`/replica/status`) before the tick.
+  Each tick is judged by the manifest that held for it (`Members`, `Shared::rule`): never judge
+  an old tick by a new quorum.
+
 - `rust/shaders/graph.wesl`: the compute shader (entry points `create`, `tick`, `deliver` and `seal`), in WESL (WGSL
   plus `import package::module::item;`). `model.rs` compiles it, the modules it imports and the
   model into one WGSL module with the `wesl` crate when a run starts; `build.rs` compiles it too
@@ -76,12 +102,14 @@ everyone at), status flag first.
   `wesl.toml` is the project file wgsl-analyzer needs to resolve the imports in the editor.
   `navigate.wesl` holds the record and space helpers, `bindings.wesl` the buffers (declared once,
   imported elsewhere), `constants.wesl` the record layout (must match `format.rs`), `api.wesl`
-  what a model is written with, `model.wesl` the built-in model. A new framework module must be
+  what a model is written with, `model.wesl` the built-in model, `learning.wesl` the `learn`
+  of a model without one (`model.rs` replaces it with `LEARNING` for a model that has one). A new framework module must be
   added to `MODULES` in `model.rs`.
 - `rust/src/model.rs`: compiles a model with the shaders; its `CHANNELS` and the hash of its
   source that a file keeps.
 - `rust/tests/models/`: `still.wesl` (nothing happens: the end-to-end tests use it to tell what
-  a run wrote) and `ring.wesl` (results with a closed form).
+  a run wrote), `ring.wesl` (results with a closed form), `echo.wesl` (outputs with a closed
+  form) and `hebb.wesl` (a model that learns, with a closed form).
 - `rust/shaders/navigate_test.wesl`: test entry points for the helpers, compiled by `build.rs` to
   `$OUT_DIR/navigate_test.wgsl` and run by `src/shader_tests.rs`.
 - `rust/src/main.rs`: entry point (parse, run, print errors).
@@ -100,15 +128,24 @@ everyone at), status flag first.
   shader diagnostics, buffer helpers, timed dispatch).
 - `rust/src/digest.rs`: the digest words of a tick computed on the host (must match
   `graph.wesl`), and SHA-256.
-- `rust/src/manifest.rs`: the manifest of a run: replicas, shards, quorums, checkpoints.
+- `rust/src/manifest.rs`: the manifest of a run: replicas, shards, quorums, checkpoints,
+  `retries`, `log` and `from`. Its hash covers every setting: change the label in `hash` with
+  what a manifest holds.
 - `rust/src/vote.rs`: signed votes, the commit rule and evidence (pure, like `plan.rs`).
 - `rust/src/replica.rs`: one replica of a run, and `spikke sync`: the questions replicas ask
   each other (`/replica/…`), the tick with its barrier, taking a result from the group, stop.
 - `rust/src/traffic.rs`: counters of what a replica exchanged, per peer and kind, and the bytes
-  of each of the last seconds in the shape the page reads.
-- `rust/src/live.rs`: the Unix socket a running replica answers the monitor of its machine on
-  (status, traffic, records between two ticks), and the monitor's side of it. Read-only: never
-  add a request that changes a run.
+  of each of the last seconds and of each minute of the last day in the shape the page reads.
+- `rust/src/events.rs`: what happened in a run, for the page: the last 500 events, numbered so
+  the page asks for those after the last it has. In memory only. A replica adds one with
+  `Shared::tell` (prints it too) or `note`: neither may be called while the state's lock is
+  held.
+- `rust/src/live.rs`: the Unix socket a run answers the monitor of its machine on (status,
+  traffic, events, records between two ticks), and the monitor's side of it. Read-only: never add a
+  request that changes a run.
+- `rust/src/watch.rs`: what a run of one process (one file, or each part of shards run
+  together) answers there: `Watch`, and the view `run.rs` makes between two ticks (`show`). A
+  run in the `file` tier makes none.
 - `rust/src/monitor.rs`: what `spikke monitor` answers, as a function from request to
   response: the embedded page, the file list, byte ranges; the token, `Host` and `Origin` checks;
   the peers' files and requests passed on to them (through the `Peers` trait, faked in tests).
@@ -129,8 +166,12 @@ everyone at), status flag first.
 - `rust/src/inputs.rs`: `--input`, signals from outside by the tick count that reads them. An
   input is never written to a file: `Feeds::deliver_next` in `run.rs` adds it just before the
   tick that reads it and not after the last tick of a run, so a run in pieces reads each once.
-- `rust/src/recorder.rs`: `--record`, the node records of a range after every tick (its own
-  file layout, with its own `VERSION`).
+  A replica adds the next tick's at its barrier (after the vote and the snapshot) and takes
+  them out of the inboxes it writes (`write_file`); replicas of a run compare `Inputs::hash`.
+- `rust/src/recorder.rs`: `--record` and `--record-outputs`, the node records or the outputs of
+  a range after every tick (its own file layout, with its own `VERSION`). The outputs of a tick
+  (`outputs` buffer, a word per node of the chunk) are never state: nothing in a tick may read
+  them, and no graph file holds them.
 - `rust/src/progress.rs`: progress bars on stderr and byte formatting.
 - `rust/tests/cli.rs`: end-to-end tests of the binary.
 
@@ -182,6 +223,7 @@ Test-only environment hooks (for the integration tests; never set them in real r
   `k`, counted the same way.
 - `SPIKKE_TEST_REPLICA_DELAY_MS=<n>` makes a replica wait before it computes each tick;
   `SPIKKE_TEST_REPLICA_LIE_FROM_TICK=<t>` makes it vote for a result it didn't compute;
+  `SPIKKE_TEST_REPLICA_FAULT_AT_TICK=<t>` flips one bit of what it computed in that tick, once;
   `SPIKKE_TEST_START_GRACE_MS` and `SPIKKE_TEST_GIVE_UP_MS` shorten a replica's waits.
 
 ## Commit messages
@@ -218,7 +260,7 @@ with a scope: `<type>(<scope>): <message>`.
   of 10 and 14 bytes share words too, but the edges of 4 nodes are always
   whole words).
 - An entry point's pipeline has only the bindings it uses: `Gpu::dispatch_bindings` takes each
-  buffer with its binding number (`create` 0 to 4, `tick` 0 to 8 and 10, `deliver` 2, 6 and 9,
+  buffer with its binding number (`create` 0 to 4, `tick` 0 to 8, 10 and 11, `deliver` 2, 6 and 9,
   `seal` 2, 6 and 10).
 - Declare bindings once, in `bindings.wesl`, and import them. naga's Metal
   backend can't pass a storage array where a function expects a value array
@@ -350,10 +392,11 @@ asks that monitor, which must be started with `--dev-origin`. The request paths 
 of `mockBaseQuery.ts` and `rust/src/monitor.rs` must stay the same.
 
 The monitor only reads, and must stay that way: no request may change a file or a run. It never
-holds a file lock between requests. A file that a replica holds is answered for by the
-replica (`live.rs`, `Shared::live` in `replica.rs`), which copies its records for the monitor
-only between two ticks (`keep_view`) and only while the monitor asks. The states the page names
-(`domain/replica/enums`) are those of `page_state` in `replica.rs`.
+holds a file lock between requests. A file that a run holds is answered for by the run
+(`live.rs`; `Shared::live` in `replica.rs`, `Watch` in `watch.rs`), which copies its records for
+the monitor only between two ticks (`keep_view`, `show`) and only while the monitor asks. The states the page names
+(`domain/replica/enums`) are those of `page_state` in `replica.rs`. The kinds of event it
+names (`domain/event/enums`) are those of `Kind` in `events.rs`.
 
 The browser's side of the monitor stays on `127.0.0.1` behind the token. Machines reach each
 other only over the link (`link.rs`): never add a second way in, and never let a peer's answer
@@ -382,7 +425,7 @@ Layers in `web/src`, each allowed to import only from those listed:
 - `features/`: one capability each (`api/`, `store/`, `components/`, `hooks/`, `utils/`,
   `constants/`, `index.ts` as the public API). Imports domain, shared, core, design system. A
   feature doesn't import another feature; the page connects them.
-- `domain/`: entities and pure logic (`space`, `record`, `replica`, `network`, `traffic`), no React. Imports
+- `domain/`: entities and pure logic (`space`, `record`, `replica`, `network`, `traffic`, `event`), no React. Imports
   shared and core. `domain/record/constants` must match `rust/src/format.rs`.
 - `designSystem/`: the components of `@neuint/system-ui`, re-exported as `@ds`, and the tokens
   (its palette) for the app's own layout. Import components from `@ds`, never from the package.

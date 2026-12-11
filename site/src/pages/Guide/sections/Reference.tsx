@@ -17,22 +17,14 @@ export function Reference() {
           head={[<>Part</>, <>In short</>, <>Document</>]}
           rows={[
             [
-              <>Learning, and feeds for replicas</>,
-              <>
-                Synapses that change. Inputs and recordings for a run of replicas, and outputs kept
-                by a tick. The <Code>file</Code> tier for shards run together.
-              </>,
-              <Link href="architecture/spike-propagation-proposal.html">
-                spike-propagation-proposal
-              </Link>,
-            ],
-            [
               <>More of the replica protocol</>,
               <>
-                Replicas, votes, quorum, stop and sync are built (<Ref to="replicas" />
-                ). Planned: taking only the blocks of a result that differ, replaying ticks from a
-                log to rejoin, computing a tick without a quorum again, replicas in the{' '}
-                <Code>file</Code> tier, changing the replicas of a run while it runs.
+                Built (<Ref to="replicas" />
+                ): replicas, votes, quorum, stop, sync, taking only the blocks that differ,
+                computing a tick again, the log, the <Code>file</Code> tier, changing the replicas
+                of a run. Planned: relays that pass on votes and batches between machines that can't
+                reach each other, one connection for many questions, a sync that doesn't hold the
+                shard in RAM.
               </>,
               <Link href="architecture/replication-and-quorum-proposal.html">
                 replication-and-quorum-proposal
@@ -41,10 +33,11 @@ export function Reference() {
             [
               <>More of the live monitor</>,
               <>
-                Outputs, a live view of a run of one process, an event stream and a longer history
-                of traffic. Today the page shows files and running replicas with their state,
-                traffic and records (<Ref to="monitor" />
-                ).
+                Built (<Ref to="monitor" />
+                ): files, running replicas and runs of one process with their state, traffic by the
+                second and by the minute, events, records and outputs. Planned: events pushed to the
+                page (today it asks every 2 seconds for those after the last it has), and a history
+                that outlives the run.
               </>,
               <Link href="architecture/web-monitor-proposal.html">web-monitor-proposal</Link>,
             ],
@@ -129,7 +122,7 @@ export function Reference() {
             [<Code>--ticks NUMBER</Code>, <>run</>, <>How many ticks to run. Default 1.</>],
             [
               <Code>--input FILE</Code>,
-              <>run (one process)</>,
+              <>run, replica</>,
               <>
                 Signals from outside, one per line as <Code>TICK NODE CHANNEL AMOUNT</Code> (
                 <Ref to="feeds" />
@@ -138,10 +131,19 @@ export function Reference() {
             ],
             [
               <Code>--record FILE</Code>,
-              <>run (one process)</>,
+              <>run, replica</>,
               <>
                 Appends the node records after every tick to the new file <Code>FILE</Code>.{' '}
                 <Code>--record-nodes FIRST..END</Code> records only that range.
+              </>,
+            ],
+            [
+              <Code>--record-outputs FILE</Code>,
+              <>run, replica</>,
+              <>
+                Appends what every neuron returned as its output in every tick, 4 bytes each, to the
+                new file <Code>FILE</Code> (<Ref to="feeds" />
+                ). Takes the range of <Code>--record-nodes</Code> too.
               </>,
             ],
             [
@@ -389,6 +391,14 @@ export function Reference() {
               <>Give every replica the same file.</>,
             ],
             [
+              <>run with other signals from outside</>,
+              <>
+                Two replicas were started with different <Code>--input</Code> files, or only one
+                with one. The run is stopped for every replica.
+              </>,
+              <>Give every replica the same input file, or none.</>,
+            ],
+            [
               <>the manifest makes '…' a replica of shard</>,
               <>The file is another shard, or another network, than the manifest says.</>,
               <>Run each replica on a copy of its own shard's file.</>,
@@ -423,8 +433,12 @@ export function Reference() {
             ],
             [
               <>a graph file has no outputs (404)</>,
-              <>Outputs aren't kept: a neuron's output lives only inside its tick.</>,
-              <>—</>,
+              <>
+                No file holds outputs: only a replica that is running has those of its latest tick.
+              </>,
+              <>
+                Look while the replica runs, or record them with <Code>--record-outputs</Code>.
+              </>,
             ],
           ]}
         />
@@ -505,7 +519,8 @@ export function Reference() {
               <>monitor</>,
               <>
                 What is answered, the sockets, the embedded page; <Code>rust/src/live.rs</Code>, the
-                socket a running replica answers the monitor on.
+                socket a run answers the monitor on, and <Code>watch.rs</Code>, what a run of one
+                process answers there.
               </>,
             ],
             [
@@ -527,12 +542,12 @@ export function Reference() {
             ],
             [
               <>
-                <Code>rust/src/replica.rs</Code>, <Code>traffic.rs</Code>
+                <Code>rust/src/replica.rs</Code>, <Code>traffic.rs</Code>, <Code>events.rs</Code>
               </>,
               <>replicas</>,
               <>
                 One replica of a run: the tick with its barrier, taking results, stop, sync; what it
-                exchanged.
+                exchanged, by the second and by the minute; what happened in the run.
               </>,
             ],
             [
@@ -540,7 +555,7 @@ export function Reference() {
               <>page</>,
               <>
                 <Code>space</Code>, <Code>record</Code>, <Code>replica</Code>, <Code>network</Code>,{' '}
-                <Code>traffic</Code>: pure logic.
+                <Code>traffic</Code>, <Code>event</Code>: pure logic.
               </>,
             ],
             [
@@ -614,6 +629,13 @@ export function Reference() {
               <b>Manifest</b>,
               <>The file that lists a run's replicas, their keys and the quorums.</>,
             ],
+            [
+              <b>Learning</b>,
+              <>
+                Synapses that change: a model with a <Code>learn</Code> function gives every synapse
+                new info bytes in every tick.
+              </>,
+            ],
             [<b>Model</b>, <>The WESL file that says what a neuron and a synapse hold and do.</>],
             [<b>Network</b>, <>All shards with the same network id.</>],
             [
@@ -622,7 +644,10 @@ export function Reference() {
             ],
             [
               <b>Output</b>,
-              <>What a neuron's function returns besides its info: 0, or what it sends.</>,
+              <>
+                What a neuron's function returns besides its info: 0, or what it sends. Kept for the
+                tick it was returned in, for recordings and the monitor; never in a graph file.
+              </>,
             ],
             [<b>Neuron / node</b>, <>A 17-byte record at one point of the space.</>],
             [<b>Peer</b>, <>Another machine's monitor, listed with its key.</>],
@@ -646,10 +671,7 @@ export function Reference() {
               <>One step of the whole network: every neuron reads, computes and sends once.</>,
             ],
             [<b>Tier</b>, <>Where the data lives during a run: gpu, ram or file.</>],
-            [
-              <b>View</b>,
-              <>A copy of a running replica's records between two ticks, for the monitor.</>,
-            ],
+            [<b>View</b>, <>A copy of a run's records between two ticks, for the monitor.</>],
             [<b>Vote</b>, <>A replica's signed digest of its result of one tick.</>],
             [
               <b>Version byte</b>,

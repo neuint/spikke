@@ -47,6 +47,36 @@ pub struct GraphFile {
     tick: u64,
 }
 
+/// Absolute file offset of `offset` within `section` of the file of `shape` at `path`, checking
+/// that `len` bytes fit.
+fn locate(
+    path: &Path,
+    shape: Shape,
+    verb: &str,
+    section: Section,
+    offset: u64,
+    len: usize,
+) -> gpu::Result<u64> {
+    let (start, size) = match section {
+        Section::Nodes => (HEADER_BYTES, shape.node_section_bytes()),
+        Section::Edges => (shape.edge_section_offset(), shape.edge_section_bytes()),
+        Section::Inboxes => (shape.inbox_section_offset(), shape.inbox_section_bytes()),
+    };
+    let fits = offset
+        .checked_add(len as u64)
+        .is_some_and(|end| end <= size);
+    if !fits {
+        return Err(format!(
+            "{verb} {} section of {} at offset {offset}: {len} bytes exceed the section length \
+             {size}",
+            section.label(),
+            path.display()
+        )
+        .into());
+    }
+    Ok(start + offset)
+}
+
 /// Whether a run needs the file to itself (to write it) or only to read it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Access {
@@ -246,30 +276,7 @@ impl GraphFile {
 
     /// Absolute file offset of `offset` within `section`, checking that `len` bytes fit.
     fn locate(&self, verb: &str, section: Section, offset: u64, len: usize) -> gpu::Result<u64> {
-        let (start, size) = match section {
-            Section::Nodes => (HEADER_BYTES, self.shape.node_section_bytes()),
-            Section::Edges => (
-                self.shape.edge_section_offset(),
-                self.shape.edge_section_bytes(),
-            ),
-            Section::Inboxes => (
-                self.shape.inbox_section_offset(),
-                self.shape.inbox_section_bytes(),
-            ),
-        };
-        let fits = offset
-            .checked_add(len as u64)
-            .is_some_and(|end| end <= size);
-        if !fits {
-            return Err(format!(
-                "{verb} {} section of {} at offset {offset}: {len} bytes exceed the section \
-                 length {size}",
-                section.label(),
-                self.path.display()
-            )
-            .into());
-        }
-        Ok(start + offset)
+        locate(&self.path, self.shape, verb, section, offset, len)
     }
 
     /// Fills `buf` from `offset` bytes into `section`.

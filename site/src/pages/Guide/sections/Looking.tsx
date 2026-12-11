@@ -53,7 +53,7 @@ press Ctrl-C to stop`}</Pre>
             [
               <Code>
                 GET
-                /api/replicas/NAME/bytes?machine=M&amp;section=neurons|synapses|inboxes&amp;first=N&amp;count=N
+                /api/replicas/NAME/bytes?machine=M&amp;section=neurons|synapses|inboxes|outputs&amp;first=N&amp;count=N
               </Code>,
               <>
                 <Code>count</Code> whole records from record <Code>first</Code> of that file, as raw
@@ -68,6 +68,27 @@ press Ctrl-C to stop`}</Pre>
                 Of a file that a replica holds: the bytes received and sent in each of the last 30
                 seconds, and for every other replica of the run its address, the bytes of the last
                 second and how long ago it was heard from. Empty for any other file.
+              </>,
+            ],
+            [
+              <Code>GET /api/replicas/NAME/traffic?machine=M&amp;history=minutes</Code>,
+              <>
+                The longer view: the bytes received and sent in each whole minute since the replica
+                first exchanged anything, the last 24 hours (1440 minutes) at most. The minute that
+                is still going on is left out, so the list is empty in the first minute. It is kept
+                in the replica's memory: it starts again with the run, and no file holds it.
+              </>,
+            ],
+            [
+              <Code>GET /api/replicas/NAME/events?machine=M&amp;after=N</Code>,
+              <>
+                What happened in the run that holds the file: <Code>events</Code>, each with a{' '}
+                <Code>number</Code> that counts from 0 and only grows, the time (<Code>atMs</Code>),
+                the <Code>tick</Code> count then, a <Code>kind</Code> and a <Code>text</Code>; and{' '}
+                <Code>next</Code>, the number to send as <Code>after</Code> the next time, so every
+                request brings only what is new. A run keeps its last 500 events in memory. No
+                events and <Code>next</Code> 0 for a file nobody runs; a page that sees{' '}
+                <Code>next</Code> go down knows the file is run again and starts its list anew.
               </>,
             ],
           ]}
@@ -93,22 +114,23 @@ press Ctrl-C to stop`}</Pre>
           </li>
         </ul>
         <P>
-          Only <Code>GET</Code> is answered. A file held by a run of one process answers "in use"; a
-          file that is missing, damaged or was interrupted is listed with the reason instead of its
-          contents. A tick keeps no outputs (<Ref to="feeds" />
-          ), so the <Code>outputs</Code> section the page can ask for answers "not found". A peer
-          that is down or refuses costs one short timeout (peers are asked at the same time) and is
-          shown as not answering.
+          Only <Code>GET</Code> is answered. A file that is missing, damaged or was interrupted is
+          listed with the reason instead of its contents. No file holds outputs (
+          <Ref to="feeds" />
+          ), so the <Code>outputs</Code> section answers "not found" unless something runs the file.
+          A peer that is down or refuses costs one short timeout (peers are asked at the same time)
+          and is shown as not answering.
         </P>
-        <H3>A replica while it runs</H3>
+        <H3>A file while it runs</H3>
         <P>
-          A run holds its file's lock, so the monitor can't read the file. A replica (
-          <Ref to="replicas" />) answers for its file itself: it listens on a Unix socket named
-          after the file (a hash of its full path) in a directory only its user can enter, and the
-          monitor asks there before it opens a file. The directory is{' '}
-          <Code>$XDG_RUNTIME_DIR/spikke</Code>, or <Code>spikke-$USER</Code> in the temporary
-          directory; <Code>SPIKKE_RUN_DIR</Code> names another. No list of running programs is kept
-          anywhere: a socket nobody listens on means no replica.
+          A run holds its file's lock, so the monitor can't read the file. Whatever runs it answers
+          for it: a replica (<Ref to="replicas" />
+          ), a run of one file, or a run of shards together, where each part answers for its own
+          file. The run listens on a Unix socket named after the file (a hash of its full path) in a
+          directory only its user can enter, and the monitor asks there before it opens a file. The
+          directory is <Code>$XDG_RUNTIME_DIR/spikke</Code>, or <Code>spikke-$USER</Code> in the
+          temporary directory; <Code>SPIKKE_RUN_DIR</Code> names another. No list of running
+          programs is kept anywhere: a socket nobody listens on means no replica.
         </P>
         <DataTable
           head={[<>The monitor asks</>, <>The replica answers</>]}
@@ -129,11 +151,33 @@ press Ctrl-C to stop`}</Pre>
               </>,
             ],
             [
+              <Code>traffic history</Code>,
+              <>The same counters by the minute, a day of them at most.</>,
+            ],
+            [
+              <Code>events AFTER</Code>,
+              <>
+                The events of <Code>events.rs</Code> from number <Code>AFTER</Code> on. A replica
+                keeps what it also prints: how the run started or was joined (kind <Code>run</Code>
+                ), every file it wrote, a Ctrl-C that stops everyone; what went another way than
+                computing a tick and agreeing on it (kind <Code>warning</Code>): a result that
+                wasn't the committed one, a result taken from the group and how much of it came over
+                the link, a tick computed again, ticks computed from the log, an answer of another
+                replica that was left out, a recording that ended; and what changed about who takes
+                part (kind <Code>members</Code>): a start without some replicas, the manifest the
+                run goes on with, this replica leaving.
+              </>,
+            ],
+            [
               <Code>bytes SECTION FIRST COUNT</Code>,
               <>
-                Synapses from memory (they never change in a run). Node records and inboxes from a{' '}
-                <b>view</b>: a copy the replica makes between two ticks, so the bytes are always
-                those of one tick, the same a file written then would hold.
+                Synapses from memory, or from the view when the model learns (only then do they
+                change in a run). Node records and inboxes from a <b>view</b>: a copy the replica
+                makes between two ticks, so the bytes are always those of one tick, the same a file
+                written then would hold. <Code>outputs</Code> are in the view too: what each neuron
+                returned in the tick before, 4 bytes each, when the replica computed that tick
+                itself (a result taken from another replica comes without them, and the answer is
+                "not found").
               </>,
             ],
           ]}
@@ -143,9 +187,42 @@ press Ctrl-C to stop`}</Pre>
           one only while the monitor asks (for 3 seconds after the last request) and at most twice a
           second. A request waits up to 2 seconds for a view made after it came; a replica inside a
           longer tick answers with the view before, or 409 if it has none. Every request on the
-          socket reads: the monitor can't change a run, and a replica that can't open the socket
-          only warns.
+          socket reads: the monitor can't change a run, and a run that can't open the socket only
+          warns.
         </P>
+        <DataTable
+          head={[<>What runs the file</>, <>What the page gets</>]}
+          rows={[
+            [
+              <>A replica</>,
+              <>
+                State, traffic by the second and by the minute, events, synapses, and views of the
+                neuron records, inboxes and outputs (of the ticks it computed itself).
+              </>,
+            ],
+            [
+              <>
+                One process, <Code>gpu</Code> or <Code>ram</Code> tier (one file, or a part of
+                shards run together)
+              </>,
+              <>
+                The same, with the states "starting", "computing" and "writing", an empty traffic
+                table and history (it talks to nobody), and three kinds of event: the start,
+                computing, writing the file. Outputs of a file of several chunks are kept only while
+                the page looks, so the first answer can be "not found".
+              </>,
+            ],
+            [
+              <>
+                One process, <Code>file</Code> tier
+              </>,
+              <>
+                State, tick and events only. Its records are in the file, which is whole only
+                between two ticks and is locked: a request for bytes answers 409 with that reason.
+              </>,
+            ],
+          ]}
+        />
       </Section>
       <Section id="link" title={title('link')} tags={['built', 'looking']}>
         <P>

@@ -19,6 +19,9 @@ const WORKGROUP_SIZE: u32 = 256;
 /// Nodes one shader invocation handles; `NEURONS_PER_INVOCATION` in `shaders/constants.wesl`.
 pub const NODES_PER_INVOCATION: u32 = 4;
 
+/// Bytes of a node's output in a tick: one little-endian u32.
+pub const OUTPUT_BYTES: u64 = 4;
+
 /// Words of one outbox record; `OUTBOX_RECORD_SIZE` in `shaders/constants.wesl`.
 const OUTBOX_RECORD_WORDS: usize = 5;
 
@@ -113,9 +116,13 @@ pub struct ChunkProcessor<'gpu> {
     incoming: Buffer,
     /// Sums over what the running tick made of the file (see `digest.rs`).
     digest: Buffer,
+    /// The output of each node of the chunk in the tick it last ran, a word each.
+    outputs: Buffer,
     /// What the current tick sent to other shards so far.
     sent: Vec<Sent>,
     loaded: Option<Loaded>,
+    /// Whether the model changes edges in a tick (it has a `learn` function).
+    learns: bool,
     /// The tick the next dispatch runs.
     tick_number: u64,
     gpu_time: Duration,
@@ -223,8 +230,10 @@ impl<'gpu> ChunkProcessor<'gpu> {
             outbox_capacity,
             incoming: gpu.storage((INCOMING_CAPACITY * size_of::<Incoming>()) as u64)?,
             digest: gpu.storage(digest::buffer_bytes(shape.nodes))?,
+            outputs: gpu.storage(chunk_nodes * OUTPUT_BYTES)?,
             sent: Vec::new(),
             loaded: None,
+            learns: model.learns,
             tick_number: tick,
             gpu_time: Duration::ZERO,
         })
@@ -338,6 +347,7 @@ impl<'gpu> ChunkProcessor<'gpu> {
                 (7, &self.shard_bounds),
                 (8, &self.outbox),
                 (10, &self.digest),
+                (11, &self.outputs),
             ],
             Self::group_count(chunk),
         )?;
@@ -421,8 +431,8 @@ impl<'gpu> ChunkProcessor<'gpu> {
     }
 
     /// The digest words of the tick that every chunk has just run: the blocks of the node
-    /// records as the tick left them, then the blocks of what the file's own edges sent (see
-    /// `digest.rs`). Call it once per tick, after the last chunk and before
+    /// records as the tick left them, then the blocks of what the file's own edges sent, then
+    /// the blocks of the edge records, zeros unless the model learns (see `digest.rs`). Call it once per tick, after the last chunk and before
     /// [`ChunkProcessor::deliver`].
     pub fn seal(&mut self) -> Result<Vec<u32>> {
         let params = Params {
@@ -460,8 +470,30 @@ impl<'gpu> ChunkProcessor<'gpu> {
         self.gpu.upload(&self.next_inbox, inboxes)
     }
 
+    /// Whether a tick changes the edges too: the model learns.
+    #[must_use]
+    pub fn learns(&self) -> bool {
+        self.learns
+    }
+
+    /// Copies the edge records of the uploaded chunk back into `edges`: what a model that
+    /// learns made of them.
+    pub fn read_edges(&self, edges: &mut [u8]) -> Result<()> {
+        let chunk = self.loaded.ok_or("no chunk was uploaded before the read")?;
+        let bytes = chunk.count * self.shape.edges_per_node * self.shape.edge_bytes();
+        if edges.len() as u64 != bytes {
+            return Err(format!(
+                "{} bytes can't hold the edges of the {} nodes on the GPU",
+                edges.len(),
+                chunk.count
+            )
+            .into());
+        }
+        self.gpu.read_into(&self.edges, edges)
+    }
+
     /// Copies the node records of the uploaded chunk back into `nodes`. Edges aren't changed by
-    /// a tick.
+    /// a tick, unless the model learns: see [`ChunkProcessor::read_edges`].
     pub fn read_nodes(&self, nodes: &mut [u8]) -> Result<()> {
         let chunk = self.loaded.ok_or("no chunk was uploaded before the read")?;
         if nodes.len() as u64 != chunk.count * NODE_BYTES {
@@ -475,15 +507,60 @@ impl<'gpu> ChunkProcessor<'gpu> {
         self.gpu.read_into(&self.nodes, nodes)
     }
 
+    /// Copies the outputs of the uploaded chunk's nodes in the tick it last ran into `outputs`,
+    /// [`OUTPUT_BYTES`] each: what the model's `neuron` returned, 0 for "sent nothing".
+    pub fn read_outputs(&self, outputs: &mut [u8]) -> Result<()> {
+        let chunk = self.loaded.ok_or("no chunk was uploaded before the read")?;
+        if outputs.len() as u64 != chunk.count * OUTPUT_BYTES {
+            return Err(format!(
+                "{} bytes can't hold the outputs of the {} nodes on the GPU",
+                outputs.len(),
+                chunk.count
+            )
+            .into());
+        }
+        self.gpu.read_into(&self.outputs, outputs)
+    }
+
     /// Runs the current tick over one chunk: uploads its records, dispatches, reads the nodes
     /// back into `nodes`, and checks that the shader reached every node (each version went up
-    /// by one).
+    /// by one). For a model that doesn't learn: its edges stay as they are.
     pub fn tick_chunk(&mut self, first_node: u64, nodes: &mut [u8], edges: &[u8]) -> Result<()> {
+        if self.learns {
+            return Err("the model learns: its edges must be read back after a tick".into());
+        }
         let before = versions(nodes);
         self.upload(first_node, nodes, edges)?;
         self.run_tick()?;
         self.read_nodes(nodes)?;
         check_versions(first_node, nodes, &before, 1)
+    }
+
+    /// [`ChunkProcessor::tick_chunk`] for any model: when it learns, the edges are read back
+    /// into `edges` too.
+    pub fn tick_chunk_learning(
+        &mut self,
+        first_node: u64,
+        nodes: &mut [u8],
+        edges: &mut [u8],
+    ) -> Result<()> {
+        let before = versions(nodes);
+        self.upload(first_node, nodes, edges)?;
+        self.run_tick()?;
+        self.read_nodes(nodes)?;
+        if self.learns {
+            self.read_edges(edges)?;
+        }
+        check_versions(first_node, nodes, &before, 1)
+    }
+
+    /// Drops what the running tick did so far to the inboxes, the digest and the signals for
+    /// other shards, so that it can run again from records the caller puts back.
+    pub fn abandon_tick(&mut self) -> Result<()> {
+        self.gpu.clear(&self.next_inbox)?;
+        self.gpu.clear(&self.digest)?;
+        self.sent.clear();
+        Ok(())
     }
 
     /// Ends the tick, once every chunk has run it: what was sent becomes what the nodes read
@@ -494,6 +571,12 @@ impl<'gpu> ChunkProcessor<'gpu> {
         self.gpu.clear(&self.digest)?;
         self.tick_number += 1;
         Ok(())
+    }
+
+    /// The file whose chunks this runs.
+    #[must_use]
+    pub fn shape(&self) -> Shape {
+        self.shape
     }
 
     /// The tick the next dispatch runs: the number of ticks the network has been through.
@@ -688,15 +771,24 @@ mod tests {
 
     #[test]
     fn the_gpu_digest_of_every_tick_is_the_hosts_in_any_chunks() {
+        digests_match(&Model::load(None).expect("built-in model"));
+    }
+
+    #[test]
+    fn the_gpu_digest_covers_the_synapses_of_a_model_that_learns() {
+        let source = include_str!("../tests/models/hebb.wesl");
+        digests_match(&Model::from_source(source, "hebb").expect("learning model"));
+    }
+
+    fn digests_match(model: &Model) {
         let gpu = Gpu::try_new(None).expect("GPU adapter");
-        let model = Model::load(None).expect("built-in model");
         let dimensions = Dimensions::try_new(&[16, 16, 9]).unwrap();
         let shape = Shape::try_new(dimensions, 3).expect("shape");
         let count = shape.nodes as usize;
         let mut results: Vec<Vec<Vec<u32>>> = Vec::new();
         for chunk in [count, 1000, 96] {
             let mut processor =
-                ChunkProcessor::try_new(&gpu, shape, chunk as u64, &model, 0).expect("processor");
+                ChunkProcessor::try_new(&gpu, shape, chunk as u64, model, 0).expect("processor");
             let mut nodes = vec![0u8; count * NODE];
             let mut edges = vec![0u8; count * 3 * EDGE];
             let starts: Vec<usize> = (0..count).step_by(chunk).collect();
@@ -715,10 +807,10 @@ mod tests {
                 for &start in &starts {
                     let end = (start + chunk).min(count);
                     processor
-                        .tick_chunk(
+                        .tick_chunk_learning(
                             start as u64,
                             &mut nodes[start * NODE..end * NODE],
-                            &edges[start * 3 * EDGE..end * 3 * EDGE],
+                            &mut edges[start * 3 * EDGE..end * 3 * EDGE],
                         )
                         .expect("tick");
                 }
@@ -727,6 +819,11 @@ mod tests {
                 processor.read_next_inboxes(&mut sent).expect("inboxes");
                 let mut expected = digest::node_words(&nodes);
                 expected.extend(digest::inbox_words(&sent, 1));
+                if model.learns {
+                    expected.extend(digest::edge_words(&edges, 3, EDGE as u64));
+                } else {
+                    expected.resize(expected.len() * 3 / 2, 0);
+                }
                 assert_eq!(words, expected, "tick {tick} in chunks of {chunk}");
                 ticks.push(words);
                 processor.end_tick().expect("end of tick");

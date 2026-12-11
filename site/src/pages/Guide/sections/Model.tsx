@@ -9,7 +9,7 @@ export function Model() {
       <Section id="tick" title={title('tick')} tags={['built', 'model']}>
         <P>
           A <b>tick</b> is one step of the whole network. Everything spikke does while it runs is
-          ticks, one after the other, and every tick has the same four steps:
+          ticks, one after the other, and every tick has the same steps:
         </P>
         <ol>
           <li>
@@ -27,6 +27,11 @@ export function Model() {
             added to that channel of the <i>next</i> inbox of the neuron the synapse leads to.
           </li>
           <li>
+            <b>Learn.</b> Only if the model has a <Code>learn</Code> function: every synapse gets
+            new info bytes from it, and its version byte goes up by one. A synapse sends with the
+            info it had <i>before</i> the tick; what it learned counts from the next tick on.
+          </li>
+          <li>
             <b>Swap.</b> When every neuron has run, the next inboxes become the inboxes, the new
             next inboxes are zeros, and the network's tick count goes up by one.
           </li>
@@ -41,7 +46,14 @@ export function Model() {
               </>,
             ],
             [<>A neuron's version byte</>, <>Plus one, wrapping from 255 to 0.</>],
-            [<>Synapses</>, <>Only read. Nothing in a run changes a synapse.</>],
+            [
+              <>Synapses</>,
+              <>
+                Only read, unless the model learns: then every synapse's info bytes are replaced by
+                what <Code>learn</Code> returns and its version byte goes up by one. Where a synapse
+                leads never changes.
+              </>,
+            ],
             [<>Inboxes</>, <>Replaced by the sums of what was sent in this tick.</>],
             [<>The tick count in the header</>, <>Plus one for every tick of the run.</>],
           ]}
@@ -107,15 +119,18 @@ network 0000000000000abc at tick 200: 5d0c…e1        (64 hex digits)`}</Pre>
       <Section id="model" title={title('model')} tags={['built', 'model']}>
         <P>
           A <b>model</b> says what a neuron and a synapse are. It is one WESL file (WGSL plus{' '}
-          <Code>import</Code>) with a constant and four functions. spikke has one built in;{' '}
-          <Code>--model FILE</Code> uses yours.
+          <Code>import</Code>) with a constant, four functions and, if its synapses learn, a fifth.
+          spikke has one built in; <Code>--model FILE</Code> uses yours.
         </P>
         <Pre>{`const CHANNELS: u32 = 1u;                 // inbox values per neuron, 1 to 16
 
 fn initNeuron(context: NeuronContext) -> NeuronInfo
 fn initSynapse(context: SynapseContext) -> SynapseInit
 fn neuron(info: NeuronInfo, inbox: array<i32, CHANNELS>, context: NeuronContext) -> NeuronResult
-fn synapse(info: SynapseInfo, output: u32, context: SynapseContext) -> Signal`}</Pre>
+fn synapse(info: SynapseInfo, output: u32, context: SynapseContext) -> Signal
+
+// optional: a model with it learns
+fn learn(info: SynapseInfo, neuron: NeuronInfo, output: u32, context: SynapseContext) -> SynapseInfo`}</Pre>
         <DataTable
           head={[<>Function</>, <>Called</>, <>Returns</>]}
           rows={[
@@ -138,6 +153,14 @@ fn synapse(info: SynapseInfo, output: u32, context: SynapseContext) -> Signal`}<
               <Code>synapse</Code>,
               <>In a tick, for each synapse of a neuron whose output isn't 0.</>,
               <>The channel and the amount added to the receiving neuron's next inbox.</>,
+            ],
+            [
+              <Code>learn</Code>,
+              <>
+                In every tick, for every synapse, also of a neuron whose output is 0. It is given
+                the synapse's info, its own neuron's <i>new</i> info and that neuron's output.
+              </>,
+              <>The synapse's new 5 info bytes.</>,
             ],
           ]}
         />
@@ -318,8 +341,54 @@ fn synapse(info: SynapseInfo, output: u32, context: SynapseContext) -> Signal`}<
             with both hashes. Changing a comment changes the hash.
           </li>
           <li>
-            <b>Synapses don't learn yet.</b> <Code>synapse</Code> reads a synapse's info and can't
-            change it (<Ref to="planned" />
+            <b>
+              Only <Code>learn</Code> changes a synapse.
+            </b>{' '}
+            <Code>synapse</Code> reads a synapse's info and can't change it, and nothing changes
+            where a synapse leads.
+          </li>
+        </ul>
+        <H3>A model that learns</H3>
+        <P>
+          Give the model a function named <Code>learn</Code> and its synapses change with every
+          tick. spikke finds the function in the source, so there is no option to set, and the
+          source's hash already tells a learning model from another.
+        </P>
+        <Pre>{`// A synapse whose neuron fired gets one heavier, up to 255.
+fn learn(info: SynapseInfo, neuron: NeuronInfo, output: u32, context: SynapseContext) -> SynapseInfo {
+    var next = info;
+    if (output != 0u) {
+        setSynapseU8(&next, 0u, min(getSynapseU8(info, 0u) + 1u, 255u));
+    }
+    return next;
+}`}</Pre>
+        <ul>
+          <li>
+            <b>What it sees.</b> The synapse's own info, the info its neuron has after this tick's{' '}
+            <Code>neuron</Code> call, the neuron's output, and the synapse's context (source,
+            destination, index, seed, tick). It doesn't see the receiving neuron: that neuron may be
+            in another chunk, another file or on another machine. A rule that needs something from
+            the receiver has the receiver send it back as a signal.
+          </li>
+          <li>
+            <b>Order within a tick.</b> <Code>synapse</Code> is asked first, with the old info; then{' '}
+            <Code>learn</Code>'s result is written. So a tick's signals never depend on what the
+            same tick learned, and every tier and every split gives the same bytes.
+          </li>
+          <li>
+            <b>The version byte</b> of every synapse goes up by one per tick, wrapping from 255 to
+            0, like a neuron's. In a model that doesn't learn it stays 0.
+          </li>
+          <li>
+            <b>What it costs.</b> Without <Code>learn</Code> a tick only reads synapses: the host
+            never copies them back and never writes them again. With it, every chunk's synapses come
+            back from the GPU after the tick and are written to the file with the neurons: for a
+            file with many synapses per neuron, most of a tick's reading and writing. A graph that
+            is one chunk keeps them on the GPU until the run ends.
+          </li>
+          <li>
+            <b>Replicas</b> vote on the synapses too, and a replica that takes a result from its
+            group takes the synapses with it (<Ref to="replicas" />
             ).
           </li>
         </ul>

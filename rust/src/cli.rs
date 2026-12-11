@@ -30,12 +30,14 @@ pub struct Options {
     pub input: Option<PathBuf>,
     /// Where the node records after every tick are appended (`--record`).
     pub record: Option<PathBuf>,
+    /// Where the outputs of the nodes in every tick are appended (`--record-outputs`).
+    pub record_outputs: Option<PathBuf>,
     /// The nodes that are recorded (`--record-nodes`); `None` is every node of the run.
     pub record_nodes: Option<Range<u64>>,
 }
 
-const FEEDS_ONLY_WITH_TICKS: &str = "--input, --record and --record-nodes only apply when one \
-    process runs ticks of existing files, not to a new file or a replica (try --help)";
+const FEEDS_ONLY_WITH_TICKS: &str = "--input, --record, --record-outputs and --record-nodes only \
+    apply when ticks of existing files run, not to a new file (try --help)";
 
 /// What the user asked for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -189,6 +191,11 @@ pub fn parse(args: &[String]) -> gpu::Result<Command> {
                 let value = once(arg, options.record.is_some(), iter.next(), "FILE")?;
                 options.record = Some(PathBuf::from(value));
             }
+            "--record-outputs" => {
+                let given = options.record_outputs.is_some();
+                let value = once(arg, given, iter.next(), "FILE")?;
+                options.record_outputs = Some(PathBuf::from(value));
+            }
             "--record-nodes" => {
                 let given = options.record_nodes.is_some();
                 let value = once(arg, given, iter.next(), "FIRST..END")?;
@@ -339,9 +346,6 @@ pub fn parse(args: &[String]) -> gpu::Result<Command> {
                 path: PathBuf::from(path),
                 replica,
             }),
-            [_] if options.input.is_some() || options.record.is_some() => {
-                Err(FEEDS_ONLY_WITH_TICKS.into())
-            }
             [path] if shard.is_none() && network.is_none() && *path != "sync" => {
                 Ok(Command::Replica {
                     path: PathBuf::from(path),
@@ -405,13 +409,15 @@ pub fn parse(args: &[String]) -> gpu::Result<Command> {
         return Err("--shard and --network only apply when creating a file (try --help)".into());
     }
 
-    let feeds =
-        options.input.is_some() || options.record.is_some() || options.record_nodes.is_some();
+    let records = options.record.is_some() || options.record_outputs.is_some();
+    let feeds = options.input.is_some() || records || options.record_nodes.is_some();
     if feeds && (creates || matches!(positionals.as_slice(), [] | ["info"])) {
         return Err(FEEDS_ONLY_WITH_TICKS.into());
     }
-    if options.record_nodes.is_some() && options.record.is_none() {
-        return Err("--record-nodes needs --record FILE (try --help)".into());
+    if options.record_nodes.is_some() && !records {
+        return Err(
+            "--record-nodes needs --record FILE or --record-outputs FILE (try --help)".into(),
+        );
     }
     if ticks.is_some() && (creates || positionals.is_empty()) {
         return Err("--ticks only applies when running an existing file (try --help)".into());
@@ -857,9 +863,20 @@ mod tests {
         assert_eq!(options.record_nodes, Some(5..9));
 
         let error = |list: &[&str]| parse(&args(list)).unwrap_err().to_string();
-        assert!(error(&["10", "2", "--input", "in.txt"]).contains("only apply when one process"));
-        assert!(error(&["info", "--record", "r.rec"]).contains("only apply when one process"));
+        assert!(error(&["10", "2", "--input", "in.txt"]).contains("only apply when ticks"));
+        assert!(error(&["info", "--record", "r.rec"]).contains("only apply when ticks"));
         assert!(error(&["g.bin", "--record-nodes", "0..4"]).contains("needs --record FILE"));
+        let outputs = [
+            "g.bin",
+            "--record-outputs",
+            "o.rec",
+            "--record-nodes",
+            "1..2",
+        ];
+        let Ok(Command::Process { options, .. }) = parse(&args(&outputs)) else {
+            panic!("not a run");
+        };
+        assert_eq!(options.record_outputs, Some(PathBuf::from("o.rec")));
         assert!(error(&["g.bin", "--record", "r", "--record-nodes", "4"]).contains("FIRST..END"));
         let replica = [
             "g.bin",
@@ -870,7 +887,11 @@ mod tests {
             "--input",
             "i",
         ];
-        assert!(error(&replica).contains("not to a new file or a replica"));
+        // A replica takes them too.
+        let Ok(Command::Replica { options, .. }) = parse(&args(&replica)) else {
+            panic!("not a replica");
+        };
+        assert_eq!(options.input, Some(PathBuf::from("i")));
     }
 
     #[test]

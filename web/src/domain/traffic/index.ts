@@ -1,2 +1,8 @@
-export type { PeerTraffic, Traffic, TrafficSample } from './types';
-export { lastSample, sparklinePoints } from './utils';
+export type {
+  PeerTraffic,
+  Traffic,
+  TrafficHistory,
+  TrafficMinute,
+  TrafficSample,
+} from './types';
+export { formatMinutes, historyTotals, lastSample, sparklinePoints } from './utils';

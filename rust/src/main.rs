@@ -9,6 +9,7 @@
 mod chunk_processor;
 mod cli;
 mod digest;
+mod events;
 mod format;
 mod gpu;
 mod graph_file;
@@ -31,6 +32,7 @@ mod shader_tests;
 mod system;
 mod traffic;
 mod vote;
+mod watch;
 mod web_assets;
 
 use std::process::ExitCode;

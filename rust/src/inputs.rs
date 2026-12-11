@@ -13,6 +13,7 @@ use std::ops::Range;
 use std::path::Path;
 
 use crate::chunk_processor::Incoming;
+use crate::digest;
 use crate::format::{INBOX_VALUE_BYTES, Shape};
 use crate::gpu;
 
@@ -123,6 +124,36 @@ impl Inputs {
     /// Adds the signals read at tick count `tick` to `inboxes`, the inbox section of the file
     /// of `shape` as the host holds it, the way the GPU would: wrapping.
     pub fn add_to_inboxes(&self, tick: u64, shape: Shape, inboxes: &mut [u8]) {
+        self.change_inboxes(tick, shape, inboxes, i32::wrapping_add);
+    }
+
+    /// Takes the signals read at tick count `tick` out of `inboxes` again: what a run that
+    /// already added them writes to its file, which never holds an input.
+    pub fn remove_from_inboxes(&self, tick: u64, shape: Shape, inboxes: &mut [u8]) {
+        self.change_inboxes(tick, shape, inboxes, i32::wrapping_sub);
+    }
+
+    /// A SHA-256 of the signals, in hex: the same for two files that hold the same signals,
+    /// whatever their lines' order and comments. Replicas of a run compare it.
+    #[must_use]
+    pub fn hash(&self) -> String {
+        let mut bytes: Vec<u8> = Vec::with_capacity(self.signals.len() * 24);
+        for input in &self.signals {
+            bytes.extend_from_slice(&input.tick.to_le_bytes());
+            bytes.extend_from_slice(&input.node.to_le_bytes());
+            bytes.extend_from_slice(&input.channel.to_le_bytes());
+            bytes.extend_from_slice(&input.amount.to_le_bytes());
+        }
+        digest::hex(&digest::sha256(&[b"spikke inputs 1", &bytes]))
+    }
+
+    fn change_inboxes(
+        &self,
+        tick: u64,
+        shape: Shape,
+        inboxes: &mut [u8],
+        change: fn(i32, i32) -> i32,
+    ) {
         for signal in self.incoming(tick, shape) {
             let value =
                 u64::from(signal.node) * u64::from(shape.channels) + u64::from(signal.channel);
@@ -130,9 +161,7 @@ impl Inputs {
             let bytes: &mut [u8; 4] = (&mut inboxes[at..at + 4])
                 .try_into()
                 .expect("an inbox value is 4 bytes");
-            *bytes = i32::from_le_bytes(*bytes)
-                .wrapping_add(signal.amount)
-                .to_le_bytes();
+            *bytes = change(i32::from_le_bytes(*bytes), signal.amount).to_le_bytes();
         }
     }
 }

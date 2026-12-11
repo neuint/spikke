@@ -17,7 +17,7 @@ export function Gpu() {
           <Code>chunk_processor.rs</Code> runs one chunk. The buffers are created once, sized for
           the largest chunk, and reused.
         </P>
-        <H3>The eleven buffers</H3>
+        <H3>The twelve buffers</H3>
         <P>
           Every buffer has a fixed binding number. A step (an entry point of the shader) is given
           only the ones it uses.
@@ -118,6 +118,18 @@ export function Gpu() {
                 ).
               </>,
               <>tick, seal</>,
+            ],
+            [
+              <>11</>,
+              <Code>outputs</Code>,
+              <>storage, read-write u32</>,
+              <>
+                What <Code>neuron</Code> returned for each neuron of the chunk in this tick, a word
+                each. Nothing in a tick reads it: the host does, for a recording or the monitor (
+                <Ref to="feeds" />
+                ).
+              </>,
+              <>tick</>,
             ],
           ]}
         />
@@ -265,7 +277,7 @@ if (invocation >= invocations) { return; }                   // padding: nothing
             ],
             [
               <Code>shaders/bindings.wesl</Code>,
-              <>The eleven buffers, declared once and imported everywhere.</>,
+              <>The twelve buffers, declared once and imported everywhere.</>,
             ],
             [
               <Code>shaders/api.wesl</Code>,
@@ -276,6 +288,14 @@ if (invocation >= invocations) { return; }                   // padding: nothing
               <>
                 The built-in model: leaky integrate-and-fire neurons wired at random. A{' '}
                 <Code>--model</Code> file takes its place.
+              </>,
+            ],
+            [
+              <Code>shaders/learning.wesl</Code>,
+              <>
+                A <Code>learn</Code> that changes nothing and <Code>LEARNS = false</Code>, so the
+                compiler drops the learning code. For a model with a <Code>learn</Code> function,{' '}
+                <Code>model.rs</Code> puts a module in its place that passes the model's on.
               </>,
             ],
             [
@@ -316,10 +336,12 @@ fn tick(@builtin(global_invocation_id) gid: vec3<u32>,
         let result = neuron(getNeuronInfo(n), received, context);   // the model
         setNeuronVersion(n, getNeuronVersion(n) + 1u);           // byte n·17 of nodes
         setNeuronInfo(n, result.info);
+        outputs[n] = result.output;                              // kept for the host
         if (result.output == 0u) { continue; }                   // nothing to send
         for (var i = 0u; i < params.edgesPerNode; i++) {
             let s = getSynapseIndex(n, i);                       // n·EDGES + i
             let signal = synapse(getSynapseInfo(s), result.output, context);   // the model
+            // a model that learns: setSynapseInfo(s, learn(…)) here, for every neuron
             let receiver = getShardNeuronIndex(getSynapseTo(s)); // where its inbox is
             if (receiver != NOT_IN_SHARD) {
                 atomicAdd(&nextInbox[receiver * CHANNELS + signal.channel], signal.amount);
@@ -351,7 +373,9 @@ fn tick(@builtin(global_invocation_id) gid: vec3<u32>,
               <>
                 The code above. In a file that is a part of a network, a signal to a neuron of
                 another part goes to the <Code>outbox</Code> in place of the <Code>atomicAdd</Code>.
-                Also adds each neuron's new record to the digest.
+                Also adds each neuron's new record to the digest. If the model has a{' '}
+                <Code>learn</Code> function, the loop over the synapses runs for every neuron,
+                writes each synapse's new info and version, and adds them to the digest.
               </>,
             ],
             [
@@ -377,8 +401,9 @@ fn tick(@builtin(global_invocation_id) gid: vec3<u32>,
         <P>
           A tick leaves a <b>digest</b> of its result on the GPU, for replicas to vote on (
           <Ref to="replicas" />
-          ). The <Code>digest</Code> buffer holds four words for every block of 1024 neurons, twice:
-          first the blocks of the neuron records, then the blocks of the inboxes.
+          ). The <Code>digest</Code> buffer holds four words for every block of 1024 neurons, three
+          times: first the blocks of the neuron records, then the blocks of the inboxes, then the
+          blocks of the synapse records.
         </P>
         <ul>
           <li>
@@ -388,6 +413,12 @@ fn tick(@builtin(global_invocation_id) gid: vec3<u32>,
           <li>
             <Code>seal</Code> does the same with every neuron's <Code>nextInbox</Code> values, as
             they are before anything from other shards is delivered.
+          </li>
+          <li>
+            When the model learns, <Code>tick</Code> also mixes a neuron's index with, for each of
+            its synapses, where it leads, its version and its 5 info bytes, and adds that to the
+            neuron's block of the third family. Otherwise those blocks stay zeros: the synapses are
+            what they were.
           </li>
           <li>
             The words are <b>sums</b>, so they are the same for any chunk size and any order of

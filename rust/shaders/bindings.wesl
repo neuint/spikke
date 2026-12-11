@@ -34,5 +34,9 @@ import package::structs::Params;
 // What the tick made of the file, as sums that don't depend on the order of chunks or
 // invocations: `DIGEST_WORDS` words for each block of `DIGEST_BLOCK_SIZE` neurons, first the
 // blocks of the neuron records (added by `tick`), then the blocks of what the file's own
-// synapses sent (added by `seal`). Replicas of a shard compare them (see `src/digest.rs`).
+// synapses sent (added by `seal`), then the blocks of the synapse records (added by `tick` when
+// the model learns, zeros otherwise). Replicas of a shard compare them (see `src/digest.rs`).
 @group(0) @binding(10) var<storage, read_write> digest: array<atomic<u32>>;
+// What `neuron` returned as the output of each neuron of the chunk in this tick, one word per
+// neuron. Nothing in a tick reads it: the host does, for a recording or the monitor.
+@group(0) @binding(11) var<storage, read_write> outputs: array<u32>;

@@ -8,6 +8,10 @@
 // the inbox of the neuron it leads to (`nextInbox`, which the neurons read in the next tick).
 // Both entry points count: `create` leaves version 0, `tick` adds 1 to the neuron's version.
 //
+// A model with a `learn` function also changes its synapses: in every tick, for every synapse,
+// `learn` gives the synapse's new info bytes, and its version goes up by one like its neuron's.
+// A synapse sends with the info it had before the tick; what it learned counts from the next.
+//
 // A file can be one shard of a network. What a synapse sends to a neuron of another shard goes
 // to `outbox`; the host passes it on, and that shard's `deliver` adds it to its `nextInbox`
 // before the tick ends, so it is read in the next tick like any other signal.
@@ -18,10 +22,11 @@
 
 import package::constants::{DIGEST_BLOCK_SIZE, DIGEST_WORDS, DIMENSIONS_COUNT, INCOMING_RECORD_SIZE, NEURONS_PER_INVOCATION, NEURON_INFO_SIZE, OUTBOX_RECORD_SIZE};
 import package::structs::{NeuronContext, Position, SynapseContext};
-import package::bindings::{digest, dimensions, incoming, inbox, nextInbox, outbox, params};
-import package::navigate::{NOT_IN_SHARD, getNeuronInfo, getNeuronPosition, getNeuronVersion, getShardNeuronIndex, getSynapseIndex, getSynapseInfo, getSynapseTo, setNeuronInfo, setNeuronVersion, setSynapseInfo, setSynapseTo, setSynapseVersion};
+import package::bindings::{digest, dimensions, incoming, inbox, nextInbox, outbox, outputs, params};
+import package::navigate::{NOT_IN_SHARD, getNeuronInfo, getNeuronPosition, getNeuronVersion, getShardNeuronIndex, getSynapseIndex, getSynapseInfo, getSynapseTo, getSynapseVersion, setNeuronInfo, setNeuronVersion, setSynapseInfo, setSynapseTo, setSynapseVersion};
 import package::api::mix;
 import package::model::{CHANNELS, initNeuron, initSynapse, neuron, synapse};
+import package::learning::{LEARNS, learn};
 
 override WORKGROUP_SIZE: u32 = 256u;
 
@@ -92,8 +97,9 @@ fn create(
 }
 
 // One invocation per `NEURONS_PER_INVOCATION` consecutive neurons, as in `create`. Synapses are
-// only read; what they send is added atomically, and integer addition gives the same sum in any
-// order.
+// only read, unless the model learns: then each invocation writes the synapses of its own
+// neurons, which are whole words (see `NEURONS_PER_INVOCATION`). What synapses send is added
+// atomically, and integer addition gives the same sum in any order.
 @compute @workgroup_size(WORKGROUP_SIZE)
 fn tick(
     @builtin(global_invocation_id) gid: vec3<u32>,
@@ -126,14 +132,39 @@ fn tick(
             h = mix(h, written[k] | (written[k + 1u] << 8u) | (written[k + 2u] << 16u) | (written[k + 3u] << 24u));
         }
         addToDigest((params.firstNode + n) / DIGEST_BLOCK_SIZE, h);
-        if (result.output == 0u) {
+        // A whole word per neuron, so invocations don't share one.
+        outputs[n] = result.output;
+        if (result.output == 0u && !LEARNS) {
             continue;
         }
+        // What the tick made of the neuron's synapses, for a model that learns.
+        var e = mix(0x65646765u, params.firstNode + n);
         for (var i = 0u; i < params.edgesPerNode; i++) {
             let s = getSynapseIndex(n, i);
             let destination = getSynapseTo(s);
             let context = SynapseContext(position, destination, i, synapseSeed(seed, i), params.tick);
-            let signal = synapse(getSynapseInfo(s), result.output, context);
+            let synapseInfo = getSynapseInfo(s);
+            if (LEARNS) {
+                let learned = learn(synapseInfo, result.info, result.output, context);
+                let synapseVersion = (getSynapseVersion(s) + 1u) & 0xFFu;
+                setSynapseVersion(s, synapseVersion);
+                setSynapseInfo(s, learned);
+                // Where the synapse leads, then its version and its info bytes.
+                var kept = learned;
+                var to = destination;
+                e = mix(e, to[0] | (to[1] << 16u));
+                e = mix(e, to[2] | (to[3] << 16u));
+                e = mix(e, to[4]);
+                e = mix(e, synapseVersion | ((kept[0] & 0xFFu) << 8u) | ((kept[1] & 0xFFu) << 16u) | ((kept[2] & 0xFFu) << 24u));
+                e = mix(e, (kept[3] & 0xFFu) | ((kept[4] & 0xFFu) << 8u));
+                if (i + 1u == params.edgesPerNode) {
+                    addToDigest(2u * digestBlocks() + (params.firstNode + n) / DIGEST_BLOCK_SIZE, e);
+                }
+            }
+            if (result.output == 0u) {
+                continue;
+            }
+            let signal = synapse(synapseInfo, result.output, context);
             if (signal.amount == 0 || signal.channel >= CHANNELS) {
                 continue;
             }

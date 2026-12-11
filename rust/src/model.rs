@@ -12,14 +12,27 @@ use crate::format::MAX_CHANNELS;
 use crate::gpu;
 
 /// The framework's shader modules, by module name. `model` is added per run.
-const MODULES: [(&str, &str); 6] = [
+const MODULES: [(&str, &str); 7] = [
     ("constants", include_str!("../shaders/constants.wesl")),
     ("structs", include_str!("../shaders/structs.wesl")),
     ("bindings", include_str!("../shaders/bindings.wesl")),
     ("navigate", include_str!("../shaders/navigate.wesl")),
     ("api", include_str!("../shaders/api.wesl")),
+    ("learning", include_str!("../shaders/learning.wesl")),
     ("graph", include_str!("../shaders/graph.wesl")),
 ];
+
+/// The `learning` module of a model that has a `learn` function: it passes the calls on.
+const LEARNING: &str = "\
+import package::structs::{NeuronInfo, SynapseContext, SynapseInfo};
+import package::model::learn as learnOfModel;
+
+const LEARNS: bool = true;
+
+fn learn(info: SynapseInfo, neuron: NeuronInfo, output: u32, context: SynapseContext) -> SynapseInfo {
+    return learnOfModel(info, neuron, output, context);
+}
+";
 
 /// The built-in model: leaky integrate-and-fire neurons wired at random.
 const BUILT_IN: &str = include_str!("../shaders/model.wesl");
@@ -33,6 +46,8 @@ pub struct Model {
     pub channels: u32,
     /// Hash of the model's source, kept in the files it creates.
     pub hash: u64,
+    /// Whether the model has a `learn` function: its ticks change the synapses too.
+    pub learns: bool,
 }
 
 impl Model {
@@ -50,7 +65,13 @@ impl Model {
     pub fn from_source(source: &str, name: &str) -> gpu::Result<Model> {
         let channels = channels(source).map_err(|err| format!("{name}: {err}"))?;
         let mut resolver = VirtualResolver::new();
+        let learns = declares_learn(source);
         for (module, text) in MODULES {
+            let text = if learns && module == "learning" {
+                LEARNING
+            } else {
+                text
+            };
             resolver.add_module(module_path(module), text.into());
         }
         resolver.add_module(module_path("model"), source.into());
@@ -63,6 +84,7 @@ impl Model {
             wgsl: compiled.to_string(),
             channels,
             hash: hash(source.as_bytes()),
+            learns,
         })
     }
 }
@@ -98,6 +120,19 @@ fn channels(source: &str) -> Result<u32, String> {
         };
     }
     Err(HOW.to_string())
+}
+
+/// Whether a model's source declares a function named `learn`.
+fn declares_learn(source: &str) -> bool {
+    source.lines().any(|line| {
+        let code = line.split("//").next().unwrap_or_default().trim();
+        code.strip_prefix("fn")
+            .filter(|rest| rest.starts_with(char::is_whitespace))
+            .is_some_and(|rest| {
+                let name = rest.trim_start().strip_prefix("learn").unwrap_or("x");
+                name.trim_start().starts_with('(')
+            })
+    })
 }
 
 /// FNV-1a, 64 bits: tells two model sources apart. Not a defence against a forged model.
@@ -145,6 +180,19 @@ mod tests {
         let source = "const CHANNELS: u32 = 1u;\nfn neuron() -> u32 { return nothing; }";
         let err = Model::from_source(source, "bad.wesl").expect_err("must fail");
         assert!(err.to_string().contains("bad.wesl"), "{err}");
+    }
+
+    #[test]
+    fn a_learn_function_is_found_in_the_source() {
+        assert!(declares_learn(
+            "fn learn(info: SynapseInfo) -> SynapseInfo {"
+        ));
+        assert!(declares_learn("  fn  learn (\n"));
+        assert!(!declares_learn("// fn learn(info: SynapseInfo)"));
+        assert!(!declares_learn(
+            "fn learner(a: u32) {}\nfn relearn(a: u32) {}"
+        ));
+        assert!(!Model::load(None).expect("built-in model").learns);
     }
 
     #[test]

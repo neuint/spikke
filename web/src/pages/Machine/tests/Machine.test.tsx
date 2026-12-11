@@ -31,4 +31,16 @@ describe('Machine page', () => {
     fireEvent.click(screen.getByText('c027e8'));
     expect(await screen.findByText('Peers of cortex.0of3.bin')).toBeInTheDocument();
   });
+
+  it('shows what happened in the chosen run and its traffic by the minute', async () => {
+    renderWithProviders(<Machine />);
+    expect(await screen.findByText('Events of 0a')).toBeInTheDocument();
+    expect(await screen.findByText('wrote net.0of2.bin at tick 8192')).toBeInTheDocument();
+    expect(screen.getAllByText('warning')).toHaveLength(2);
+    expect(await screen.findByText('The last 3 h, a point a minute')).toBeInTheDocument();
+    // A file nobody runs has neither.
+    fireEvent.click(screen.getAllByText('old.bin')[0]);
+    expect(await screen.findByText(/No events/)).toBeInTheDocument();
+    expect(await screen.findByText(/No history yet/)).toBeInTheDocument();
+  });
 });

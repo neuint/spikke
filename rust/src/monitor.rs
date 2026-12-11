@@ -11,11 +11,12 @@
 //! peers only about its own files (under `/peer/`), so a question never travels further than one
 //! machine and can't go in circles.
 //!
-//! A file that a replica on this machine holds is shown live: the replica answers for it over
-//! its local socket (`live.rs`) with its state, its traffic and its records as they were after
-//! its latest tick. Any other file is listed as "not running" with the tick its last run left it
-//! at and no traffic. The inboxes are what the nodes were sent in that tick; outputs aren't kept
-//! by a tick, so that section is "not found".
+//! A file that a run on this machine holds (a replica, or a run of one process) is shown live:
+//! the run answers for it over its local socket (`live.rs`) with its state, its traffic and its
+//! records as they were after its latest tick. Any other file is listed as "not running" with the tick its last run left it
+//! at and no traffic. The inboxes are what the nodes were sent in that tick. The outputs of a
+//! tick are in no file: a replica answers with those of its latest tick, and for a file nobody
+//! runs that section is "not found".
 
 use std::io;
 use std::ops::Range;
@@ -24,6 +25,7 @@ use std::thread;
 
 use serde_json::{Value, json};
 
+use crate::events;
 use crate::format::{INBOX_VALUE_BYTES, NODE_BYTES, Shape};
 use crate::graph_file::{GraphFile, Section};
 use crate::link::{Answer, Peer};
@@ -277,10 +279,31 @@ impl Monitor {
             return Response::error(404, &format!("no file named '{name}' is monitored"));
         };
         match rest {
+            // The longer view: a minute a point, a day at most.
+            ["traffic"] if query_value(query, "history").is_some() => {
+                if query_value(query, "history").as_deref() != Some("minutes") {
+                    return Response::error(400, "history must be minutes");
+                }
+                match live::ask(&file.path, "traffic history") {
+                    Some(reply) => from_replica(reply),
+                    None => Response::json(200, &json!({ "minutes": [] })),
+                }
+            }
             ["traffic"] => match live::ask(&file.path, "traffic") {
                 Some(reply) => from_replica(reply),
                 None => Response::json(200, &json!({ "samples": [], "peers": [] })),
             },
+            // What happened in the run that holds the file, from event number `after` on.
+            ["events"] => {
+                let after = query_value(query, "after").unwrap_or_else(|| "0".to_string());
+                let Ok(after) = after.parse::<u64>() else {
+                    return Response::error(400, "after must be a whole number");
+                };
+                match live::ask(&file.path, &format!("events {after}")) {
+                    Some(reply) => from_replica(reply),
+                    None => Response::json(200, &events::empty_page()),
+                }
+            }
             ["bytes"] => bytes(file, query),
             _ => Response::error(404, "no such request"),
         }
@@ -507,16 +530,12 @@ fn bytes(file: &MonitoredFile, query: &str) -> Response {
             _ => {}
         }
     }
-    let section = match section {
-        Some("neurons") => Section::Nodes,
-        Some("synapses") => Section::Edges,
-        Some("inboxes") => Section::Inboxes,
-        Some("outputs") => {
-            return Response::error(
-                404,
-                "a graph file has no outputs: they exist only while a replica runs",
-            );
-        }
+    // The outputs of a tick are in no file: only a process that runs it has them.
+    let (name, section) = match section {
+        Some("neurons") => ("nodes", Some(Section::Nodes)),
+        Some("synapses") => ("edges", Some(Section::Edges)),
+        Some("inboxes") => ("inboxes", Some(Section::Inboxes)),
+        Some("outputs") => ("outputs", None),
         _ => return Response::error(400, "section must be neurons, synapses, inboxes or outputs"),
     };
     let number = |text: Option<&str>| text.and_then(|text| text.parse::<u64>().ok());
@@ -525,14 +544,15 @@ fn bytes(file: &MonitoredFile, query: &str) -> Response {
     };
 
     // A replica that holds the file has its records, and the file's lock.
-    let name = match section {
-        Section::Nodes => "nodes",
-        Section::Edges => "edges",
-        Section::Inboxes => "inboxes",
-    };
     if let Some(reply) = live::ask(&file.path, &format!("bytes {name} {first} {count}")) {
         return from_replica(reply);
     }
+    let Some(section) = section else {
+        return Response::error(
+            404,
+            "a graph file has no outputs: they exist only while a replica runs",
+        );
+    };
     let graph = match GraphFile::open_read_only(&file.path) {
         Ok(graph) => graph,
         Err(err) => return Response::error(409, &err.to_string()),
@@ -824,6 +844,22 @@ mod tests {
         let monitor = monitor(&[graph(dir.path(), "g.bin")]);
         let traffic = body_json(&monitor.respond(&get("/api/replicas/g.bin/traffic")));
         assert_eq!(traffic, json!({ "samples": [], "peers": [] }));
+    }
+
+    #[test]
+    fn a_file_nobody_runs_has_no_history_and_no_events() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let monitor = monitor(&[graph(dir.path(), "g.bin")]);
+        let history = monitor.respond(&get("/api/replicas/g.bin/traffic?history=minutes"));
+        assert_eq!(body_json(&history), json!({ "minutes": [] }));
+        let hours = monitor.respond(&get("/api/replicas/g.bin/traffic?history=hours"));
+        assert_eq!(hours.status, 400);
+        let events = monitor.respond(&get("/api/replicas/g.bin/events?after=7"));
+        assert_eq!(body_json(&events), json!({ "events": [], "next": 0 }));
+        let events = monitor.respond(&get("/api/replicas/g.bin/events"));
+        assert_eq!(events.status, 200);
+        let bad = monitor.respond(&get("/api/replicas/g.bin/events?after=x%20status"));
+        assert_eq!(bad.status, 400);
     }
 
     #[test]

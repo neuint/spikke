@@ -51,8 +51,10 @@ export function Data() {
         <P>
           There are two kinds of record. Both start with a <b>version byte</b>. A neuron's is a
           counter that every tick increments, wrapping from 255 to 0: it is how the host proves the
-          GPU ran the tick for every neuron exactly once. A synapse's is 0; a tick only reads
-          synapses.
+          GPU ran the tick for every neuron exactly once. A synapse's is 0 and stays 0, since a tick
+          only reads synapses, unless the model learns: then it counts ticks too (
+          <Ref to="model" />
+          ).
         </P>
         <DataTable
           head={[<>Record</>, <>Bytes</>, <>Field</>, <>Meaning</>]}

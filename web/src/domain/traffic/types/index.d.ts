@@ -20,3 +20,16 @@ export type Traffic = {
   samples: TrafficSample[];
   peers: PeerTraffic[];
 };
+
+/** Bytes of one minute. */
+export type TrafficMinute = {
+  /** Minutes since the Unix epoch. */
+  minute: number;
+  inBytes: number;
+  outBytes: number;
+};
+
+/** The whole minutes since a replica first exchanged anything, a day of them at most. */
+export type TrafficHistory = {
+  minutes: TrafficMinute[];
+};

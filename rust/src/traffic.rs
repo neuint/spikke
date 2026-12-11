@@ -1,6 +1,6 @@
 //! What a replica exchanged with the others: messages and bytes per peer and kind, in each
-//! direction, and the bytes of each of the last seconds for the monitor's page. Bytes are those
-//! of the protocol (bodies), not of TLS.
+//! direction, and for the monitor's page the bytes of each of the last seconds and of each
+//! minute of the last day. Bytes are those of the protocol (bodies), not of TLS.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -9,6 +9,9 @@ use serde_json::{Value, json};
 
 /// How many seconds of samples are kept and shown.
 pub const SAMPLE_SECONDS: u64 = 30;
+
+/// How many minutes of history are kept: a day.
+pub const HISTORY_MINUTES: u64 = 24 * 60;
 
 /// What a message on the link carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -50,6 +53,14 @@ struct Second {
     per_peer: BTreeMap<String, (u64, u64)>,
 }
 
+/// The bytes of one minute: received and sent.
+#[derive(Clone, Copy, Debug, Default)]
+struct Minute {
+    /// Minutes since the Unix epoch.
+    at: u64,
+    total: (u64, u64),
+}
+
 /// The counters of one replica since it started.
 #[derive(Clone, Debug, Default)]
 pub struct Traffic {
@@ -57,6 +68,8 @@ pub struct Traffic {
     per: BTreeMap<(String, Kind), (Count, Count)>,
     /// The last seconds in which anything was exchanged, oldest first.
     seconds: VecDeque<Second>,
+    /// The minutes of the last day in which anything was exchanged, oldest first.
+    minutes: VecDeque<Minute>,
     /// By peer name: the millisecond since the Unix epoch it was last heard from.
     heard: BTreeMap<String, u64>,
 }
@@ -96,6 +109,7 @@ impl Traffic {
         let second = self.second(now_ms / 1000);
         second.total.0 += bytes as u64;
         second.per_peer.entry(peer.to_string()).or_default().0 += bytes as u64;
+        self.minute(now_ms / 60_000).total.0 += bytes as u64;
     }
 
     /// As `sent`, at the millisecond `now_ms` since the Unix epoch.
@@ -105,6 +119,7 @@ impl Traffic {
         let second = self.second(now_ms / 1000);
         second.total.1 += bytes as u64;
         second.per_peer.entry(peer.to_string()).or_default().1 += bytes as u64;
+        self.minute(now_ms / 60_000).total.1 += bytes as u64;
     }
 
     /// The sample of the second `at`, the newest one kept.
@@ -119,6 +134,44 @@ impl Traffic {
             }
         }
         self.seconds.back_mut().expect("just pushed, or was there")
+    }
+
+    /// The sample of the minute `at`, the newest one kept.
+    fn minute(&mut self, at: u64) -> &mut Minute {
+        if self.minutes.back().is_none_or(|last| last.at < at) {
+            self.minutes.push_back(Minute {
+                at,
+                ..Minute::default()
+            });
+            while self.minutes.len() as u64 > HISTORY_MINUTES + 1 {
+                self.minutes.pop_front();
+            }
+        }
+        self.minutes.back_mut().expect("just pushed, or was there")
+    }
+
+    /// The longer view of the monitor's page, at the millisecond `now_ms` since the Unix epoch:
+    /// the bytes of each whole minute since the first one in which anything was exchanged, the
+    /// last `HISTORY_MINUTES` of them at most. Empty until a minute with traffic is over.
+    #[must_use]
+    pub fn history(&self, now_ms: u64) -> Value {
+        // As in `page`, the minute that is still going on is left out.
+        let last = (now_ms / 60_000).saturating_sub(1);
+        let oldest = last.saturating_sub(HISTORY_MINUTES - 1);
+        let first = self
+            .minutes
+            .iter()
+            .map(|minute| minute.at)
+            .find(|&at| at >= oldest);
+        let mut minutes: Vec<Value> = Vec::new();
+        if let Some(first) = first {
+            for at in first..=last {
+                let found = self.minutes.iter().find(|minute| minute.at == at);
+                let (received, sent) = found.map_or((0, 0), |minute| minute.total);
+                minutes.push(json!({ "minute": at, "inBytes": received, "outBytes": sent }));
+            }
+        }
+        json!({ "minutes": minutes })
     }
 
     /// Everything received and everything sent.
@@ -184,6 +237,36 @@ mod tests {
         let (received, sent) = traffic.totals();
         assert_eq!((received.messages, received.bytes), (2, 1224));
         assert_eq!((sent.messages, sent.bytes), (2, 400));
+    }
+
+    #[test]
+    fn the_history_is_whole_minutes_from_the_first_with_traffic() {
+        let mut traffic = Traffic::default();
+        assert_eq!(traffic.history(600_000), json!({ "minutes": [] }));
+        traffic.received_at("0b", Kind::Batch, 100, 60_000 * 10 + 5);
+        traffic.sent_at("0b", Kind::Vote, 40, 60_000 * 10 + 900);
+        traffic.sent_at("1a", Kind::Vote, 9, 60_000 * 12 + 1);
+        traffic.received_at("1a", Kind::Batch, 7, 60_000 * 13 + 1);
+        // Minute 10 isn't over yet.
+        assert_eq!(traffic.history(60_000 * 10 + 950), json!({ "minutes": [] }));
+        let history = traffic.history(60_000 * 13 + 500);
+        assert_eq!(
+            history,
+            json!({ "minutes": [
+                { "minute": 10, "inBytes": 100, "outBytes": 40 },
+                { "minute": 11, "inBytes": 0, "outBytes": 0 },
+                { "minute": 12, "inBytes": 0, "outBytes": 9 },
+            ] })
+        );
+        // A day later only the last day is left, and it starts where traffic did.
+        let later = 60_000 * (13 + HISTORY_MINUTES + 1);
+        assert_eq!(traffic.history(later), json!({ "minutes": [] }));
+        for at in 0..HISTORY_MINUTES + 50 {
+            traffic.sent_at("0b", Kind::Vote, 1, 60_000 * (100 + at));
+        }
+        let now = 60_000 * (100 + HISTORY_MINUTES + 50);
+        let minutes = traffic.history(now)["minutes"].as_array().map(Vec::len);
+        assert_eq!(minutes, Some(HISTORY_MINUTES as usize));
     }
 
     #[test]

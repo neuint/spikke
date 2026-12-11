@@ -200,10 +200,10 @@ export function Run() {
       </Section>
       <Section id="feeds" title={title('feeds')} tags={['built', 'run']}>
         <P>
-          Two options connect a run to the outside: <Code>--input</Code> feeds signals in, and{' '}
-          <Code>--record</Code> writes down what the neurons hold after every tick. Both work when
-          one process runs ticks (one file, or shards together), in every tier. A run of replicas
-          takes neither yet.
+          Three options connect a run to the outside: <Code>--input</Code> feeds signals in,{' '}
+          <Code>--record</Code> writes down what the neurons hold after every tick, and{' '}
+          <Code>--record-outputs</Code> what they returned in it. They work wherever ticks run: one
+          file, shards together, in every tier, and for a replica (the last part of this section).
         </P>
         <H3>
           <Code>--input FILE</Code>: signals from outside
@@ -257,15 +257,35 @@ export function Run() {
           </li>
         </ul>
         <H3>
-          <Code>--record FILE</Code>: the neurons after every tick
+          <Code>--record FILE</Code> and <Code>--record-outputs FILE</Code>: every tick, written
+          down
         </H3>
+        <DataTable
+          head={[<>Option</>, <>Keeps, per neuron and tick</>, <>Bytes</>]}
+          numeric={[2]}
+          rows={[
+            [
+              <Code>--record FILE</Code>,
+              <>The neuron's record as the tick left it: version byte and 16 info bytes.</>,
+              <>17</>,
+            ],
+            [
+              <Code>--record-outputs FILE</Code>,
+              <>
+                The neuron's <b>output</b> in the tick: the <Code>u32</Code> its <Code>neuron</Code>{' '}
+                function returned, 0 for "sent nothing".
+              </>,
+              <>4</>,
+            ],
+          ]}
+        />
         <P>
-          Appends the neuron records after every tick to the new file <Code>FILE</Code>; a file that
-          exists is never replaced. <Code>--record-nodes FIRST..END</Code> keeps it to the neurons{' '}
-          <Code>FIRST</Code> up to, not including, <Code>END</Code> (indices in the whole network,
-          which must all be in the run); without it every neuron of the run is recorded. A recording
-          is a 48-byte header and then one <b>frame</b> per tick: 17 bytes for each neuron of the
-          range, in neuron order. All numbers are little-endian.
+          Each appends to the new file <Code>FILE</Code>; a file that exists is never replaced, and
+          both can be given in one run. <Code>--record-nodes FIRST..END</Code> keeps them to the
+          neurons <Code>FIRST</Code> up to, not including, <Code>END</Code> (indices in the whole
+          network, which must all be in the run); without it every neuron of the run is recorded. A
+          recording is a 48-byte header and then one <b>frame</b> per tick: the bytes of each neuron
+          of the range, in neuron order. All numbers are little-endian.
         </P>
         <DataTable
           head={[<>Offset</>, <>Size</>, <>Field</>]}
@@ -279,7 +299,7 @@ export function Run() {
               </>,
             ],
             [<>8</>, <>4</>, <>Version of this layout: 1</>],
-            [<>12</>, <>4</>, <>Bytes of a neuron record: 17</>],
+            [<>12</>, <>4</>, <>Bytes per neuron: 17 (records) or 4 (outputs)</>],
             [<>16</>, <>8</>, <>The network id</>],
             [<>24</>, <>8</>, <>The first neuron of the range</>],
             [<>32</>, <>8</>, <>Neurons in the range</>],
@@ -289,12 +309,13 @@ export function Run() {
         <ul>
           <li>
             Frame <i>k</i> holds the records at tick count <i>first + k</i>; the number of frames is{' '}
-            <Code>(file length − 48) ÷ (17 · neurons)</Code>.
+            <Code>(file length − 48) ÷ (bytes per neuron · neurons)</Code>.
           </li>
           <li>
-            <b>A tick doesn't keep outputs.</b> What <Code>neuron</Code> returned as its output is
-            used for sending and then gone, so a model that wants it recorded writes it into an info
-            byte.
+            <b>An output lives for one tick.</b> The GPU keeps what <Code>neuron</Code> returned in
+            a buffer of its own (<Ref to="host" />
+            ), a word per neuron of the chunk, until the chunk's next tick. It is never part of a
+            graph file and nothing in a tick reads it, so recording it changes no result.
           </li>
           <li>
             In the <Code>gpu</Code> tier recording reads the neuron records back from the GPU after
@@ -305,6 +326,69 @@ export function Run() {
             recording with the tick it stopped at.
           </li>
         </ul>
+        <H3>With replicas</H3>
+        <P>
+          A replica (<Ref to="replicas" />) takes the same three options, for its own shard.
+        </P>
+        <DataTable
+          head={[<>Rule</>, <>Why</>]}
+          rows={[
+            [
+              <>
+                <b>
+                  Every replica of the run gets the same <Code>--input</Code>, or none does.
+                </b>{' '}
+                Each prints a SHA-256 of its signals (the same for the same signals, whatever the
+                order of the lines and the comments), and replicas compare it when they meet: one
+                with other signals stops the run for everyone, with the reason.
+              </>,
+              <>
+                A signal from outside changes what a neuron does, so replicas with different inputs
+                would vote for different results.
+              </>,
+            ],
+            [
+              <>
+                A replica adds the signals of the next tick at the barrier, after its vote and after
+                it kept the result for the others, and takes them out again of what it writes to its
+                file.
+              </>,
+              <>
+                A vote covers what the shard's own synapses sent, and a result taken from another
+                replica is the same with or without inputs. A file never holds an input, at a
+                checkpoint either, so a run in pieces reads every signal once.
+              </>,
+            ],
+            [
+              <>
+                A recording starts with the first tick the replica completes in the run, and has a
+                frame for every tick after it. If the replica goes on with a later tick's result of
+                its group (it fell behind), the recording ends there, with a warning.
+              </>,
+              <>
+                Frame <i>k</i> is always tick <i>first + k</i>: a recording has no gaps.
+              </>,
+            ],
+            [
+              <>
+                The recording of outputs also ends with the first tick whose result the replica took
+                from its group in place of computing it.
+              </>,
+              <>
+                A result is the neuron records and what was sent, not the outputs. In a group larger
+                than its quorum the first results win and the others are taken, so record outputs on
+                a replica of a group that needs all its votes, or of a group of one.
+              </>,
+            ],
+            [
+              <>
+                <Code>--record-nodes</Code> must lie inside the replica's shard; without it the
+                whole shard is recorded.
+              </>,
+              <>A replica holds only its shard.</>,
+            ],
+          ]}
+        />
       </Section>
       <Section id="together" title={title('together')} tags={['built', 'run']}>
         <P>
@@ -345,19 +429,34 @@ export function Run() {
             ],
             [
               <>
-                The parts are held in RAM; each gets an equal share of the budgets. A set that needs
-                the <Code>file</Code> tier is refused.
+                Each part gets an equal share of the budgets and is planned on its own (
+                <Ref to="plan" />
+                ), so the parts of one run can be in different tiers.
               </>,
-              <>Signals cross between parts in every tick, so all of them are needed at once.</>,
+              <>
+                Signals cross between parts in every tick, so all of them are on the GPU's side of
+                the run at once: their inboxes, and one chunk each.
+              </>,
             ],
             [
               <>
-                The files are only read until every tick has run, then overwritten one after the
-                other.
+                A part in the <Code>gpu</Code> or <Code>ram</Code> tier is only read until every
+                tick has run. Then these files are overwritten, one after the other.
               </>,
               <>
                 A run killed between two of those writes leaves the parts at different ticks, which
                 the next run refuses.
+              </>,
+            ],
+            [
+              <>
+                A part in the <Code>file</Code> tier is changed by every tick, a chunk at a time. It
+                is marked "being written" before the first tick, with a warning, and made whole
+                (inboxes, tick count, status) first of all when the ticks are done.
+              </>,
+              <>
+                Its file is whole only between two ticks. A crash or a second Ctrl-C inside the run
+                leaves every such part corrupted, and the message names them.
               </>,
             ],
             [
@@ -398,6 +497,8 @@ spikke p1.bin --ticks 1000 --manifest run.manifest --identity 1a.key    # or on 
         <Pre>{`network 0000000000000abc      # the network id of the shard files
 quorum 2                      # equal results that commit a tick; 1 if left out
 checkpoint 1000               # ticks between writes of the files; only at the end if left out
+log 200                       # ticks whose votes and signals are kept for a replica that rejoins; 4 if left out
+retries 1                     # times a tick without a quorum is computed again; 0 if left out
 replica 0a 0 fra.example.net:7000 ed25519:…    # NAME SHARD ADDRESS KEY
 replica 0b 0 iad.example.net:7000 ed25519:…
 replica 0c 0 partner.example.org:7000 ed25519:…
@@ -410,10 +511,11 @@ shard 1 quorum 1              # a quorum of its own for one shard`}</Pre>
           </li>
           <li>
             <b>Vote.</b> A replica that finished signs a vote with its key: the digest of its
-            result. The result is three things: the signals to each other shard (sorted and summed
-            per neuron and channel, then SHA-256), the neuron records after the tick, and what the
-            shard's own synapses sent. The last two are sums the GPU computes during the tick (
-            <Ref to="shader" />
+            result. The result is four things: the signals to each other shard (sorted and summed
+            per neuron and channel, then SHA-256), the neuron records after the tick, what the
+            shard's own synapses sent, and the synapse records after the tick (of a model that
+            doesn't learn: zeros, the same for everyone). The last three are sums the GPU computes
+            during the tick (<Ref to="shader" />
             ), so no record has to come back to the host for a vote.
           </li>
           <li>
@@ -458,13 +560,26 @@ shard 1 quorum 1              # a quorum of its own for one shard`}</Pre>
             ],
             [
               <>A replica voted something else than what was committed</>,
-              <>It is told so, and takes the committed result the same way.</>,
+              <>
+                It is told so, and takes the committed result: only the blocks that differ from its
+                own (below).
+              </>,
             ],
             [
               <>Every replica of a shard voted and no quorum agrees</>,
               <>
-                The tick can never be committed: every replica stops with the votes it holds, and no
-                file is written. While replicas are only missing, the others wait.
+                With <Code>retries</Code> in the manifest, every replica of the shard computes the
+                tick again from the records before it (below). Without, or when the last attempt
+                gives no quorum either, the tick can never be committed: every replica stops with
+                the votes it holds, and no file is written. While replicas are only missing, the
+                others wait.
+              </>,
+            ],
+            [
+              <>A replica joins a run whose other replicas are ticks ahead</>,
+              <>
+                It computes the ticks it missed itself, from the log of the others (below). When the
+                log doesn't reach back to its tick, it takes the group's latest result.
               </>,
             ],
             [
@@ -473,13 +588,219 @@ shard 1 quorum 1              # a quorum of its own for one shard`}</Pre>
             ],
           ]}
         />
+        <H3>Taking a result: only the blocks that differ</H3>
+        <P>
+          The digest of a tick is made of sums per block of 1024 neurons (<Ref to="shader" />
+          ), so two results can be compared block by block without their records. A replica that
+          takes a result while it holds one of its own (it computed the tick, and its vote lost)
+          asks for the other replica's digest words first, checks that they are the ones the
+          committed vote names, and then asks only for the bytes of the blocks whose words differ
+          from its own: neuron records, inboxes and, in a model that learns, synapses, each on its
+          own. What it ends up with is checked whole against the committed vote, as any result
+          taken; if that fails, it takes the whole result.
+        </P>
+        <ul>
+          <li>
+            A replica keeps the result of a tick for the others when one of its group voted for
+            another result, so the one that lost finds a result of the <i>same</i> tick to compare
+            with. Against a later tick every block of neuron records differs, since every version
+            byte went up.
+          </li>
+          <li>
+            A replica that joins with only its file, or runs <Code>spikke sync</Code>, holds no
+            result to compare and takes the whole one.
+          </li>
+          <li>
+            The line a replica prints when it ends says how much came:{' '}
+            <Code>
+              1 result(s) taken from other replicas (5.7 KB of their 7.0 KB over the link)
+            </Code>
+            .
+          </li>
+        </ul>
+        <H3>Computing a tick again</H3>
+        <P>
+          <Code>retries N</Code> in the manifest (0 to 8, 0 if left out) lets a shard get past a
+          one-off fault: a result that came out wrong once on one machine. Every vote carries the{' '}
+          <b>attempt</b> it is of, signed with the rest. Attempt 0 counts first. It is <i>dead</i>{' '}
+          when its votes can't give a quorum any more: the largest group of equal votes, plus every
+          replica that hasn't voted, is smaller than the quorum. Then every replica of the shard
+          puts back the records the tick started from, computes it again and votes as attempt 1, and
+          so on up to <Code>N</Code>.
+        </P>
+        <ul>
+          <li>
+            A dead attempt stays dead and a committed one stays committed whatever votes come later,
+            so every replica that holds the same votes counts the same attempt. A vote for a later
+            attempt doesn't count while an earlier one can still commit.
+          </li>
+          <li>
+            One vote per replica and attempt: two different ones for the same attempt are evidence
+            and stop the run, as before.
+          </li>
+          <li>
+            The cost: with <Code>retries</Code> set, a replica copies its neuron records (and the
+            synapses of a model that learns) before every tick, which also means reading them back
+            from the GPU every tick when the shard is one chunk.
+          </li>
+          <li>
+            It clears faults, not differences that come back: replicas whose GPUs disagree on the
+            model's arithmetic disagree again, and the run stops after the last attempt.
+          </li>
+        </ul>
+        <H3>The log, and rejoining from it</H3>
+        <P>
+          Every replica keeps the votes of every shard, and the signals between shards it sent or
+          took, for the last <Code>log</Code> ticks it completed (4 if the manifest says nothing).
+          That is all a replica of the same shard needs to compute those ticks itself. A replica
+          that joins a run under way, with a file that is some ticks behind, does so: for each tick
+          it missed it asks for the committed votes, computes the tick, compares its result with the
+          committed one, and takes the signals of the other shards as at any barrier, checked
+          against their votes. It waits for nobody, so it catches up as fast as it computes.
+        </P>
+        <ul>
+          <li>
+            When the log doesn't reach back to the replica's tick, or its result of a missed tick
+            isn't the committed one, it takes the group's latest result instead, as before.
+          </li>
+          <li>
+            It stays in this mode until it reaches a tick the others haven't committed yet. After
+            that it is a replica like the others; one that is merely slower than its group still
+            takes the group's result of a tick committed before it got there.
+          </li>
+          <li>
+            The cost of a long log is memory: the signals between shards of that many ticks, in
+            every replica. A log as long as the checkpoint interval lets a replica restart from its
+            last written file without taking any state.
+          </li>
+          <li>
+            The closing line counts them: <Code>6 tick(s) computed from the log</Code>.
+          </li>
+        </ul>
+        <H3>A replica whose shard doesn't fit in RAM</H3>
+        <P>
+          A replica plans like any run (<Ref to="plan" />
+          ). In the <Code>gpu</Code> and <Code>ram</Code> tiers it holds its shard in memory and
+          writes its file only at barriers. When the shard doesn't fit the RAM budget it runs in the{' '}
+          <Code>file</Code> tier, and three things are different:
+        </P>
+        <DataTable
+          head={[<>What</>, <>In the file tier</>]}
+          rows={[
+            [
+              <>The file</>,
+              <>
+                Every tick reads it and writes it back, chunk by chunk, so it is marked "being
+                written" from the first tick on. A write at a barrier (a checkpoint, the end of the
+                run, the tick a Ctrl-C stopped at) adds the inboxes and the tick count and marks it
+                complete; the next tick marks it again. A replica that stops in between leaves its
+                file "being written", and <Code>spikke sync</Code> repairs it.
+              </>,
+            ],
+            [
+              <>A result another replica asks for</>,
+              <>
+                Is a copy of the neuron records (and of the synapses of a model that learns) in a
+                file beside the shard, made at the barrier when somebody asked or disagreed. The
+                copy has no name, so it is gone with the run, and it needs that much free disk
+                space; if it can't be made, the replica says so and keeps none.
+              </>,
+            ],
+            [
+              <>A result it takes</>,
+              <>
+                Goes straight into its file, the blocks that differ or all of them, and is then read
+                back and compared with the digest words the committed votes name. Until that check
+                passes, the file holds nothing the replica goes on from.
+              </>,
+            ],
+            [
+              <>The monitor</>,
+              <>Shows its state and its traffic, not its records, as for any run in this tier.</>,
+            ],
+            [
+              <>
+                <Code>retries</Code>
+              </>,
+              <>
+                Refused: computing a tick again needs the records before it, which this tier has no
+                room for.
+              </>,
+            ],
+          ]}
+        />
+        <H3>Changing the replicas while the run goes on</H3>
+        <P>
+          A run can go on with another manifest from a tick on: more replicas, fewer, other quorums,
+          another checkpoint interval. The new manifest is an ordinary one with one more line,{' '}
+          <Code>from TICK</Code>, the tick count it holds from. It reaches a running replica as the
+          file <Code>MANIFEST.next</Code> beside the manifest the replica was started with, and in
+          no other way: nothing that comes over the link, and no request of the monitor, can change
+          who takes part in a run. Whoever can write that file on a machine is whoever started the
+          replica there.
+        </P>
+        <Pre>{`# run.manifest.next, on every machine of the run
+network 0000000000000abc
+replica 0a 0 fra.example.net:7000 ed25519:…
+replica 0b 0 iad.example.net:7000 ed25519:…     # new
+replica 1a 1 fra.example.net:7001 ed25519:…
+shard 0 quorum 2
+log 200
+from 5000                                       # holds from tick count 5000`}</Pre>
+        <ol>
+          <li>
+            Between two ticks a replica looks for the file. One it can follow it shows in its
+            status; one it can't it refuses on stderr, once, with the reason (another network or
+            shard count, no <Code>from</Code> line, a tick it is past already, another name, shard
+            or address for itself, <Code>retries</Code> for a replica in the file tier).
+          </li>
+          <li>
+            When its tick count reaches <Code>from</Code>, it starts no tick until every replica
+            that is in both manifests shows the same next manifest. So no tick is ever computed
+            under two manifests. A replica that wasn't given the file holds the others up, and they
+            say which one every ten seconds.
+          </li>
+          <li>
+            Then it replaces the manifest and the link in one step: from that tick on it accepts the
+            keys of the new manifest and counts its quorums.
+          </li>
+          <li>
+            A replica the new manifest doesn't list writes its file and ends:{' '}
+            <Code>it leaves the run</Code>.
+          </li>
+          <li>
+            A new replica is started with the new manifest (
+            <Code>--manifest run.manifest.next</Code>
+            ). A manifest with a <Code>from</Code> line starts no run of its own: the replica waits
+            until the others have changed over, and joins like any late replica.
+          </li>
+        </ol>
+        <ul>
+          <li>
+            Ticks from before <Code>from</Code> are still judged by the manifest that held then: its
+            replicas, its quorums. A running replica remembers it. A new replica finds it as the
+            file beside its own without <Code>.next</Code>, so give it both, as every other machine
+            has them; with only the new one it can't check a result from before the change.
+          </li>
+          <li>
+            Every replica keeps the result of the last tick under the old manifest for the ones that
+            join, so a new replica whose vote the new quorum needs (2 of 2, say) can take that
+            result, compute tick <Code>from</Code> and vote. The run waits for it at that tick.
+          </li>
+          <li>The space, the shard count and the network can't change: those are other files.</li>
+          <li>
+            For the next start of the run, use the new manifest as the manifest; the{' '}
+            <Code>from</Code> line may stay.
+          </li>
+        </ul>
         <H3>Start, stop and the files</H3>
         <P>
           A run starts when every shard has its quorum of replicas at the same tick; it waits up to
           10 seconds for replicas that aren't up yet. A replica started later joins: it takes the
-          result of the latest committed tick from its group. Every replica writes its file in place
-          when the run ends and every <Code>checkpoint</Code> ticks, always at a barrier and with
-          the status flag set first (<Ref to="safety" />
+          result of the latest committed tick from its group, or computes the ticks it missed from
+          the log (above). Every replica writes its file in place when the run ends and every{' '}
+          <Code>checkpoint</Code> ticks, always at a barrier and with the status flag set first (
+          <Ref to="safety" />
           ).
         </P>
         <P>
@@ -491,17 +812,16 @@ shard 1 quorum 1              # a quorum of its own for one shard`}</Pre>
           <Code>spikke sync PATH --manifest … --identity …</Code> brings a shard file, also one left
           "being written", to the latest committed tick of a run under way without computing: neuron
           records and inboxes come from the replicas of its shard and are checked against their
-          votes; the synapses, which no tick changes, stay.
+          votes. The synapses stay as they are, unless the votes say the model learns: then they
+          come and are checked the same way.
         </P>
         <Soft>
-          Limits of what is built: a replica holds its shard in RAM (no <Code>file</Code> tier);
-          every question is a connection of its own, so a tick costs a few TLS handshakes per
-          replica; a result is taken whole (every neuron record and inbox of the shard), and only
-          while a replica of the group still holds it, so one that is always much slower than its
-          group never catches up; a tick without a quorum is not computed again; a run killed while
-          its files are written can leave shards at different ticks, and a shard with no file at the
-          latest tick can't be restored from the others; replicas take no <Code>--input</Code> and
-          make no <Code>--record</Code>.
+          Limits of what is built: <Code>spikke sync</Code> holds the shard it brings in RAM; every
+          question is a connection of its own, so a tick costs a few TLS handshakes per replica; a
+          result is taken only while a replica of the group still holds it, so one that is always
+          much slower than its group never catches up; a run killed while its files are written can
+          leave shards at different ticks, and a shard with no file at the latest tick can't be
+          restored from the others.
         </Soft>
       </Section>
     </>

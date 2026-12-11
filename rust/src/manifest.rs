@@ -9,6 +9,9 @@
 //! network 0000000000000abc      # the network id of the shard files
 //! quorum 2                      # equal results that commit a tick; 1 if left out
 //! checkpoint 1000               # ticks between writes of the files; only at the end if left out
+//! log 100                       # ticks whose votes and signals stay for replicas that are behind; 4 if left out
+//! from 5000                     # only in a manifest that takes over a run under way: the tick it holds from
+//! retries 1                     # times a tick without a quorum is computed again; 0 if left out
 //! replica 0a 0 fra.example.net:7000 ed25519:…    # NAME SHARD ADDRESS KEY
 //! replica 0b 0 iad.example.net:7000 ed25519:…
 //! replica 1a 1 fra.example.net:7001 ed25519:…
@@ -22,6 +25,15 @@ use crate::digest::{self, Hash};
 use crate::gpu;
 use crate::identity::PublicKey;
 use crate::link::{self, Peer};
+use crate::vote::Rule;
+
+/// The most `retries` a manifest can ask for: a fault that comes back this often isn't one a
+/// new computation clears.
+const MAX_RETRIES: u32 = 8;
+
+/// The `log` of a manifest that sets none, and the longest it can ask for.
+const DEFAULT_LOG: u64 = 4;
+const MAX_LOG: u64 = 1 << 20;
 
 /// One replica of the run.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,6 +55,15 @@ pub struct Manifest {
     pub network: u64,
     /// Ticks between two writes of the files; 0 writes them only when the run ends.
     pub checkpoint: u64,
+    /// Times a tick whose votes can't give a quorum is computed again by every replica of its
+    /// shard; 0 = never, the run stops.
+    pub retries: u32,
+    /// Ticks whose votes and signals between shards every replica keeps after it completed
+    /// them: what a replica that is behind computes the ticks it missed from.
+    pub log: u64,
+    /// The tick count this manifest holds from, when it takes over a run that another manifest
+    /// started (see `replica.rs`); 0 for the manifest a run starts with.
+    pub from: u64,
     /// Every replica, in the order of shard and then name.
     pub replicas: Vec<Replica>,
     /// The quorum of each shard: `quorums[k]` equal votes commit a tick of shard `k`.
@@ -56,6 +77,9 @@ impl Manifest {
         let mut network: Option<u64> = None;
         let mut quorum: Option<u32> = None;
         let mut checkpoint: Option<u64> = None;
+        let mut retries: Option<u32> = None;
+        let mut log: Option<u64> = None;
+        let mut from: Option<u64> = None;
         let mut replicas: Vec<Replica> = Vec::new();
         let mut own_quorums: BTreeMap<u32, u32> = BTreeMap::new();
         for (number, line) in text.lines().enumerate() {
@@ -85,6 +109,45 @@ impl Manifest {
                     })?;
                     if checkpoint.replace(ticks).is_some() {
                         return Err(twice("the checkpoint").into());
+                    }
+                }
+                ["from", tick] => {
+                    let tick: u64 =
+                        tick.parse().ok().filter(|&tick| tick > 0).ok_or_else(|| {
+                            format!("{place}: from takes a tick count from 1, got '{tick}'")
+                        })?;
+                    if from.replace(tick).is_some() {
+                        return Err(twice("the tick it holds from").into());
+                    }
+                }
+                ["log", ticks] => {
+                    let ticks: u64 = ticks
+                        .parse()
+                        .ok()
+                        .filter(|ticks| (1..=MAX_LOG).contains(ticks))
+                        .ok_or_else(|| {
+                            format!(
+                                "{place}: log takes a number of ticks from 1 to {MAX_LOG}, got \
+                                 '{ticks}'"
+                            )
+                        })?;
+                    if log.replace(ticks).is_some() {
+                        return Err(twice("the log").into());
+                    }
+                }
+                ["retries", times] => {
+                    let times: u32 = times
+                        .parse()
+                        .ok()
+                        .filter(|&times| times <= MAX_RETRIES)
+                        .ok_or_else(|| {
+                            format!(
+                                "{place}: retries takes a number from 0 to {MAX_RETRIES}, got \
+                                 '{times}'"
+                            )
+                        })?;
+                    if retries.replace(times).is_some() {
+                        return Err(twice("the retries").into());
                     }
                 }
                 ["shard", shard, "quorum", count] => {
@@ -131,7 +194,7 @@ impl Manifest {
                 }
                 _ => {
                     return Err(format!(
-                        "{place}: expected 'network ID', 'quorum Q', 'checkpoint TICKS', \
+                        "{place}: expected 'network ID', 'quorum Q', 'checkpoint TICKS', 'retries N', 'log TICKS', 'from TICK', \
                          'replica NAME SHARD ADDRESS KEY' or 'shard K quorum Q', got '{line}'"
                     )
                     .into());
@@ -174,6 +237,9 @@ impl Manifest {
         Ok(Manifest {
             network,
             checkpoint: checkpoint.unwrap_or(0),
+            retries: retries.unwrap_or(0),
+            log: log.unwrap_or(DEFAULT_LOG),
+            from: from.unwrap_or(0),
             replicas,
             quorums,
         })
@@ -189,6 +255,16 @@ impl Manifest {
     #[must_use]
     pub fn quorum(&self, shard: u32) -> usize {
         self.quorums[shard as usize] as usize
+    }
+
+    /// How the ticks of `shard` are committed.
+    #[must_use]
+    pub fn rule(&self, shard: u32) -> Rule {
+        Rule {
+            quorum: self.quorum(shard),
+            size: self.group(shard).count(),
+            retries: self.retries,
+        }
     }
 
     /// The replicas of `shard`.
@@ -226,8 +302,8 @@ impl Manifest {
     #[must_use]
     pub fn hash(&self) -> Hash {
         let mut text = format!(
-            "spikke manifest 1\n{:016x}\n{}\n",
-            self.network, self.checkpoint
+            "spikke manifest 2\n{:016x}\n{}\n{}\n{}\n{}\n",
+            self.network, self.checkpoint, self.retries, self.log, self.from
         );
         for (shard, quorum) in self.quorums.iter().enumerate() {
             let _ = writeln!(text, "shard {shard} quorum {quorum}");
@@ -265,7 +341,7 @@ mod tests {
 
     fn text() -> String {
         format!(
-            "# two shards\nnetwork abc\nquorum 2\ncheckpoint 100\n\
+            "# two shards\nnetwork abc\nquorum 2\ncheckpoint 100\nretries 2\n\
              replica 1a 1 127.0.0.1:7003 {}\n\
              replica 0b 0 127.0.0.1:7002 {} # second\n\
              replica 0a 0 127.0.0.1:7001 {}\n\
@@ -283,6 +359,19 @@ mod tests {
         let manifest = Manifest::parse(&text()).expect("manifest");
         assert_eq!(manifest.network, 0xabc);
         assert_eq!(manifest.checkpoint, 100);
+        let rule = manifest.rule(0);
+        assert_eq!((rule.quorum, rule.size, rule.retries), (2, 3, 2));
+        assert!(Manifest::parse(&text().replace("retries 2", "retries 9")).is_err());
+        assert_eq!(manifest.log, 4);
+        let longer = Manifest::parse(&format!("{}log 50\n", text())).expect("manifest");
+        assert_eq!(longer.log, 50);
+        assert_ne!(longer.hash(), manifest.hash());
+        assert!(Manifest::parse(&format!("{}log 0\n", text())).is_err());
+        assert_eq!(manifest.from, 0);
+        let later = Manifest::parse(&format!("{}from 70\n", text())).expect("manifest");
+        assert_eq!(later.from, 70);
+        assert_ne!(later.hash(), manifest.hash());
+        assert!(Manifest::parse(&format!("{}from 0\n", text())).is_err());
         assert_eq!(manifest.shards(), 2);
         assert_eq!((manifest.quorum(0), manifest.quorum(1)), (2, 1));
         let names: Vec<&str> = manifest.replicas.iter().map(|r| r.name.as_str()).collect();

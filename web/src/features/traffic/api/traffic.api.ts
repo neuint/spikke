@@ -1,5 +1,5 @@
 import { monitorApi } from '@core/api';
-import type { Traffic } from '@domain/traffic';
+import type { Traffic, TrafficHistory } from '@domain/traffic';
 
 export type TrafficRequest = {
   /** The machine that holds the replica. */
@@ -13,7 +13,11 @@ export const trafficApi = monitorApi.injectEndpoints({
       query: ({ machine, replicaName }) =>
         `replicas/${encodeURIComponent(replicaName)}/traffic?machine=${encodeURIComponent(machine)}`,
     }),
+    getTrafficHistory: build.query<TrafficHistory, TrafficRequest>({
+      query: ({ machine, replicaName }) =>
+        `replicas/${encodeURIComponent(replicaName)}/traffic?history=minutes&machine=${encodeURIComponent(machine)}`,
+    }),
   }),
 });
 
-export const { useGetTrafficQuery } = trafficApi;
+export const { useGetTrafficQuery, useGetTrafficHistoryQuery } = trafficApi;

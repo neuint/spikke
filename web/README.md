@@ -1,7 +1,8 @@
 # spikke web
 
 The page that `spikke monitor` serves: the machines the monitor reaches, the networks their
-files make up, the replicas with their traffic, a whole network drawn in its space (4 and 5
+files make up, the replicas with their traffic (the last 30 seconds, and by the minute for a
+day) and what happened in their runs, a whole network drawn in its space (4 and 5
 dimensions projected into 3) whichever machines hold its shards, and any range of neurons,
 synapses, inboxes and outputs as bytes. Design: `../docs/architecture/web-monitor-proposal.html`.
 
@@ -41,8 +42,9 @@ npm start            # then open http://localhost:3000/?token=<the token the mon
 src/
   app/            entry point, providers, routing
   pages/          Machine, Network, Bytes: one folder per route
-  features/       listReplicas, traffic, readBytes, byteInspector, spaceView
-  domain/         space (positions, projection), record (layout, decoding), replica, traffic
+  features/       listMachines, listReplicas, traffic, events, readBytes, byteInspector, spaceView
+  domain/         space (positions, projection), record (layout, decoding), replica, network,
+                  traffic, event
   designSystem/   @neuint/system-ui re-exported as @ds, plus the tokens the app's own layout uses
   shared/         formatting helpers
   core/           store, the monitor API and its example-data stand-in, routes, page layout

@@ -9,7 +9,7 @@
 
 use aws_lc_rs::digest::{self, SHA256};
 
-use crate::format::{INBOX_VALUE_BYTES, NODE_BYTES};
+use crate::format::{EDGE_INFO_BYTES, INBOX_VALUE_BYTES, NODE_BYTES};
 
 /// Nodes summed into one block; `DIGEST_BLOCK_SIZE` in `shaders/constants.wesl`.
 pub const BLOCK_NODES: u64 = 1024;
@@ -26,6 +26,7 @@ pub type Hash = [u8; HASH_BYTES];
 /// What starts the hash of a node record and of a node's inbox; the same in `graph.wesl`.
 const NODE_SALT: u32 = 0x6E6F_6465;
 const INBOX_SALT: u32 = 0x696E_626F;
+const EDGE_SALT: u32 = 0x6564_6765;
 
 /// `mix` of `shaders/api.wesl`.
 #[must_use]
@@ -44,11 +45,14 @@ pub fn block_count(nodes: u64) -> u64 {
     nodes.div_ceil(BLOCK_NODES)
 }
 
+/// Families of blocks in the GPU's digest buffer: node records, inboxes, edges.
+pub const FAMILIES: usize = 3;
+
 /// Bytes of the GPU's digest buffer for a file of `nodes` nodes: the node blocks, then the
-/// inbox blocks.
+/// inbox blocks, then the edge blocks (zeros unless the model learns).
 #[must_use]
 pub fn buffer_bytes(nodes: u64) -> u64 {
-    2 * block_count(nodes) * (BLOCK_WORDS * size_of::<u32>()) as u64
+    FAMILIES as u64 * block_count(nodes) * (BLOCK_WORDS * size_of::<u32>()) as u64
 }
 
 fn add(words: &mut [u32], node: usize, h: u32) {
@@ -68,17 +72,23 @@ fn word_at(bytes: &[u8], at: usize) -> u32 {
 /// The digest words of a file's node section: what `tick` sums for the same records.
 #[must_use]
 pub fn node_words(nodes: &[u8]) -> Vec<u32> {
-    let node_bytes = NODE_BYTES as usize;
-    let count = nodes.len() / node_bytes;
+    let count = nodes.len() / NODE_BYTES as usize;
     let mut words = vec![0u32; block_count(count as u64) as usize * BLOCK_WORDS];
-    for (n, record) in nodes.chunks_exact(node_bytes).enumerate() {
+    add_node_words(&mut words, 0, nodes);
+    words
+}
+
+/// Adds the node records `nodes`, the first of which is record `first` of the file, to the
+/// node blocks `words` of the whole file: [`node_words`] a piece at a time.
+pub fn add_node_words(words: &mut [u32], first: usize, nodes: &[u8]) {
+    let node_bytes = NODE_BYTES as usize;
+    for (n, record) in (first..).zip(nodes.chunks_exact(node_bytes)) {
         let mut h = mix(mix(NODE_SALT, n as u32), u32::from(record[0]));
         for at in (1..node_bytes).step_by(4) {
             h = mix(h, word_at(record, at));
         }
-        add(&mut words, n, h);
+        add(words, n, h);
     }
-    words
 }
 
 /// The digest words of a file's inboxes, `channels` values per node: what `seal` sums.
@@ -95,6 +105,52 @@ pub fn inbox_words(inboxes: &[u8], channels: u32) -> Vec<u32> {
         add(&mut words, n, h);
     }
     words
+}
+
+/// The digest words of a file's edge section, `edges_per_node` records of `edge_bytes` bytes per
+/// node: what `tick` sums for the same records when the model learns. Covers where each edge
+/// leads, its version and its info bytes.
+#[must_use]
+pub fn edge_words(edges: &[u8], edges_per_node: u32, edge_bytes: u64) -> Vec<u32> {
+    let per_node = edges_per_node as usize * edge_bytes as usize;
+    let count = edges.len().checked_div(per_node).unwrap_or(0);
+    let mut words = vec![0u32; block_count(count as u64) as usize * BLOCK_WORDS];
+    add_edge_words(&mut words, 0, edges, edges_per_node, edge_bytes);
+    words
+}
+
+/// Adds the edge records `edges` of whole nodes, the first of which is node `first` of the
+/// file, to the edge blocks `words` of the whole file: [`edge_words`] a piece at a time.
+pub fn add_edge_words(
+    words: &mut [u32],
+    first: usize,
+    edges: &[u8],
+    edges_per_node: u32,
+    edge_bytes: u64,
+) {
+    let edge_bytes = edge_bytes as usize;
+    let per_node = edges_per_node as usize * edge_bytes;
+    if per_node == 0 {
+        return;
+    }
+    let info_at = edge_bytes - EDGE_INFO_BYTES as usize;
+    for (n, records) in (first..).zip(edges.chunks_exact(per_node)) {
+        let mut h = mix(EDGE_SALT, n as u32);
+        for record in records.chunks_exact(edge_bytes) {
+            let mut to = [0u32; 5];
+            for (coordinate, bytes) in to.iter_mut().zip(record[1..info_at].chunks_exact(2)) {
+                *coordinate = u32::from(u16::from_le_bytes([bytes[0], bytes[1]]));
+            }
+            h = mix(h, to[0] | (to[1] << 16));
+            h = mix(h, to[2] | (to[3] << 16));
+            h = mix(h, to[4]);
+            let info = &record[info_at..];
+            let first_word = [record[0], info[0], info[1], info[2]];
+            h = mix(h, u32::from_le_bytes(first_word));
+            h = mix(h, u32::from(info[3]) | (u32::from(info[4]) << 8));
+        }
+        add(words, n, h);
+    }
 }
 
 /// SHA-256 of `parts`, one after the other.

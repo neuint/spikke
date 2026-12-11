@@ -60,20 +60,33 @@ export function Content() {
             : a replica asks the members of a group in turn.
           </li>
           <li>
-            A replica that lost a tick, or computed a result that wasn't committed, takes the whole
-            result (records and next inbox) from its group and checks the digest words against the
-            committed vote. There is no <Code>DELTA</Code> and no cancel flag inside a tick.
+            A replica that lost a tick, or computed a result that wasn't committed, takes the result
+            (records and next inbox) from its group and checks the digest words against the
+            committed vote. One that holds a result of its own takes only the blocks whose digest
+            words differ: there is no <Code>DELTA</Code> message, it asks for byte ranges. There is
+            no cancel flag inside a tick.
           </li>
           <li>
             A checkpoint is the file written every C ticks at a barrier; its full hash isn't voted
-            on, and there is no log of batches. <Code>spikke sync</Code> and a late replica take the
-            group's latest result, not a checkpoint plus a replay.
+            on. The log is the votes and batches of the last <Code>log</Code> ticks, not everything
+            since a checkpoint: a late replica computes the ticks it missed from it when it reaches
+            back to its file, and takes the group's latest result otherwise, as{' '}
+            <Code>spikke sync</Code> always does.
           </li>
           <li>
             A stop is agreed before it happens: the replica that got Ctrl-C asks everyone to hold,
             takes the highest tick anyone reached and tells all to stop there.
           </li>
-          <li>Relays (step 6) and the file tier for replicas aren't built.</li>
+          <li>
+            A tick without a quorum is computed again up to <Code>retries</Code> times, each attempt
+            with votes of its own, not once after a timeout.
+          </li>
+          <li>
+            Membership changes while a run goes on, without a vote on the manifest: the next
+            manifest names the tick it holds from, every operator gives it to their own replica as a
+            file, and no replica starts that tick before all that stay hold it.
+          </li>
+          <li>Relays (step 6) aren't built.</li>
         </ul>
       </Note>
       <Section id="s1" title="1. Requirements, as understood">

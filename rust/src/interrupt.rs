@@ -40,8 +40,9 @@ enum FileState {
     New(PathBuf),
     /// An existing file whose status still says "complete".
     Unchanged(PathBuf),
-    /// An existing file whose status says "being written".
-    Overwriting(PathBuf),
+    /// Existing files whose status says "being written": one, or the parts of a network that
+    /// are changed together.
+    Overwriting(Vec<PathBuf>),
     /// A file whose status was set back to "complete" at the end of the run.
     Complete(PathBuf),
 }
@@ -82,8 +83,10 @@ impl Shared {
                 ),
             },
             FileState::Unchanged(path) => eprintln!("interrupted: {} unchanged", path.display()),
-            FileState::Overwriting(path) => {
-                eprintln!("interrupted: {} is corrupted", path.display());
+            FileState::Overwriting(paths) => {
+                for path in paths {
+                    eprintln!("interrupted: {} is corrupted", path.display());
+                }
             }
             FileState::Complete(path) => eprintln!("interrupted: {} is complete", path.display()),
         }
@@ -202,7 +205,45 @@ impl Interrupt {
     /// forced quit says the file is corrupted.
     pub fn start_overwrite(&self, mark: impl FnOnce() -> gpu::Result<()>) -> gpu::Result<()> {
         self.change_file(mark, |state| match state {
-            FileState::Unchanged(path) => FileState::Overwriting(path),
+            FileState::Unchanged(path) => FileState::Overwriting(vec![path]),
+            other => other,
+        })
+    }
+
+    /// Runs `mark`, which sets the status of the existing file at `path` to "being written",
+    /// when several files are changed together: from then on a forced quit says that this file
+    /// is corrupted too.
+    pub fn start_overwrite_of(
+        &self,
+        path: &Path,
+        mark: impl FnOnce() -> gpu::Result<()>,
+    ) -> gpu::Result<()> {
+        self.change_file(mark, |state| {
+            let mut paths = match state {
+                FileState::Overwriting(paths) => paths,
+                _ => Vec::new(),
+            };
+            paths.push(path.to_path_buf());
+            FileState::Overwriting(paths)
+        })
+    }
+
+    /// Runs `mark`, which sets the status of the file at `path`, one of several changed
+    /// together, back to "complete"; a forced quit no longer names it.
+    pub fn complete_file_of(
+        &self,
+        path: &Path,
+        mark: impl FnOnce() -> gpu::Result<()>,
+    ) -> gpu::Result<()> {
+        self.change_file(mark, |state| match state {
+            FileState::Overwriting(mut paths) => {
+                paths.retain(|other| other != path);
+                if paths.is_empty() {
+                    FileState::Complete(path.to_path_buf())
+                } else {
+                    FileState::Overwriting(paths)
+                }
+            }
             other => other,
         })
     }
@@ -211,7 +252,11 @@ impl Interrupt {
     /// the file alone.
     pub fn complete_file(&self, mark: impl FnOnce() -> gpu::Result<()>) -> gpu::Result<()> {
         self.change_file(mark, |state| match state {
-            FileState::New(path) | FileState::Overwriting(path) => FileState::Complete(path),
+            FileState::New(path) => FileState::Complete(path),
+            FileState::Overwriting(mut paths) => match paths.pop() {
+                Some(path) => FileState::Complete(path),
+                None => FileState::None,
+            },
             other => other,
         })
     }

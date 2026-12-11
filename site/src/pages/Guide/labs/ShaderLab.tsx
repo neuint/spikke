@@ -72,7 +72,8 @@ export function ShaderLab() {
       </Controls>
       <Soft>
         Neuron version bytes, one box per neuron, grouped by the invocation that owns them. Below
-        each: its synapses, which a tick only reads.
+        each: its synapses, which a tick only reads (a model that learns writes them too, each
+        invocation its own).
       </Soft>
       <div className="invocations">
         {Array.from({ length: invocations }, (_, index) => index).map(invocation => {
