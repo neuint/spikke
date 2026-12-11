@@ -13,8 +13,7 @@ Three applications in one repository:
   interactive guide to everything that is built, from the space down to the shader. See
   "Documentation site" at the end.
 - `docs/`: what GitHub Pages serves (branch `main`, folder `/docs`). All of it is the build of
-  `site/`: `index.html`, `guide.html`, the four pages of `architecture/` (the overview and the
-  three proposals) and `static/`. Never edit it, and commit it with the change that made it.
+  `site/`: `index.html`, `guide.html` and `static/`. Never edit it, and commit it with the change that made it.
 
 ## Project
 
@@ -401,7 +400,7 @@ read the source for the reasoning.
 
 ## Web application
 
-`web/` is the page `spikke monitor` serves (see `docs/architecture/web-monitor-proposal.html`).
+`web/` is the page `spikke monitor` serves (the guide's "monitor" and "page" sections).
 `rust/build.rs` embeds `web/build` in the binary, so after a change to the page run
 `npm run build` and then build spikke again. `PUBLIC_MONITOR_URL` picks the data source: empty
 (the production build) asks the server that served the page; `mock` (the default of `npm start`
@@ -486,11 +485,8 @@ the drawings the library has no part for (byte rows, bars, lanes), in the librar
   `sections/nav.ts` (`GROUPS`) is the only list of sections and their order: numbers come from
   it, so write `title('id')` for a section's title and `<Ref to="id" />` for a pointer to it,
   never a number. Change the guide with the code it describes.
-- `src/pages/Architecture/<Page>/`: the overview and the three proposals. `Content.tsx` is the
-  text and the drawings (SVG, styled by the classes at the end of `site.css`), `figures.tsx` the
-  drawings a stepper lights up, `sims/` the interactive parts. The two animations of the
-  framework page (`network.ts`, `byteView.ts`) change their SVG directly, sixty times a second;
-  everything else is React. A new page needs an entry in `rsbuild.config.ts`.
+- `src/pages/Guide/labs/network.ts` (with `svg.ts`) changes its SVG directly, sixty times a
+  second; everything else is React. A new page needs an entry in `rsbuild.config.ts`.
 
 ```bash
 cd site

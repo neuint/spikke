@@ -1,5 +1,4 @@
-import { Code, DataTable, More, Note, Section } from '../../../components';
-import { Link } from '../../../ds';
+import { Code, DataTable, More, Section } from '../../../components';
 import { title } from './nav';
 import { Ref } from './Ref';
 
@@ -7,49 +6,7 @@ import { Ref } from './Ref';
 export function Reference() {
   return (
     <>
-      <Section id="planned" title={title('planned')} tags={['planned']}>
-        <Note tone="warning">
-          Nothing in the "planned" half of each line is code yet. Each line names the document in{' '}
-          <Code>docs/architecture/</Code> that describes it; those documents are proposals, and
-          where the code went another way, this guide says what was built.
-        </Note>
-        <DataTable
-          head={[<>Part</>, <>In short</>, <>Document</>]}
-          rows={[
-            [
-              <>More of the replica protocol</>,
-              <>
-                Built (<Ref to="replicas" />
-                ): replicas, votes, quorum, stop, sync (which needn't hold the shard in RAM), taking
-                only the blocks that differ, computing a tick again, the log, the <Code>file</Code>{' '}
-                tier, changing the replicas of a run, connections kept for many questions, and
-                replicas that pass questions on between two that can't reach each other, over up to
-                three of them. Planned: nothing more of it.
-              </>,
-              <Link href="architecture/replication-and-quorum-proposal.html">
-                replication-and-quorum-proposal
-              </Link>,
-            ],
-            [
-              <>More of the live monitor</>,
-              <>
-                Built (<Ref to="monitor" />
-                ): files, running replicas and runs of one process with their state, traffic by the
-                second and by the minute, events as they happen, records and outputs; the history
-                and the events of a file's last run when nothing runs it, which outlive a reboot and
-                follow a file that is moved. Planned: nothing more of it.
-              </>,
-              <Link href="architecture/web-monitor-proposal.html">web-monitor-proposal</Link>,
-            ],
-            [
-              <>All of it on one page</>,
-              <>How the planned parts fit the built ones.</>,
-              <Link href="architecture/architecture-overview.html">architecture-overview</Link>,
-            ],
-          ]}
-        />
-      </Section>
-      <Section id="cli" title={title('cli')} tags={['built']}>
+      <Section id="cli" title={title('cli')} tags={[]}>
         <DataTable
           head={[<>Command</>, <>Does</>]}
           rows={[
@@ -292,7 +249,7 @@ export function Reference() {
           </ul>
         </More>
       </Section>
-      <Section id="errors" title={title('errors')} tags={['built']}>
+      <Section id="errors" title={title('errors')} tags={[]}>
         <DataTable
           head={[<>Message contains</>, <>Cause</>, <>What to do</>]}
           rows={[
@@ -456,7 +413,7 @@ export function Reference() {
           ]}
         />
       </Section>
-      <Section id="modules" title={title('modules')} tags={['built']}>
+      <Section id="modules" title={title('modules')} tags={[]}>
         <DataTable
           head={[<>File</>, <>Level</>, <>Holds</>]}
           rows={[

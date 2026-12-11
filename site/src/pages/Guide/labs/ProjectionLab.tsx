@@ -132,6 +132,7 @@ export function ProjectionLab() {
       <Controls>
         <Field label="SPACE" value={text} onChange={change} />
         <Slider
+          size="small"
           className="w-l"
           label="Angle, degrees"
           min={0}

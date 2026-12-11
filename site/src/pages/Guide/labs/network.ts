@@ -1,5 +1,5 @@
-// A toy network of three instances running example model A: the algorithm of the proposal on
-// integers, and its drawing. One tick is computed at once and laid out on a timeline; a frame
+// A toy network in three shards with a leaky integrate-and-fire model: a tick as spikke runs
+// it, on integers, and its drawing. One tick is computed at once and laid out on a timeline; a frame
 // is then a function of the time inside the tick.
 
 import { along, ease, make, type Point } from './svg';
@@ -14,7 +14,7 @@ const THRESHOLD = 6;
 const INPUT_AMOUNT = 8;
 const INPUT_CHANCE = 0.5;
 const SEED = 99;
-/** How slow each instance is; the middle one is slower, to show the barrier. */
+/** How slow each shard is; the middle one is slower, to show the barrier. */
 const FACTOR = [1, 1.35, 1.15];
 const PANEL_X = [50, 340, 630];
 const PANEL_W = 260;
@@ -34,7 +34,7 @@ type Dot = {
   legs: Leg[];
   arrival: number;
   node?: SVGElement;
-  /** Set for a signal that crosses to another instance. */
+  /** Set for a signal that crosses to another shard. */
   crossing?: { from: number; to: number; inOutbox: number; inInbox: number; outInbox: number };
 };
 type Plan = {
@@ -287,7 +287,7 @@ export function mountNetwork(
         'text',
         { class: 't-title', x: x + 12, y: PANEL_Y + 20 },
         svg,
-        `instance ${k} of 3${k === 1 ? ' · slower' : ''}`,
+        `shard ${k} of 3${k === 1 ? ' · slower' : ''}`,
       );
       pillNodes[k] = PILLS.map((name, i) => {
         const px = x + 10 + i * 61;
@@ -319,7 +319,12 @@ export function mountNetwork(
       make('path', { class: 'wire dash', d: `M${inboxX(k)} ${TRAY_Y + TRAY_H}V${BUS_Y}` }, svg);
     }
     make('path', { class: 'bus', d: `M60 ${BUS_Y}H880` }, svg);
-    make('text', { class: 't-soft', x: 60, y: BUS_Y + 20 }, svg, 'TCP between the instances');
+    make(
+      'text',
+      { class: 't-soft', x: 60, y: BUS_Y + 20 },
+      svg,
+      'between the shards, at the barrier',
+    );
     barrierText = make(
       'text',
       { class: 't-vio', x: 880, y: BUS_Y + 20, 'text-anchor': 'end' },
@@ -327,7 +332,12 @@ export function mountNetwork(
       '',
     );
     make('text', { class: 't-soft', x: 4, y: PANEL_Y + 56 }, svg, 'inputs');
-    make('text', { class: 't-soft', x: 896, y: PANEL_Y + 56 }, svg, 'outputs');
+    make(
+      'text',
+      { class: 't-soft', x: 894, y: PANEL_Y + 56, style: 'font-size: 10px' },
+      svg,
+      'outputs',
+    );
     for (let n = 0; n < N; n++) {
       const x = neuronX(n);
       const y = neuronY(n);
@@ -414,7 +424,7 @@ export function mountNetwork(
       inboxText[k].textContent = inbox[k] ? `inbox · ${inbox[k]}` : 'inbox';
     }
     barrierText.textContent = atBarrier
-      ? `barrier: all signals of tick ${tick} delivered, everyone starts tick ${tick + 1}`
+      ? `barrier: all signals of tick ${tick} delivered, every shard starts tick ${tick + 1}`
       : '';
   }
 
@@ -444,7 +454,7 @@ export function mountNetwork(
         'text',
         { class: 't-soft', x: 4, y: top + k * PER * rowHeight + 25 },
         raster,
-        `instance ${k}`,
+        `shard ${k}`,
       );
     }
     const first = Math.max(0, history.length - HISTORY);
@@ -478,7 +488,7 @@ export function mountNetwork(
     drawRaster();
     report({
       tick,
-      stats: `${plan.firedCount} neurons had an output → ${plan.signals} signals, ${plan.crossed} of them to another instance (${plan.crossed * 16} bytes over TCP)`,
+      stats: `${plan.firedCount} neurons had an output → ${plan.signals} signals, ${plan.crossed} of them to another shard, through its outbox`,
     });
   }
 

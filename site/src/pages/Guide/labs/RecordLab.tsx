@@ -54,7 +54,6 @@ export function RecordLab() {
         <div className="bytes">
           {value.record.map((byte, at) => {
             const tone = at === 0 ? 't1' : at < toEnd ? 't3' : 't2';
-            const gap = at === 0 || (at < toEnd && at % 2 === 0) ? ' gap' : '';
             const title =
               at === 0
                 ? 'version'
@@ -62,7 +61,7 @@ export function RecordLab() {
                   ? `to: coordinate ${Math.floor((at - 1) / 2)}, ${at % 2 ? 'low' : 'high'} byte`
                   : `info byte ${at - toEnd}`;
             return (
-              <span key={at} className={tone + gap} title={title}>
+              <span key={at} className={tone} title={title}>
                 {hex2(byte)}
               </span>
             );

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { Controls, Lab, Out, prefersStill, Soft, useFrames } from '../../../../components';
-import { Button, Slider } from '../../../../ds';
+import { Controls, Lab, Out, prefersStill, Soft, useFrames } from '../../../components';
+import { Button, Slider } from '../../../ds';
 import { mountNetwork, type Network, type Report } from './network';
 
-/** A toy network of three instances running example model A, tick after tick. */
-export function NetworkSim() {
+/** A toy network in three shards run together, tick after tick: outboxes and the barrier. */
+export function NetworkLab() {
   const picture = useRef<SVGSVGElement>(null);
   const chart = useRef<SVGSVGElement>(null);
   const network = useRef<Network | null>(null);
@@ -25,7 +25,7 @@ export function NetworkSim() {
     }
   }, playing);
   return (
-    <Lab title="Watch it: the network">
+    <Lab title="Watch it: three shards run together">
       <Controls>
         <Button
           size="small"
@@ -48,6 +48,7 @@ export function NetworkSim() {
           Restart
         </Button>
         <Slider
+          size="small"
           className="w-m"
           label="Speed"
           min={0.25}
@@ -64,7 +65,7 @@ export function NetworkSim() {
           className="drawing"
           viewBox="0 0 940 500"
           role="img"
-          aria-label="Animated model of three instances"
+          aria-label="Three shards of one small network, tick after tick"
         />
       </div>
       <Out>{report.stats}</Out>

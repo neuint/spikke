@@ -15,7 +15,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@neuint/system-ui": "0.0.2",
+    "@neuint/system-ui": "0.0.3",
     "@reduxjs/toolkit": "2.16.0",
     "@vanilla-extract/css": "1.21.3",
     "clsx": "2.1.1",

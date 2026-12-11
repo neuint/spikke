@@ -130,7 +130,7 @@ export function HeaderLab() {
         ))}
       </div>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: pointing only previews what the field buttons above select. */}
-      <div className="bytes" onMouseLeave={() => setHovered(null)}>
+      <div className="bytes rows" onMouseLeave={() => setHovered(null)}>
         {header.bytes.map((byte, at) => {
           const index = HEADER_FIELDS.findIndex(item => at >= item.from && at < item.to);
           const state = picked === null ? '' : picked === index ? ' hot' : ' dim';
@@ -138,7 +138,7 @@ export function HeaderLab() {
             // biome-ignore lint/a11y/noStaticElementInteractions: as above.
             <span
               key={at}
-              className={`t${HEADER_FIELDS[index].tone}${state}${at % 4 === 3 ? ' gap' : ''}`}
+              className={`t${HEADER_FIELDS[index].tone}${state}`}
               title={`byte ${at}: ${HEADER_FIELDS[index].name}`}
               onMouseEnter={() => setHovered(index)}>
               {hex2(byte)}

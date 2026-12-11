@@ -9,7 +9,7 @@ import { Ref } from './Ref';
 export function Looking() {
   return (
     <>
-      <Section id="monitor" title={title('monitor')} tags={['built', 'looking']}>
+      <Section id="monitor" title={title('monitor')} tags={['looking']}>
         <P>
           <Code>spikke monitor PATH…</Code> serves a web page about graph files. It is a separate
           command, it <b>only reads</b>, and it never keeps a file locked between requests. It
@@ -271,7 +271,7 @@ press Ctrl-C to stop`}</Pre>
           ]}
         />
       </Section>
-      <Section id="link" title={title('link')} tags={['built', 'looking']}>
+      <Section id="link" title={title('link')} tags={['looking']}>
         <P>
           Monitors on different machines can show each other's files. They talk over a link where{' '}
           <b>both ends prove a key</b> and each accepts only the keys it was told about. There is no
@@ -336,7 +336,7 @@ spikke monitor net.0of2.bin --identity fra.key --listen 0.0.0.0:7701 --peers pee
           </li>
         </ul>
       </Section>
-      <Section id="stitch" title={title('stitch')} tags={['built', 'looking']}>
+      <Section id="stitch" title={title('stitch')} tags={['looking']}>
         <P>
           The page puts files together by network id: one readable part per shard, in the order of
           their neurons. On the page a neuron has one number in the whole network; in a request a
@@ -351,7 +351,7 @@ spikke monitor net.0of2.bin --identity fra.key --listen 0.0.0.0:7701 --peers pee
           part's file, on whichever machine has it.
         </P>
       </Section>
-      <Section id="page" title={title('page')} tags={['built', 'looking']}>
+      <Section id="page" title={title('page')} tags={['looking']}>
         <DataTable
           head={[<>Screen</>, <>Shows</>]}
           rows={[

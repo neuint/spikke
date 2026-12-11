@@ -1,4 +1,4 @@
-import { Code, DataTable, Note, P, Pre, Section, Soft, Tag } from '../../../components';
+import { Code, DataTable, Note, P, Pre, Section, Soft } from '../../../components';
 import { Link } from '../../../ds';
 import { Ladder } from '../labs/Ladder';
 import { title } from './nav';
@@ -8,14 +8,12 @@ import { Ref } from './Ref';
 export function Start() {
   return (
     <>
-      <Note tone="highlight" title="What is built and what is not">
-        Sections marked <Tag>built</Tag> describe code that is in this repository and tested.
-        Sections marked <Tag>planned</Tag> describe the design in <Code>docs/architecture/</Code>,
-        which is not code yet. Today spikke creates networks and runs ticks of a neuron model on
-        files larger than GPU memory and RAM, in one file or in shards, with the shards in one
-        process or in processes of their own on several machines, where several replicas of a shard
-        vote on every tick. It shows the files and the running replicas in a web page across
-        machines. What is still only planned is listed in <Ref to="planned" />.
+      <Note tone="highlight" title="What spikke does">
+        Everything in this guide is code in the repository, and tested. spikke creates networks and
+        runs ticks of a neuron model on files larger than GPU memory and RAM, in one file or in
+        shards, with the shards in one process or in processes of their own on several machines,
+        where several replicas of a shard vote on every tick. It shows the files and the running
+        replicas in a web page across machines.
       </Note>
       <Section id="levels" title={title('levels')} tags={[]}>
         <P>
@@ -87,7 +85,7 @@ export function Start() {
           ]}
         />
       </Section>
-      <Section id="quick" title={title('quick')} tags={['built']}>
+      <Section id="quick" title={title('quick')} tags={[]}>
         <Pre>{`cd rust
 cargo build --release
 ./target/release/spikke info                 # which GPUs can be used

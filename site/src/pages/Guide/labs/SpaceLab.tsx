@@ -130,6 +130,7 @@ export function SpaceLab() {
       <Controls>
         <Field label="SPACE" value={text} onChange={changeSpace} />
         <Slider
+          size="small"
           className="w-l"
           label={`Neuron index (0 to ${num(last)})`}
           min={0}

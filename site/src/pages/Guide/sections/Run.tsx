@@ -1,6 +1,9 @@
 import { Code, DataTable, H3, P, Pre, Section, Soft } from '../../../components';
 import { FlowLab } from '../labs/FlowLab';
+import { NetworkLab } from '../labs/NetworkLab';
 import { PlannerLab } from '../labs/PlannerLab';
+import { QuorumLab } from '../labs/QuorumLab';
+import { ReplicaLab } from '../labs/ReplicaLab';
 import { title } from './nav';
 import { Ref } from './Ref';
 
@@ -8,7 +11,7 @@ import { Ref } from './Ref';
 export function Run() {
   return (
     <>
-      <Section id="plan" title={title('plan')} tags={['built', 'run']}>
+      <Section id="plan" title={title('plan')} tags={['run']}>
         <P>
           A graph may be larger than GPU memory, and larger than RAM. Before touching anything,
           spikke decides (<Code>plan.rs</Code>, pure arithmetic) where the data lives during the run
@@ -91,7 +94,7 @@ export function Run() {
           <Code>ram</Code> and <Code>file</Code> tiers in tests and to hold back on large machines.
         </P>
       </Section>
-      <Section id="flow" title={title('flow')} tags={['built', 'run']}>
+      <Section id="flow" title={title('flow')} tags={['run']}>
         <P>
           There are two commands that run a job (create a new file, or run ticks of an existing one
           in place) and two ways the data moves (through RAM as a whole, or streamed from the file).
@@ -106,7 +109,7 @@ export function Run() {
           section and the matching range in the synapse section.
         </P>
       </Section>
-      <Section id="safety" title={title('safety')} tags={['built', 'run']}>
+      <Section id="safety" title={title('safety')} tags={['run']}>
         <P>
           Overwriting a user's file is the dangerous path, so the file itself says when it can't be
           trusted.
@@ -198,7 +201,7 @@ export function Run() {
           from there, and shards run together stop at the same tick.
         </P>
       </Section>
-      <Section id="feeds" title={title('feeds')} tags={['built', 'run']}>
+      <Section id="feeds" title={title('feeds')} tags={['run']}>
         <P>
           Three options connect a run to the outside: <Code>--input</Code> feeds signals in,{' '}
           <Code>--record</Code> writes down what the neurons hold after every tick, and{' '}
@@ -390,7 +393,7 @@ export function Run() {
           ]}
         />
       </Section>
-      <Section id="together" title={title('together')} tags={['built', 'run']}>
+      <Section id="together" title={title('together')} tags={['run']}>
         <P>
           Naming <b>every part</b> of a network (<Ref to="shards" />) runs the parts together in one
           process. The result is byte for byte what the whole network in one file gives; a test
@@ -417,6 +420,7 @@ export function Run() {
             <b>Only then does the tick end</b> in every part: the inboxes swap.
           </li>
         </ol>
+        <NetworkLab />
         <DataTable
           head={[<>Rule</>, <>Why</>]}
           rows={[
@@ -477,7 +481,7 @@ export function Run() {
           that check each other, see <Ref to="replicas" />.
         </P>
       </Section>
-      <Section id="replicas" title={title('replicas')} tags={['built', 'run']}>
+      <Section id="replicas" title={title('replicas')} tags={['run']}>
         <P>
           The shards of a network can each run in a process of their own, on one machine or on
           several, and a shard can run in several processes at once. One such process is a{' '}
@@ -534,6 +538,7 @@ shard 1 quorum 1              # a quorum of its own for one shard`}</Pre>
           gives; tests hold that for one replica per shard, for a slow replica, and for one that
           lies.
         </P>
+        <ReplicaLab />
         <DataTable
           head={[<>Case</>, <>What happens</>]}
           rows={[
@@ -588,6 +593,7 @@ shard 1 quorum 1              # a quorum of its own for one shard`}</Pre>
             ],
           ]}
         />
+        <QuorumLab />
         <H3>Taking a result: only the blocks that differ</H3>
         <P>
           The digest of a tick is made of sums per block of 1024 neurons (<Ref to="shader" />
@@ -799,8 +805,19 @@ from 5000                                       # holds from tick count 5000`}</
           lead from one to the other. A replica whose question to another gets no answer (the peer
           counts as down for a second, as always) asks each of the others to pass it on:
         </P>
-        <Pre>{`GET /replica/relay/1a/replica/batch?tick=7&from=1&to=0&offset=0&length=4096
-     └ asked of 2a ─┘└ the question for 1a, as it would be asked directly ┘`}</Pre>
+        <div className="parts">
+          <div className="t0">
+            <code>GET</code>
+          </div>
+          <div className="t2">
+            <code>/replica/relay/1a</code>
+            <small>asked of 2a</small>
+          </div>
+          <div className="t1">
+            <code>/replica/batch?tick=7&amp;from=1&amp;to=0&amp;offset=0&amp;length=4096</code>
+            <small>the question for 1a, as it would be asked directly</small>
+          </div>
+        </div>
         <ul>
           <li>
             <b>One hop, if it can.</b> The replica that is asked sends the question to the one it is
@@ -810,8 +827,23 @@ from 5000                                       # holds from tick count 5000`}</
           <li>
             <b>More hops, if it must.</b> A relay that can't reach the replica either passes the
             question on to a replica it hasn't been to, with where it has been in the question:
-            <Pre>{`GET /replica/relay/2a/via/0a,0b/replica/batch?tick=7&…
-     for 2a ─┘      └ asked by 0a, passed on by 0b: not to them again`}</Pre>
+            <div className="parts">
+              <div className="t0">
+                <code>GET</code>
+              </div>
+              <div className="t2">
+                <code>/replica/relay/2a</code>
+                <small>for 2a</small>
+              </div>
+              <div className="t3">
+                <code>/via/0a,0b</code>
+                <small>asked by 0a, passed on by 0b: not to them again</small>
+              </div>
+              <div className="t1">
+                <code>/replica/batch?tick=7&amp;…</code>
+                <small>the question</small>
+              </div>
+            </div>
             A relay never sends a question to a replica on that list, so it can't go in circles, and
             at most <b>three</b> replicas pass one question on (<Code>MAX_RELAYS</Code>): the list
             is only what the senders say, and the count bounds the way whatever it says. A way that

@@ -1,5 +1,5 @@
-// Helpers of the two animations of this page. They draw many small parts sixty times a second,
-// so they build and change the SVG directly instead of going through React.
+// Helpers of the network animation. It draws many small parts sixty times a second,
+// so it builds and changes the SVG directly instead of going through React.
 
 const NS = 'http://www.w3.org/2000/svg';
 

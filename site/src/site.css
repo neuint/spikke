@@ -151,31 +151,22 @@ body {
   color: var(--ink-soft);
   font-size: 13px;
 }
+/* The library's tables keep every cell on one line and scroll sideways, which suits data; here
+   most cells are sentences, so they wrap and the table stays as wide as the text. A word is
+   broken only when it alone is wider than its column. */
 .table-scroll {
-  overflow-x: auto;
   margin: 14px 0;
 }
-.table-scroll td {
+.main table th,
+.main table td {
+  white-space: normal;
+  overflow-wrap: break-word;
   vertical-align: top;
 }
-/* The library's tables never wrap, which suits data; here most cells are sentences. The first
-   column, a name, stays on one line. */
-.table-scroll td {
-  white-space: normal;
-}
-.table-scroll td:first-child {
-  white-space: nowrap;
-}
-.table-scroll td:last-child {
-  min-width: 26ch;
-}
-/* A long request or command in the first column breaks where it must, so the column beside it
-   keeps room for its sentences. Short names are narrower than this and stay on one line. */
-.table-scroll td:first-child code {
-  display: inline-block;
-  max-width: 48ch;
-  white-space: normal;
-  overflow-wrap: anywhere;
+.main table td code {
+  overflow-wrap: break-word;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 .lab {
   margin: 18px 0;
@@ -187,14 +178,29 @@ body {
   gap: 12px 16px;
   margin-bottom: 12px;
 }
+/* A field is as wide as its label when the label is the longer of the two, so a label is one
+   line. The input itself asks for no width and takes what its field has. */
+.controls .w-s,
+.controls .w-m,
+.controls .w-l {
+  width: max-content;
+  max-width: 100%;
+}
 .controls .w-s {
-  width: 110px;
+  min-width: 110px;
 }
 .controls .w-m {
-  width: 180px;
+  min-width: 180px;
 }
 .controls .w-l {
-  width: 300px;
+  min-width: 300px;
+}
+.controls label {
+  white-space: nowrap;
+}
+.controls input:not([type]),
+.controls input[type="text"] {
+  width: 0;
 }
 .split {
   display: grid;
@@ -252,14 +258,50 @@ canvas {
 .bytes button {
   cursor: pointer;
 }
-.bytes .gap {
-  margin-right: 8px;
+/* A long run of bytes (the header): rows of 32, so a byte's column says where it is. */
+.bytes.rows {
+  display: grid;
+  grid-template-columns: repeat(32, minmax(0, 1fr));
+  max-width: 960px;
+}
+.bytes.rows span {
+  min-width: 0;
+  padding: 2px 0;
+}
+@media (max-width: 1100px) {
+  .bytes.rows {
+    grid-template-columns: repeat(16, minmax(0, 1fr));
+    max-width: 480px;
+  }
 }
 .bytes .dim {
   opacity: 0.3;
 }
 .bytes .hot {
   background: rgba(var(--tone), 0.4);
+}
+/* A request cut into its parts, each with what it is underneath. */
+.parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin: 14px 0;
+}
+.parts div {
+  padding: 6px 10px;
+  border: 1px solid rgba(var(--tone), 0.45);
+  background: rgba(var(--tone), 0.1);
+}
+.parts code {
+  display: block;
+  color: rgb(var(--tone));
+  font: 13px var(--sui-font);
+  overflow-wrap: anywhere;
+}
+.parts small {
+  display: block;
+  color: var(--ink-soft);
+  font-size: 11px;
 }
 .legend {
   display: flex;
@@ -616,70 +658,19 @@ canvas {
   outline-offset: 3px;
 }
 
-/* Drawings of the architecture pages: boxes, wires and the moving parts of the simulations.
-   The library has no diagram component; these repeat its colours. */
+/* Drawings of the animated labs: boxes, wires and their moving parts. The library has no
+   diagram component; these repeat its colours. */
 .lede {
   max-width: 96ch;
-}
-.summary {
-  margin: 18px 0;
-}
-.caption {
-  min-height: 7.5em;
-  padding-bottom: 8px;
-}
-.cost {
-  color: rgb(var(--danger));
-}
-.ok {
-  color: rgb(var(--primary));
-  font-weight: 700;
-}
-.steps {
-  counter-reset: step;
-  list-style: none;
-  padding: 0;
-}
-.steps li {
-  counter-increment: step;
-  position: relative;
-  padding: 10px 0 10px 46px;
-  border-bottom: 1px solid var(--line);
-}
-.steps li::before {
-  content: counter(step);
-  position: absolute;
-  left: 0;
-  top: 10px;
-  width: 30px;
-  height: 30px;
-  display: grid;
-  place-items: center;
-  border: 1px solid rgb(var(--primary));
-  color: rgb(var(--primary));
-  font-weight: 700;
-}
-.steps b {
-  display: block;
-}
-.steps span {
-  color: var(--ink-soft);
-}
-.figure {
-  margin: 20px 0;
 }
 .scroll {
   overflow-x: auto;
 }
-.figure svg,
 .lab svg.drawing {
   display: block;
   width: 100%;
   min-width: 720px;
   height: auto;
-}
-.figure figcaption {
-  margin-top: 8px;
 }
 .main svg text {
   fill: var(--ink);
@@ -708,17 +699,12 @@ svg .panel {
   fill: var(--panel);
   stroke: var(--line);
 }
-svg .box,
-svg .lv {
+svg .box {
   fill: var(--panel);
   stroke: var(--ink-soft);
   stroke-width: 1.2;
 }
-svg .lv {
-  cursor: pointer;
-}
-svg .box.hot,
-svg .lv.hot {
+svg .box.hot {
   fill: rgba(var(--primary), 0.16);
   stroke: rgb(var(--primary));
   stroke-width: 2.4;
@@ -748,27 +734,11 @@ svg .wire {
   stroke-width: 1.5;
   fill: none;
 }
-svg .wire-acc {
-  stroke: rgb(var(--primary));
-  stroke-width: 2;
-  fill: none;
-}
-svg .wire-warm {
-  stroke: rgb(var(--warning));
-  stroke-width: 2;
-  fill: none;
-}
 svg .dash {
   stroke-dasharray: 4 4;
 }
 svg .head {
   fill: var(--ink-soft);
-}
-svg .head-acc {
-  fill: rgb(var(--primary));
-}
-svg .head-warm {
-  fill: rgb(var(--warning));
 }
 svg .barrier {
   stroke: rgb(var(--violet));
@@ -778,11 +748,6 @@ svg .barrier {
 svg .commit {
   stroke: rgb(var(--primary));
   stroke-width: 2.5;
-}
-svg .lane {
-  fill: none;
-  stroke: var(--line);
-  stroke-width: 1.5;
 }
 svg .track {
   fill: var(--bg);
@@ -798,14 +763,9 @@ svg .bar-bad {
   fill: rgb(var(--danger));
 }
 svg .packet,
-svg .packet-warm {
+svg .packet {
   fill: rgba(var(--warning), 0.2);
   stroke: rgb(var(--warning));
-  stroke-width: 1.5;
-}
-svg .packet-vio {
-  fill: rgba(var(--violet), 0.2);
-  stroke: rgb(var(--violet));
   stroke-width: 1.5;
 }
 svg .result {
@@ -822,7 +782,7 @@ svg .result.wrong {
   stroke: rgb(var(--danger));
   stroke-width: 2;
 }
-/* The network simulation of the framework page. */
+/* The network of shards run together. */
 svg .syn {
   stroke: var(--ink-soft);
   stroke-width: 1;
@@ -874,7 +834,7 @@ svg .pill.wait.on {
   stroke: rgb(var(--violet));
 }
 .main svg .pilltext {
-  font-size: 10.5px;
+  font-size: 9.5px;
   text-anchor: middle;
   fill: var(--ink-soft);
 }
@@ -906,192 +866,7 @@ svg .r-dot {
 svg .r-now {
   fill: rgb(var(--warning));
 }
-/* The byte view of the framework page. */
-svg .bcell {
-  fill: var(--bg);
-  stroke: var(--ink-soft);
-  stroke-width: 0.8;
-}
-svg .bcell.hot {
-  fill: rgba(var(--primary), 0.16);
-  stroke: rgb(var(--primary));
-  stroke-width: 1.6;
-}
-svg .bcell.warmc {
-  fill: rgba(var(--warning), 0.18);
-  stroke: rgb(var(--warning));
-  stroke-width: 1.6;
-}
-.main svg .btext {
-  font-size: 11px;
-  text-anchor: middle;
-}
-svg .ov-a {
-  fill: var(--line);
-}
-svg .ov-b {
-  fill: var(--ink-soft);
-  opacity: 0.55;
-}
-svg .ov-hot {
-  fill: rgb(var(--primary));
-}
 svg .tick {
   stroke: var(--ink-soft);
   stroke-width: 1;
-}
-svg .wordtick {
-  stroke: rgb(var(--violet));
-  stroke-width: 2;
-}
-svg .zoom {
-  stroke: rgb(var(--primary));
-  stroke-width: 1;
-  opacity: 0.5;
-  fill: none;
-}
-/* The arrays of the overview page: words made of bytes, and cells with a small label. */
-.arrays {
-  display: grid;
-  grid-template-columns: 200px minmax(0, 1fr);
-  gap: 10px 12px;
-  align-items: center;
-  font-size: 12px;
-}
-.arrays .name small,
-.cell small,
-.wordbox small {
-  display: block;
-  color: var(--ink-soft);
-  font-size: 10.5px;
-}
-.arrays .row-cells {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.arrays .cell {
-  min-width: 34px;
-  padding: 3px 6px;
-  border: 1px solid var(--line);
-  text-align: center;
-}
-.arrays .cell.own {
-  border-color: var(--ink-soft);
-}
-.arrays .cell.hot,
-.arrays .byteword.hot {
-  border-color: rgb(var(--primary));
-  background: rgba(var(--primary), 0.14);
-}
-.arrays .wordbox {
-  text-align: center;
-}
-.arrays .byteword {
-  display: flex;
-  border: 1px solid var(--ink-soft);
-}
-.arrays .byteword span {
-  padding: 4px 5px;
-  border-right: 1px solid var(--line);
-}
-.arrays .byteword span:last-child {
-  border-right: 0;
-}
-.arrays .byteword .other {
-  color: var(--ink-soft);
-}
-.f-ver {
-  background: rgba(var(--warning), 0.2);
-}
-.f-to {
-  background: rgba(var(--violet), 0.2);
-}
-.f-info {
-  background: rgba(var(--primary), 0.14);
-}
-@media (max-width: 760px) {
-  .arrays {
-    grid-template-columns: 1fr;
-  }
-}
-/* The prototypes of the monitor page. */
-.spark {
-  display: inline-block;
-  width: 120px;
-  height: 26px;
-  vertical-align: middle;
-}
-.spark polyline {
-  fill: none;
-  stroke-width: 1.5;
-}
-.spark .in,
-.c-in {
-  stroke: rgb(var(--primary));
-  color: rgb(var(--primary));
-}
-.spark .out,
-.c-out {
-  stroke: rgb(var(--warning));
-  color: rgb(var(--warning));
-}
-canvas.space {
-  display: block;
-  width: 100%;
-  height: 420px;
-  cursor: grab;
-  touch-action: none;
-}
-.hex {
-  display: grid;
-  align-content: start;
-  max-height: 330px;
-  overflow: auto;
-  border: 1px solid var(--line);
-  padding: 6px 8px;
-  font-size: 12px;
-}
-.hex button {
-  display: flex;
-  gap: 4px;
-  padding: 2px 4px;
-  border: 1px solid transparent;
-  background: none;
-  color: var(--ink);
-  font: inherit;
-  white-space: nowrap;
-  text-align: left;
-  cursor: pointer;
-}
-.hex button.sel {
-  border-color: rgb(var(--primary));
-}
-.hex button:focus-visible {
-  outline: 1px solid rgb(var(--highlight));
-}
-.hex span {
-  padding: 1px 4px;
-}
-.hex .addr {
-  color: var(--ink-soft);
-  margin-right: 6px;
-}
-.decoded {
-  margin: 0;
-  font-size: 12px;
-}
-.decoded div {
-  display: grid;
-  grid-template-columns: 190px minmax(0, 1fr);
-  gap: 8px;
-  padding: 5px 0;
-  border-bottom: 1px solid var(--line);
-}
-.decoded dt {
-  color: var(--ink-soft);
-}
-.decoded dd {
-  margin: 0;
-  overflow-wrap: anywhere;
 }

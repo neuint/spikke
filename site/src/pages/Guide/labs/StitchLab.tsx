@@ -91,6 +91,7 @@ export function StitchLab() {
       <canvas ref={canvas} width={920} height={150} />
       <Controls>
         <Slider
+          size="small"
           className="w-l"
           label="Read neurons from"
           min={0}
@@ -99,6 +100,7 @@ export function StitchLab() {
           onChange={setFirst}
         />
         <Slider
+          size="small"
           className="w-l"
           label="count"
           min={1}

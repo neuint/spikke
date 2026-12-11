@@ -72,7 +72,6 @@ const GROUPS: Group[] = [
     title: 'Reference',
     numbered: true,
     sections: [
-      ['planned', 'Planned, not built'],
       ['cli', 'Every command and option'],
       ['errors', 'Every refusal and what it means'],
       ['modules', 'Where the code is'],

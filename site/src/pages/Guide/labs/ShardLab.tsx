@@ -20,6 +20,7 @@ export function ShardLab() {
       <Controls>
         <Field label="Neurons in the space" value={totalText} onChange={setTotalText} />
         <Slider
+          size="small"
           className="w-l"
           label={`Shards (N): ${count}`}
           min={1}

@@ -10,7 +10,7 @@ import { Ref } from './Ref';
 export function Gpu() {
   return (
     <>
-      <Section id="host" title={title('host')} tags={['built', 'GPU']}>
+      <Section id="host" title={title('host')} tags={['GPU']}>
         <P>
           spikke talks to the GPU through WebGPU (<Code>wgpu</Code>): Metal on macOS, Vulkan
           elsewhere. <Code>gpu.rs</Code> picks the adapter and builds the pipeline;{' '}
@@ -212,7 +212,7 @@ export function Gpu() {
           passed as WGSL <Code>override</Code> constants when the pipeline is made.
         </P>
       </Section>
-      <Section id="words" title={title('words')} tags={['built', 'GPU']}>
+      <Section id="words" title={title('words')} tags={['GPU']}>
         <P>
           A WGSL storage array is made of 32-bit words; there are no byte arrays. So the records are
           bytes <i>inside</i> words: byte <Code>b</Code> of a buffer is in word <Code>b / 4</Code>,
@@ -239,7 +239,7 @@ export function Gpu() {
           <Code>getEdgesU16</Code>): it is read as two bytes, low byte first, never as half a word.
         </P>
       </Section>
-      <Section id="dispatch" title={title('dispatch')} tags={['built', 'GPU']}>
+      <Section id="dispatch" title={title('dispatch')} tags={['GPU']}>
         <P>
           A compute shader runs as many <b>invocations</b> (threads) at once as the GPU can. They
           come in <b>workgroups</b> of <Code>WORKGROUP_SIZE</Code> = 256. The host asks for enough
@@ -260,7 +260,7 @@ if (invocation >= invocations) { return; }                   // padding: nothing
           dispatch.
         </P>
       </Section>
-      <Section id="shader" title={title('shader')} tags={['built', 'GPU']}>
+      <Section id="shader" title={title('shader')} tags={['GPU']}>
         <P>
           The shader is written in WESL: WGSL plus <Code>import</Code>. When a run starts, spikke
           compiles <Code>graph.wesl</Code>, the modules it imports and the <b>model</b> (the

@@ -62,7 +62,6 @@ spikke monitor [PATH…] [--port NUMBER] [--dev-origin URL]
 | See the files of other machines too | `spikke key new`, `--identity`, `--listen`, `--peers` | [The encrypted link](https://neuint.github.io/spikke/guide.html#link), [One network from many machines](https://neuint.github.io/spikke/guide.html#stitch) |
 | Understand the GPU side | | [The host side](https://neuint.github.io/spikke/guide.html#host), [Bytes in words](https://neuint.github.io/spikke/guide.html#words), [Dispatch](https://neuint.github.io/spikke/guide.html#dispatch), [The shader](https://neuint.github.io/spikke/guide.html#shader) |
 | Look up an option, an error or a word | | [Every command and option](https://neuint.github.io/spikke/guide.html#cli), [Every refusal](https://neuint.github.io/spikke/guide.html#errors), [Words used](https://neuint.github.io/spikke/guide.html#glossary) |
-| Know what isn't built yet | | [Planned, not built](https://neuint.github.io/spikke/guide.html#planned) |
 
 Three things to know before the first run:
 

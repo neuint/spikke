@@ -6,7 +6,7 @@ import { Ref } from './Ref';
 export function Model() {
   return (
     <>
-      <Section id="tick" title={title('tick')} tags={['built', 'model']}>
+      <Section id="tick" title={title('tick')} tags={['model']}>
         <P>
           A <b>tick</b> is one step of the whole network. Everything spikke does while it runs is
           ticks, one after the other, and every tick has the same steps:
@@ -116,7 +116,7 @@ tick count 1 → 2   B reads 5`}</Pre>
         <Pre>{`$ spikke digest net.0of2.bin net.1of2.bin
 network 0000000000000abc at tick 200: 5d0c…e1        (64 hex digits)`}</Pre>
       </Section>
-      <Section id="model" title={title('model')} tags={['built', 'model']}>
+      <Section id="model" title={title('model')} tags={['model']}>
         <P>
           A <b>model</b> says what a neuron and a synapse are. It is one WESL file (WGSL plus{' '}
           <Code>import</Code>) with a constant, four functions and, if its synapses learn, a fifth.
@@ -242,7 +242,7 @@ fn learn(info: SynapseInfo, neuron: NeuronInfo, output: u32, context: SynapseCon
             [
               <Code>Position</Code>,
               <>
-                <Code>array&lt;u32, 5&gt;</Code>: one coordinate per dimension.
+                <Code>array&lt;u32, D&gt;</Code>: one coordinate per dimension of the space.
               </>,
             ],
             [

@@ -1,4 +1,4 @@
-// A model of two replica groups voting on each tick: the protocol of the proposal with made-up
+// A model of two replica groups voting on each tick: the commit rule with made-up
 // compute times. Pure: `advance` moves a world on by some seconds.
 
 export const REPLICAS = 3;

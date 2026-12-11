@@ -45,7 +45,8 @@ export const ViewControls: FC<ViewControlsProps> = ({ sizes, view, onMode, onAng
       {view.mode === ViewMode.Turn ? (
         <Slider
           className={styles.slider}
-          label={`Turn ${view.angleDegrees}°`}
+          size="small"
+          label="Turn, degrees"
           min={0}
           max={90}
           value={view.angleDegrees}
@@ -60,7 +61,8 @@ export const ViewControls: FC<ViewControlsProps> = ({ sizes, view, onMode, onAng
               key={dimension}
               className={styles.slider}
               type="highlight"
-              label={`Dimension ${dimension} = ${value}`}
+              size="small"
+              label={`Dimension ${dimension}`}
               min={0}
               max={size - 1}
               value={value}

@@ -63,19 +63,9 @@ export function Page({ nav, children }: { nav: NavGroup[]; children: ReactNode }
   );
 }
 
-const TAG_TONES: Record<string, Tone> = {
-  built: 'primary',
-  planned: 'warning',
-  proposal: 'warning',
-  today: 'primary',
-  framework: 'warning',
-  replicas: 'highlight',
-  monitor: 'secondary',
-};
-
-/** A mark beside a title: whether the part is built or planned, or the level it belongs to. */
-export function Tag({ children }: { children: string }) {
-  return <Badge type={TAG_TONES[children] ?? 'secondary'}>{children}</Badge>;
+/** A mark beside a section's title: the level it belongs to. */
+function Tag({ children }: { children: string }) {
+  return <Badge type="secondary">{children}</Badge>;
 }
 
 export function Section({
@@ -332,79 +322,6 @@ export function useInterval(step: () => void, milliseconds: number, running: boo
     const timer = setInterval(() => latest.current(), milliseconds);
     return () => clearInterval(timer);
   }, [milliseconds, running]);
-}
-
-/** A drawing: scrolls sideways on a narrow screen instead of shrinking until it can't be read. */
-export function Figure({ caption, children }: { caption?: ReactNode; children: ReactNode }) {
-  return (
-    <figure className="figure">
-      <div className="scroll">{children}</div>
-      {caption && <figcaption className="soft">{caption}</figcaption>}
-    </figure>
-  );
-}
-
-/** What a page is about, in a frame at its top. */
-export function Summary({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <Card title={title} type="highlight" className="summary">
-      {children}
-    </Card>
-  );
-}
-
-export type Step = { title: string; text: string };
-
-/**
- * Something shown one step at a time: Back, Pause and Next, the step's title and text, then what
- * `children` draws for the step. It moves on by itself every `seconds` until paused, and not at
- * all for a reader who asked for less motion.
- */
-export function Stepper({
-  title,
-  steps,
-  seconds,
-  children,
-}: {
-  title: string;
-  steps: Step[];
-  seconds: number;
-  children: (step: number) => ReactNode;
-}) {
-  const [step, setStep] = useState(0);
-  const [playing, setPlaying] = useState(() => !prefersStill());
-  const go = (delta: number) => setStep(at => (at + delta + steps.length) % steps.length);
-  // The wait starts again after every step, so one taken by hand isn't cut short.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `step` restarts the wait.
-  useEffect(() => {
-    if (!playing) return;
-    const timer = setTimeout(() => setStep(at => (at + 1) % steps.length), seconds * 1000);
-    return () => clearTimeout(timer);
-  }, [playing, step, seconds, steps.length]);
-  return (
-    <Lab title={title}>
-      <Controls>
-        <Button size="small" variant="bordered" onClick={() => go(-1)}>
-          Back
-        </Button>
-        <Button size="small" onClick={() => setPlaying(on => !on)}>
-          {playing ? 'Pause' : 'Play'}
-        </Button>
-        <Button size="small" variant="bordered" onClick={() => go(1)}>
-          Next
-        </Button>
-        <span className="soft">
-          step {step + 1} of {steps.length}
-        </span>
-      </Controls>
-      <div className="out caption" aria-live="polite">
-        <b>{steps[step].title}</b>
-        {'\n'}
-        {steps[step].text}
-      </div>
-      {children(step)}
-    </Lab>
-  );
 }
 
 /**

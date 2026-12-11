@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
-import { Controls, Lab, Out, prefersStill, Soft, useFrames } from '../../../../components';
-import { Button, Checkbox, Select, Slider } from '../../../../ds';
+import { Controls, Lab, Out, prefersStill, Soft, useFrames } from '../../../components';
+import { Button, Checkbox, Select, Slider } from '../../../ds';
 import {
   advance,
   type Replica,
@@ -15,7 +15,7 @@ const LETTERS = 'abc';
 const GROUP_X = [20, 500];
 const GROUP_W = 420;
 const BAR_X = 130;
-const BAR_W = 150;
+const BAR_W = 120;
 const ROW_Y = [58, 108, 158];
 
 function status(replica: Replica): string {
@@ -31,7 +31,7 @@ function status(replica: Replica): string {
     case 'stopped':
       return 'stopped · takes result';
     case 'differs':
-      return `differs (${replica.vote}) · resync`;
+      return 'outvoted · takes result';
   }
 }
 
@@ -45,7 +45,9 @@ function note(world: World, quorum: number): string {
   }
   const stalled = world.groups.findIndex(group => !group.committed && group.stalled);
   if (stalled >= 0) {
-    return `Shard ${stalled} can't commit: fewer than ${quorum} replicas returned the same result. It waits instead of going on with an unconfirmed result. Lower Q or bring a replica back.`;
+    return world.replicas[stalled].some(replica => replica.state === 'off')
+      ? `Shard ${stalled} can't commit yet: fewer than ${quorum} replicas returned the same result, and one is missing. The others wait for it instead of going on with an unconfirmed result.`
+      : `Shard ${stalled} can't commit: every replica voted and no ${quorum} of them agree. With retries in the manifest they would compute the tick again; without, the run stops and prints the votes.`;
   }
   if (world.phase === 'compute') {
     return `All replicas compute tick ${world.tick} in parallel. A shard commits when ${quorum} of them voted for the same digest; whoever is still computing stops.`;
@@ -57,7 +59,7 @@ function note(world: World, quorum: number): string {
 }
 
 /** Two replica groups voting on each tick, with a quorum to choose and faults to switch on. */
-export function ReplicaSim() {
+export function ReplicaLab() {
   const [settings, setSettings] = useState<Settings>({ quorum: 2, liar: false, offline: false });
   const [playing, setPlaying] = useState(() => !prefersStill());
   const [speed, setSpeed] = useState(1);
@@ -106,6 +108,7 @@ export function ReplicaSim() {
           1b is offline
         </Checkbox>
         <Slider
+          size="small"
           className="w-m"
           label="Speed"
           min={0.25}

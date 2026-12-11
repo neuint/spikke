@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { Controls, DataTable, Field, Lab, Out } from '../../../../components';
+import { Controls, DataTable, Field, Lab, Out } from '../../../components';
 
 function verdictOf(replicas: number, quorum: number): string {
   const liars = quorum - 1;
-  if (replicas === 1) return 'No replication: one machine, one result, as in version 3.';
+  if (replicas === 1) return 'No replication: one process, one result.';
   if (quorum === 1) {
     return `First result wins. Survives ${replicas - 1} outage(s). Every replica is trusted.`;
   }
@@ -18,7 +18,7 @@ function verdictOf(replicas: number, quorum: number): string {
 }
 
 /** What a choice of replicas and quorum survives, and what it costs. */
-export function QuorumCalc() {
+export function QuorumLab() {
   const [replicasText, setReplicasText] = useState('3');
   const [quorumText, setQuorumText] = useState('2');
   const replicas = Number(replicasText);
@@ -33,7 +33,7 @@ export function QuorumCalc() {
   }
   const liars = quorum - 1;
   return (
-    <Lab title="Try it: choose R and Q">
+    <Lab title="Try it: choose the replicas and the quorum">
       <Controls>
         <Field label="Replicas per shard, R" value={replicasText} onChange={setReplicasText} />
         <Field label="Quorum, Q" value={quorumText} onChange={setQuorumText} />
@@ -56,7 +56,7 @@ export function QuorumCalc() {
                 replicas - liars >= quorum ? 'yes' : 'no: liars can block it',
               ],
               ['GPU work for the shard, compared with no replicas', `${replicas} ×`],
-              ['Votes per tick for the shard (about 200 bytes each)', replicas],
+              ['Votes per tick for the shard', replicas],
             ]}
           />
           <Out>{verdictOf(replicas, quorum)}</Out>

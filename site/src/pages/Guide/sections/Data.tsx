@@ -10,7 +10,7 @@ import { Ref } from './Ref';
 export function Data() {
   return (
     <>
-      <Section id="space" title={title('space')} tags={['built', 'data']}>
+      <Section id="space" title={title('space')} tags={['data']}>
         <P>
           A network's neurons live in a space of <b>as many dimensions as you want</b>, each of size
           1 to 65 536. There is exactly one neuron at every point. You give the space as sizes
@@ -56,7 +56,7 @@ export function Data() {
           </li>
         </ul>
       </Section>
-      <Section id="records" title={title('records')} tags={['built', 'data']}>
+      <Section id="records" title={title('records')} tags={['data']}>
         <P>
           There are two kinds of record. Both start with a <b>version byte</b>. A neuron's is a
           counter that every tick increments, wrapping from 255 to 0: it is how the host proves the
@@ -169,7 +169,7 @@ export function Data() {
           how the shader pays it, is in <Ref to="words" />.
         </Note>
       </Section>
-      <Section id="file" title={title('file')} tags={['built', 'data']}>
+      <Section id="file" title={title('file')} tags={['data']}>
         <P>
           One file holds everything: a <b>360-byte header</b>, then all neuron records, all synapse
           records, and the <b>inboxes</b>: for every neuron, one little-endian <Code>i32</Code> for
@@ -323,7 +323,7 @@ export function Data() {
           ).
         </P>
       </Section>
-      <Section id="shards" title={title('shards')} tags={['built', 'data']}>
+      <Section id="shards" title={title('shards')} tags={['data']}>
         <P>
           A network can be split into <b>shards</b>: N files, each holding a run of consecutive
           neurons. Shard <Code>K</Code> of <Code>N</Code> holds neurons <Code>total·K/N</Code> up to{' '}

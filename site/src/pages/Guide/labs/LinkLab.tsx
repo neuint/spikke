@@ -204,7 +204,7 @@ export function LinkLab() {
           {ACTORS.map(actor => (
             <g key={actor.who}>
               <line className="lifeline" x1={X[actor.who]} y1={44} x2={X[actor.who]} y2={320} />
-              <rect className="box" x={X[actor.who] - 78} y={4} width={156} height={40} />
+              <rect className="box" x={X[actor.who] - 88} y={4} width={176} height={40} />
               <text className="title mid" x={X[actor.who]} y={21}>
                 {actor.title}
               </text>
