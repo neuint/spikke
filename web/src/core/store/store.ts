@@ -1,5 +1,6 @@
 import { byteInspectorSlice } from '@features/byteInspector/store';
 import { spaceViewSlice } from '@features/spaceView/store';
+import { wordViewSlice } from '@features/wordView/store';
 import { configureStore } from '@reduxjs/toolkit';
 import { monitorApi } from '../api';
 import { selectionSlice } from './selection';
@@ -11,6 +12,7 @@ export const createStore = () =>
       [selectionSlice.name]: selectionSlice.reducer,
       [byteInspectorSlice.name]: byteInspectorSlice.reducer,
       [spaceViewSlice.name]: spaceViewSlice.reducer,
+      [wordViewSlice.name]: wordViewSlice.reducer,
       [monitorApi.reducerPath]: monitorApi.reducer,
     },
     middleware: getDefaultMiddleware => getDefaultMiddleware().concat(monitorApi.middleware),

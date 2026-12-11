@@ -84,7 +84,16 @@ export function initialCamera(sizes: Sizes): Camera {
   return canOrbit(sizes) ? { yaw: 0.6, pitch: 0.35, ...centred } : { yaw: 0, pitch: 0, ...centred };
 }
 
-function toScreen(point: Point3, camera: Camera, zoom: number, width: number, height: number) {
+/** The largest of the drawn sizes, with room for the dimensions turned into view. */
+function extentOf(sizes: Sizes): number {
+  return Math.max(...sizes.slice(0, SHOWN_DIMENSIONS)) + (sizes.length > SHOWN_DIMENSIONS ? 2 : 0);
+}
+
+/** A camera that fits a space: how many pixels a unit is, and how far away the camera stands. */
+type Lens = { zoom: number; distance: number };
+
+function toScreen(point: Point3, camera: Camera, lens: Lens, width: number, height: number) {
+  const { zoom, distance } = lens;
   const cosYaw = Math.cos(camera.yaw);
   const sinYaw = Math.sin(camera.yaw);
   const cosPitch = Math.cos(camera.pitch);
@@ -93,7 +102,9 @@ function toScreen(point: Point3, camera: Camera, zoom: number, width: number, he
   const z = -point[0] * sinYaw + point[2] * cosYaw;
   const y = point[1] * cosPitch - z * sinPitch;
   const depth = point[1] * sinPitch + z * cosPitch;
-  const scale = 14 / (14 + depth);
+  // The nearest a point comes is a quarter of the distance: whatever is turned into view, no
+  // point gets behind the camera, where its size would be negative.
+  const scale = distance / Math.max(distance / 4, distance + depth);
   return {
     x: width / 2 + camera.panX + x * zoom * scale,
     y: height / 2 + camera.panY - y * zoom * scale,
@@ -102,10 +113,16 @@ function toScreen(point: Point3, camera: Camera, zoom: number, width: number, he
   };
 }
 
-/** Pixels per unit of the space at the camera's zoom. */
-function zoomOf(sizes: Sizes, camera: Camera, width: number, height: number): number {
-  const extent = Math.max(...sizes.slice(0, 3)) + (sizes.length > 3 ? 2 : 0);
-  return ((Math.min(width, height) * 0.8) / extent) * camera.zoom;
+/**
+ * The lens for a space at the camera's zoom. The camera stands twice the space's extent away
+ * (never nearer than 14), so a large space is seen whole and not from inside.
+ */
+function lensOf(sizes: Sizes, camera: Camera, width: number, height: number): Lens {
+  const extent = extentOf(sizes);
+  return {
+    zoom: ((Math.min(width, height) * 0.8) / extent) * camera.zoom,
+    distance: Math.max(14, 2 * extent),
+  };
 }
 
 /**
@@ -126,9 +143,9 @@ export function placeNeuron(
   index: number,
 ): ScenePoint | null {
   if (index < 0 || index >= nodeCount(sizes)) return null;
-  const zoom = zoomOf(sizes, camera, width, height);
+  const lens = lensOf(sizes, camera, width, height);
   const point = project(matrix, sizes, positionOf(sizes, index));
-  return { index, ...toScreen(point, camera, zoom, width, height) };
+  return { index, ...toScreen(point, camera, lens, width, height) };
 }
 
 /**
@@ -144,7 +161,7 @@ export function buildScene(
   height: number,
   limit: number,
 ): ScenePoint[] {
-  const zoom = zoomOf(sizes, camera, width, height);
+  const lens = lensOf(sizes, camera, width, height);
   const count = nodeCount(sizes);
   const stride = strideFor(count, limit);
   const points: ScenePoint[] = [];
@@ -153,7 +170,7 @@ export function buildScene(
     if (!isOnSlice(position, slice)) continue;
     points.push({
       index,
-      ...toScreen(project(matrix, sizes, position), camera, zoom, width, height),
+      ...toScreen(project(matrix, sizes, position), camera, lens, width, height),
     });
   }
   return points.sort((a, b) => b.depth - a.depth);

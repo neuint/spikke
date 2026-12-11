@@ -14,32 +14,33 @@ const BUILT: Entry[] = [
       'Everything that exists today, from the command line down to the GPU words, with calculators and animations to try: the space, the file, planning, a run, shards and replicas that vote, the shader, the monitor and the encrypted link.',
   },
 ];
-const PLANNED: Entry[] = [
+const DESIGN: Entry[] = [
   {
     href: 'architecture/architecture-overview.html',
     title: 'Architecture overview',
     about:
-      'The whole architecture, top to bottom: what is built, what is planned, and how the proposals below fit together. Start here.',
+      'The whole architecture on one page, top to bottom, and how the three designs below fit together. Start here.',
   },
   {
     href: 'architecture/spike-propagation-proposal.html',
     title: 'spikke as a framework',
-    tag: 'proposal',
+    tag: 'design',
     about:
-      'The model API: your own neuron and synapse functions, ticks, and signals travelling along synapses. Mostly built; the page says where the code differs.',
+      'The model API: your own neuron and synapse functions, ticks, and signals travelling along synapses. Built; the guide says where the code went another way.',
   },
   {
     href: 'architecture/replication-and-quorum-proposal.html',
     title: 'Replicas and quorum',
-    tag: 'proposal',
+    tag: 'design',
     about:
-      'Several copies of a shard computing the same tick: first result wins, or a result counts when enough agree. Mostly built; the page says where the code differs.',
+      'Several copies of a shard computing the same tick: first result wins, or a result counts when enough agree. Built; the guide says where the code went another way.',
   },
   {
     href: 'architecture/web-monitor-proposal.html',
     title: 'The monitor',
-    tag: 'proposal',
-    about: 'Replicas, traffic, the network in its space and any record as bytes, in a web page.',
+    tag: 'design',
+    about:
+      'Replicas, traffic, the network in its space and any record as bytes, in a web page. Built; the guide says where the code went another way.',
   },
 ];
 
@@ -75,7 +76,7 @@ function Home() {
         over them, on WebGPU from Rust.
       </p>
       <Entries title="How it works" entries={BUILT} />
-      <Entries title="Where it is going" entries={PLANNED} />
+      <Entries title="How it was designed" entries={DESIGN} />
       <footer>
         Source: <Link href="https://github.com/neuint/spikke">github.com/neuint/spikke</Link>
       </footer>

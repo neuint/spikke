@@ -45,6 +45,7 @@ function draw(canvas: HTMLCanvasElement, space: Space, angle: number, yaw: numbe
   const stride = Math.max(1, Math.ceil(Number(space.total) / MAX_POINTS));
   const extent = Math.max(...space.sizes.slice(0, 3)) + (space.used > 3 ? 2 : 0);
   const zoom = (Math.min(W, H) * 0.8) / extent;
+  const distance = Math.max(14, 2 * extent);
   const colours = COLOURS.map(name => colour(name));
   const points: { x: number; y: number; depth: number; scale: number; tone: number }[] = [];
   for (let k = 0; k < total; k++) {
@@ -58,7 +59,8 @@ function draw(canvas: HTMLCanvasElement, space: Space, angle: number, yaw: numbe
     const z = -p[0] * Math.sin(yaw) + p[2] * Math.cos(yaw);
     const y = p[1] * Math.cos(TILT) - z * Math.sin(TILT);
     const depth = p[1] * Math.sin(TILT) + z * Math.cos(TILT);
-    const scale = 14 / (14 + depth);
+    // The camera stands twice the extent away, and no point comes nearer than a quarter of that.
+    const scale = distance / Math.max(distance / 4, distance + depth);
     points.push({
       x: W / 2 + x * zoom * scale,
       y: H / 2 - y * zoom * scale,

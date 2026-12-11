@@ -8,3 +8,5 @@ export const below = style({
   marginTop: vars.spacing.md,
   alignItems: 'start',
 });
+
+export const display = style({ marginBottom: vars.spacing.lg });

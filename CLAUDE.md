@@ -423,7 +423,10 @@ other only over the link (`link.rs`): never add a second way in, and never let a
 reach the browser as anything but JSON or bytes. Monitors are equals: a peer is answered about
 this machine's own files only (`/peer/…`), so a request is never passed on twice. The page puts
 the shards of a network together (`domain/network`) and draws a space of any number of
-dimensions (`domain/space`: every dimension past the third is turned into view or sliced); a record index in a request counts within
+dimensions (`domain/space`: every dimension past the third is turned into view or sliced); the
+Network page also lists a section as its 32-bit words (`features/wordView`: only the rows in
+view exist and only their records are asked for, so keep it free of anything that grows with
+the network); a record index in a request counts within
 one file, a neuron index on the page within the whole network.
 
 ```bash

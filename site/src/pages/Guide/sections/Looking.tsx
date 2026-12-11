@@ -365,8 +365,10 @@ spikke monitor net.0of2.bin --identity fra.key --listen 0.0.0.0:7701 --peers pee
             [
               <b>Network</b>,
               <>
-                The whole network in its space. Drag to turn, wheel to zoom, Space-drag to move,
-                click a neuron to see where its synapses go.
+                The whole network, in one of two ways. <b>In its space</b>: drag to turn, wheel to
+                zoom, Space-drag to move, click a neuron to see where its synapses go.{' '}
+                <b>As words</b>: one section as the list of 32-bit words the GPU holds it in, with
+                the bytes that change marked (below).
               </>,
             ],
             [
@@ -378,6 +380,47 @@ spikke monitor net.0of2.bin --identity fra.key --listen 0.0.0.0:7701 --peers pee
             ],
           ]}
         />
+        <H3>The network as words</H3>
+        <P>
+          The GPU holds every section as an array of <Code>u32</Code> (<Ref to="words" />
+          ). The Network screen's second view shows a section that way: the neurons, the synapses,
+          the inboxes or the outputs of the whole network as one list of words, whichever machines
+          hold its parts.
+        </P>
+        <ul>
+          <li>
+            <b>A row is a word</b>: its index, its 4 bytes in the order they are stored and coloured
+            by what they are (version, "to", info), the word as the GPU reads it (little-endian,{' '}
+            <Code>0x…</Code>), and the record it is a part of. Records and words don't line up (a
+            neuron is 17 bytes), so a mark shows where a record starts inside a word, and a word
+            that two records share names both.
+          </li>
+          <li>
+            <b>What changes is marked.</b> While a replica runs the words in view are read again
+            every second, and a byte that isn't what it was a second ago is red for a moment. A file
+            nobody runs doesn't change; its outputs don't exist and show as zeros.
+          </li>
+          <li>
+            <b>Only the rows in view exist</b>, about twenty, and only their words are read: two
+            blocks of 64 words around them, as the records that hold them. So the list is as quick
+            for a billion words as for a hundred.
+          </li>
+          <li>
+            <b>The scroll bar</b> moves by pixels while the list is short. A browser can't make a
+            list of millions of rows tall enough, so past 6 000 000 pixels the bar's place is a
+            share of the section, and the wheel moves by rows.
+          </li>
+          <li>
+            <b>The two views share the selection.</b> A click on a word selects its neuron;
+            switching to the words, or to another section, starts the list at the selected neuron's
+            first word; "Go to its words" takes a neuron's number.
+          </li>
+          <li>
+            The words are those of the whole network's section, counted from its first byte. A
+            shard's own buffers start at its first neuron, so in a part that doesn't start at a
+            multiple of 4 neurons the GPU's word boundaries fall elsewhere; the bytes are the same.
+          </li>
+        </ul>
         <H3>Showing 4 dimensions and more</H3>
         <P>
           The picture has 3 dimensions, so every dimension past the third is either <b>sliced</b>{' '}
@@ -390,7 +433,8 @@ spikke monitor net.0of2.bin --identity fra.key --listen 0.0.0.0:7701 --peers pee
         <ProjectionLab />
         <P>
           When a network has more than 4096 neurons the page draws every Nth one, so the whole space
-          is always in view. The code is layered:{' '}
+          is always in view; the camera stands twice the space's extent away, so a large space is
+          seen whole. The code is layered:{' '}
           <Code>app → pages → features → domain / designSystem → shared → core</Code>; a feature
           never imports another feature, and <Code>domain/record/constants</Code> must match{' '}
           <Code>format.rs</Code>. With <Code>PUBLIC_MONITOR_URL=mock</Code> (the default of{' '}

@@ -181,4 +181,23 @@ describe('scene', () => {
       false,
     ]);
   });
+
+  it('never puts a neuron of a large space behind the camera', () => {
+    const sizes = [100, 100, 30];
+    const scene = buildScene(
+      sizes,
+      projectionMatrix(3, 0),
+      sliceOf(sizes, ViewMode.Turn, []),
+      initialCamera(sizes),
+      800,
+      460,
+      4096,
+    );
+    expect(scene.length).toBeGreaterThan(0);
+    for (const point of scene) {
+      expect(point.scale).toBeGreaterThan(0);
+      expect(point.scale).toBeLessThanOrEqual(4);
+      expect(Number.isFinite(point.x) && Number.isFinite(point.y)).toBe(true);
+    }
+  });
 });
