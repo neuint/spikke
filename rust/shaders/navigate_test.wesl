@@ -2,10 +2,10 @@
 // invocation `i` runs case `i`: it reads its input from `cases` and writes its output to
 // `results`, which the host compares with its own computation.
 
-import package::constants::{COORDINATE_SIZE, DIMENSIONS_COUNT, NEURON_INFO_SIZE, NEURON_SIZE, NEURON_VERSION_SIZE, NEURONS_PER_INVOCATION, SYNAPSE_INFO_SIZE, SYNAPSE_SIZE, SYNAPSE_TO_SIZE, SYNAPSE_VERSION_SIZE};
+import package::constants::{COORDINATE_SIZE, DIMENSIONS_COUNT, NEURON_INFO_SIZE, NEURON_SIZE, NEURON_VERSION_SIZE, NEURONS_PER_INVOCATION, SYNAPSE_INFO_SIZE, SYNAPSE_VERSION_SIZE};
 import package::structs::Position;
 import package::bindings::{dimensions, edges, firstPosition, nodes, params};
-import package::navigate::{getEdgesByte, getEdgesU16, getLocalNeuronIndex, getNeuronIndex, getNeuronInfo, getNeuronPosition, getNeuronVersion, getNodesByte, getNodesU16, getSynapseFrom, getSynapseInfo, getSynapseNeuron, getSynapseTo, getSynapseVersion, positionAfter, setEdgesByte, setNeuronVersion, setNodesByte, setSynapseVersion};
+import package::navigate::{getEdgesByte, getEdgesU16, getLocalNeuronIndex, getNeuronIndex, getNeuronInfo, getNeuronPosition, getNeuronVersion, getNodesByte, getNodesU16, getSynapseFrom, getSynapseInfo, getSynapseNeuron, getSynapseSize, getSynapseTo, getSynapseToSize, getSynapseVersion, positionAfter, setEdgesByte, setNeuronVersion, setNodesByte, setSynapseVersion};
 
 @group(0) @binding(5) var<storage, read> cases: array<u32>;
 @group(0) @binding(6) var<storage, read_write> results: array<u32>;
@@ -49,10 +49,11 @@ fn constants() {
     results[3] = NEURON_INFO_SIZE;
     results[4] = NEURON_SIZE;
     results[5] = SYNAPSE_VERSION_SIZE;
-    results[6] = SYNAPSE_TO_SIZE;
-    results[7] = SYNAPSE_INFO_SIZE;
-    results[8] = SYNAPSE_SIZE;
-    results[9] = NEURONS_PER_INVOCATION;
+    results[6] = SYNAPSE_INFO_SIZE;
+    results[7] = NEURONS_PER_INVOCATION;
+    // These two follow from `params.dimensionCount`.
+    results[8] = getSynapseToSize();
+    results[9] = getSynapseSize();
 }
 
 // Case `i`: byte `i` and the u16 at byte `i` of both `nodes` and `edges` (4 results).

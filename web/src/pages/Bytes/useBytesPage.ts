@@ -27,7 +27,9 @@ export function useBytesPage() {
   const { section, first, count, selected } = useAppSelector(selectByteInspector);
   const { replica, network, select } = useSelectedReplica();
   const channels = replica?.channels ?? 1;
-  const size = recordBytes(section, channels);
+  // A synapse stores a coordinate for each dimension of the space, so its size follows from them.
+  const dimensions = replica?.sizes.length ?? 1;
+  const size = recordBytes(section, channels, dimensions);
 
   const {
     currentData: bytes = [],
@@ -38,7 +40,10 @@ export function useBytesPage() {
     { skip: !replica },
   );
   const records = useMemo(() => splitRecords(bytes, size), [bytes, size]);
-  const fields = useMemo(() => recordFields(section, channels), [section, channels]);
+  const fields = useMemo(
+    () => recordFields(section, channels, dimensions),
+    [section, channels, dimensions],
+  );
 
   const selectedRecord = selected === null ? undefined : records[selected - first];
   const rows =
@@ -58,7 +63,7 @@ export function useBytesPage() {
     rows,
     size,
     isFetching,
-    // A file that can't be read at all, or this request refused (a file has no inboxes).
+    // A file that can't be read at all, or this request refused (a file has no outputs).
     problem: replica?.error ?? errorMessage(error),
     onSection: (next: Section) => dispatch(setSection(next)),
     onRange: (range: { first: number; count: number }) => dispatch(setRange(range)),

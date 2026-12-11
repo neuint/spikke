@@ -124,9 +124,9 @@ impl Interrupt {
         Ok(interrupt)
     }
 
-    /// A flag no Ctrl-C handler sets, for unit tests (only one handler can be installed per
-    /// process).
-    #[cfg(test)]
+    /// A flag no Ctrl-C handler sets: for the steps of a tick that a first Ctrl-C must not stop
+    /// (the run stops when the tick is whole), and for unit tests (only one handler can be
+    /// installed per process).
     pub fn without_handler() -> Interrupt {
         Interrupt {
             shared: Arc::default(),
@@ -154,6 +154,14 @@ impl Interrupt {
             self.shared.ctrl_c();
             self.shared.ctrl_c();
         }
+    }
+
+    /// Whether Ctrl-C was pressed, for a run that answers it by ending early at a point where
+    /// its state is whole (the end of a tick). Clears the flag, so the steps that still follow
+    /// (writing the file) run; a Ctrl-C after this is a first one again.
+    #[must_use]
+    pub fn take_stop(&self) -> bool {
+        self.shared.stop.swap(false, Ordering::SeqCst)
     }
 
     /// Whether Ctrl-C was pressed (or a test hook fired).

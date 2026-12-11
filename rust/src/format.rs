@@ -1,24 +1,28 @@
-//! On-disk graph file format, version 3.
+//! On-disk graph file format, version 5.
 //!
-//! A file is an 80-byte header followed by the node section and the edge section, back to back
-//! with no padding. All integers are little-endian.
+//! A file is a 104-byte header followed by the node section, the edge section and the inbox
+//! section, back to back with no padding. All integers are little-endian.
 //!
 //! Header layout:
 //!
 //! | Bytes   | Field                                     |
 //! |---------|-------------------------------------------|
 //! | 0..8    | magic `SPIKKEGR`                          |
-//! | 8..12   | version (`3`)                             |
+//! | 8..12   | version (`5`)                             |
 //! | 12..16  | status (`0` complete, `1` being written)  |
 //! | 16..24  | node count of this file                   |
 //! | 24..32  | edges per node                            |
 //! | 32..36  | node record size (17)                     |
-//! | 36..40  | edge record size (16)                     |
+//! | 36..40  | edge record size (8, 10, 12, 14 or 16)    |
 //! | 40..60  | size of each of the 5 dimensions, `u32`   |
 //! | 60..64  | shard index                               |
 //! | 64..68  | shard count                               |
 //! | 68..72  | zero                                      |
 //! | 72..80  | network id                                |
+//! | 80..88  | ticks run so far                          |
+//! | 88..92  | channels: inbox values per node           |
+//! | 92..96  | zero                                      |
+//! | 96..104 | hash of the model's source                |
 //!
 //! A file holds one part (shard) of a network: shard `k` of `n` holds the nodes
 //! `total · k / n .. total · (k + 1) / n` of the space, where `total` is the product of the
@@ -36,8 +40,15 @@
 //! | node   | 0      | version                                                     |
 //! | node   | 1..17  | info                                                        |
 //! | edge   | 0      | version                                                     |
-//! | edge   | 1..11  | "to": position of the node it leads to, a `u16` per dimension |
-//! | edge   | 11..16 | info                                                        |
+//! | edge   | 1..1+2D | "to": position of the node it leads to, a `u16` per dimension |
+//! | edge   | then 5 | info                                                        |
+//!
+//! The inbox section holds what the nodes were sent in the last tick and haven't read yet:
+//! `channels` little-endian `i32` values per node, in node order. A new file's inboxes are zero.
+//!
+//! `D` is the number of dimensions the space uses ([`Dimensions::count`]): an edge stores a
+//! coordinate only for those, so an edge record takes `6 + 2·D` bytes, 8 in a line and 16 in a
+//! 5-dimensional space. The coordinates of the dimensions it doesn't store are 0.
 
 use std::error::Error;
 use std::fmt;
@@ -47,15 +58,13 @@ use std::str::FromStr;
 use crate::gpu;
 
 /// Size of the file header in bytes.
-pub const HEADER_BYTES: u64 = 80;
+pub const HEADER_BYTES: u64 = 104;
 /// Number of dimensions of the space the nodes live in.
 pub const DIMENSIONS: usize = 5;
 /// Largest size of one dimension: coordinates are stored as `u16`.
 pub const MAX_DIMENSION_SIZE: u32 = 1 << 16;
 /// Size of one coordinate in bytes.
 pub const COORDINATE_BYTES: u64 = 2;
-/// Size of a stored position in bytes: a `u16` per dimension.
-pub const POSITION_BYTES: u64 = DIMENSIONS as u64 * COORDINATE_BYTES;
 /// Size of a node's version counter, the first byte of its record.
 pub const NODE_VERSION_BYTES: u64 = 1;
 /// Size of a node's info, after its version.
@@ -64,15 +73,15 @@ pub const NODE_INFO_BYTES: u64 = 16;
 pub const NODE_BYTES: u64 = NODE_VERSION_BYTES + NODE_INFO_BYTES;
 /// Size of an edge's version counter, the first byte of its record.
 pub const EDGE_VERSION_BYTES: u64 = 1;
-/// Size of an edge's "to", the position of the node it leads to, after its version.
-pub const EDGE_TO_BYTES: u64 = POSITION_BYTES;
 /// Size of an edge's info, after its "to".
 pub const EDGE_INFO_BYTES: u64 = 5;
-/// Size of one edge record in bytes: version, "to" and info.
-pub const EDGE_BYTES: u64 = EDGE_VERSION_BYTES + EDGE_TO_BYTES + EDGE_INFO_BYTES;
+/// Size of the largest edge record in bytes, that of a space that uses every dimension.
+#[cfg(test)]
+pub const MAX_EDGE_BYTES: u64 =
+    EDGE_VERSION_BYTES + DIMENSIONS as u64 * COORDINATE_BYTES + EDGE_INFO_BYTES;
 
 const MAGIC: &[u8; 8] = b"SPIKKEGR";
-const VERSION: u32 = 3;
+const VERSION: u32 = 5;
 const HEADER_LEN: usize = HEADER_BYTES as usize;
 const STATUS_COMPLETE: u32 = 0;
 const STATUS_WRITING: u32 = 1;
@@ -82,6 +91,16 @@ const DIMENSIONS_OFFSET: usize = 40;
 const SHARD_OFFSET: usize = 60;
 /// Offset of the network id in the header.
 const NETWORK_OFFSET: usize = 72;
+/// Byte offset in the header of the number of ticks run so far, a `u64`.
+pub const TICK_OFFSET: usize = 80;
+/// Byte offset in the header of the channel count.
+const CHANNELS_OFFSET: usize = 88;
+/// Byte offset in the header of the model's hash.
+const MODEL_OFFSET: usize = 96;
+/// Bytes of one inbox value, an `i32`.
+pub const INBOX_VALUE_BYTES: u64 = 4;
+/// Most inbox values a model may give a node.
+pub const MAX_CHANNELS: u32 = 16;
 
 /// A point of the space: one coordinate per dimension, dimension 0 first.
 pub type Position = [u32; DIMENSIONS];
@@ -143,10 +162,48 @@ impl Dimensions {
         &self.sizes[..used]
     }
 
+    /// How many dimensions the space uses: 1 to [`DIMENSIONS`], the length of
+    /// [`Dimensions::used_sizes`]. An edge stores one coordinate for each.
+    #[must_use]
+    pub fn count(&self) -> u64 {
+        self.used_sizes().len() as u64
+    }
+
+    /// Size of an edge's "to", the position of the node it leads to: a `u16` for each dimension
+    /// the space uses.
+    #[must_use]
+    pub fn edge_to_bytes(&self) -> u64 {
+        self.count() * COORDINATE_BYTES
+    }
+
+    /// Size of one edge record in bytes: version, "to" and info.
+    #[must_use]
+    pub fn edge_bytes(&self) -> u64 {
+        EDGE_VERSION_BYTES + self.edge_to_bytes() + EDGE_INFO_BYTES
+    }
+
     /// Number of nodes in the space: the product of the sizes.
     #[must_use]
     pub fn node_count(&self) -> u64 {
         self.sizes.iter().map(|&size| u64::from(size)).product()
+    }
+
+    /// Index of the node at `position`, the inverse of [`Dimensions::position`]; `None` when a
+    /// coordinate is outside its dimension.
+    #[must_use]
+    pub fn index_of(&self, position: &Position) -> Option<u64> {
+        let mut index = 0u64;
+        let mut stride = 1u64;
+        for (&coordinate, &size) in position.iter().zip(&self.sizes) {
+            if coordinate >= size {
+                return None;
+            }
+            index += u64::from(coordinate) * stride;
+            // The whole space has fewer than 2^64 nodes, so only the stride past the last
+            // dimension can overflow, and it is never used.
+            stride = stride.wrapping_mul(u64::from(size));
+        }
+        Some(index)
     }
 
     /// Position of node `index`: its digits in mixed radix, dimension 0 the least significant.
@@ -203,17 +260,18 @@ impl fmt::Display for Dimensions {
     }
 }
 
-/// Decodes a position stored as one little-endian `u16` per dimension, as in an edge's "to".
+/// Decodes a position stored as one little-endian `u16` per dimension the space uses, as in an
+/// edge's "to": `bytes` holds 2 bytes for each. The other coordinates are 0.
 ///
 /// # Panics
 ///
-/// If `bytes` is shorter than [`POSITION_BYTES`].
+/// If `bytes` isn't 2 bytes for each of 1 to [`DIMENSIONS`] dimensions.
 #[cfg(test)]
 #[must_use]
 pub fn decode_position(bytes: &[u8]) -> Position {
     assert!(
-        bytes.len() as u64 >= POSITION_BYTES,
-        "a position takes {POSITION_BYTES} bytes, got {}",
+        bytes.len().is_multiple_of(2) && (1..=DIMENSIONS).contains(&(bytes.len() / 2)),
+        "a position takes 2 bytes for each of 1 to {DIMENSIONS} dimensions, got {}",
         bytes.len()
     );
     let mut position = [0; DIMENSIONS];
@@ -223,17 +281,24 @@ pub fn decode_position(bytes: &[u8]) -> Position {
     position
 }
 
-/// Encodes `position` as one little-endian `u16` per dimension into `bytes`.
+/// Encodes the first `bytes.len() / 2` coordinates of `position` as little-endian `u16`s into
+/// `bytes`: one for each dimension the space uses.
 ///
 /// # Panics
 ///
-/// If `bytes` is shorter than [`POSITION_BYTES`] or a coordinate exceeds `u16`.
+/// If `bytes` isn't 2 bytes for each of 1 to [`DIMENSIONS`] dimensions, a stored coordinate
+/// exceeds `u16`, or a coordinate that isn't stored isn't 0.
 #[cfg(test)]
 pub fn encode_position(position: &Position, bytes: &mut [u8]) {
     assert!(
-        bytes.len() as u64 >= POSITION_BYTES,
-        "a position takes {POSITION_BYTES} bytes, got {}",
+        bytes.len().is_multiple_of(2) && (1..=DIMENSIONS).contains(&(bytes.len() / 2)),
+        "a position takes 2 bytes for each of 1 to {DIMENSIONS} dimensions, got {}",
         bytes.len()
+    );
+    assert!(
+        position[bytes.len() / 2..].iter().all(|&c| c == 0),
+        "{position:?} doesn't fit in {} coordinates",
+        bytes.len() / 2
     );
     for (&coordinate, pair) in position.iter().zip(bytes.chunks_exact_mut(2)) {
         let coordinate = u16::try_from(coordinate).expect("coordinates are below 65 536");
@@ -333,6 +398,10 @@ pub struct Shape {
     pub first_node: u64,
     /// Identifies the network: the same in every shard of it.
     pub network: u64,
+    /// Inbox values per node, 1 to [`MAX_CHANNELS`]: the model's `CHANNELS`.
+    pub channels: u32,
+    /// Hash of the source of the model the file was created with.
+    pub model: u64,
 }
 
 impl Shape {
@@ -365,10 +434,13 @@ impl Shape {
             .into());
         }
         let total: Option<u64> = nodes.checked_mul(edges_per_node).and_then(|edges| {
-            let edge_bytes = edges.checked_mul(EDGE_BYTES)?;
+            let edge_bytes = edges.checked_mul(dimensions.edge_bytes())?;
             let node_bytes = nodes.checked_mul(NODE_BYTES)?;
+            // Room for the inboxes of any model, so `with_model` can't overflow.
+            let inbox_bytes = nodes.checked_mul(u64::from(MAX_CHANNELS) * INBOX_VALUE_BYTES)?;
             edge_bytes
                 .checked_add(node_bytes)?
+                .checked_add(inbox_bytes)?
                 .checked_add(HEADER_BYTES)
         });
         if total.is_none() {
@@ -385,6 +457,21 @@ impl Shape {
             shard,
             first_node: range.start,
             network,
+            channels: 1,
+            model: 0,
+        })
+    }
+
+    /// The same shape for a model with `channels` inbox values per node, whose source hashes to
+    /// `model`.
+    pub fn with_model(self, channels: u32, model: u64) -> gpu::Result<Shape> {
+        if channels == 0 || channels > MAX_CHANNELS {
+            return Err(FormatError::BadChannels(channels).into());
+        }
+        Ok(Shape {
+            channels,
+            model,
+            ..self
         })
     }
 
@@ -397,13 +484,31 @@ impl Shape {
     /// Size of the edge section in bytes.
     #[must_use]
     pub fn edge_section_bytes(&self) -> u64 {
-        self.nodes * self.edges_per_node * EDGE_BYTES
+        self.nodes * self.edges_per_node * self.edge_bytes()
     }
 
-    /// Combined size of both sections in bytes, without the header.
+    /// Size of one edge record in bytes; see [`Dimensions::edge_bytes`].
+    #[must_use]
+    pub fn edge_bytes(&self) -> u64 {
+        self.dimensions.edge_bytes()
+    }
+
+    /// Size of the inbox section in bytes: `channels` values per node.
+    #[must_use]
+    pub fn inbox_section_bytes(&self) -> u64 {
+        self.nodes * u64::from(self.channels) * INBOX_VALUE_BYTES
+    }
+
+    /// Combined size of the node and edge sections in bytes: what a pass over the chunks moves.
     #[must_use]
     pub fn total_bytes(&self) -> u64 {
         self.node_section_bytes() + self.edge_section_bytes()
+    }
+
+    /// Offset of the inbox section from the start of the file.
+    #[must_use]
+    pub fn inbox_section_offset(&self) -> u64 {
+        self.edge_section_offset() + self.edge_section_bytes()
     }
 
     /// Offset of the edge section from the start of the file.
@@ -415,7 +520,7 @@ impl Shape {
     /// Total file length in bytes, header included.
     #[must_use]
     pub fn file_len(&self) -> u64 {
-        HEADER_BYTES + self.total_bytes()
+        HEADER_BYTES + self.total_bytes() + self.inbox_section_bytes()
     }
 }
 
@@ -435,6 +540,8 @@ pub struct Header {
     pub shape: Shape,
     /// Write status.
     pub status: Status,
+    /// Ticks run so far.
+    pub tick: u64,
 }
 
 impl Header {
@@ -452,7 +559,7 @@ impl Header {
         bytes[16..24].copy_from_slice(&self.shape.nodes.to_le_bytes());
         bytes[24..32].copy_from_slice(&self.shape.edges_per_node.to_le_bytes());
         bytes[32..36].copy_from_slice(&(NODE_BYTES as u32).to_le_bytes());
-        bytes[36..40].copy_from_slice(&(EDGE_BYTES as u32).to_le_bytes());
+        bytes[36..40].copy_from_slice(&(self.shape.edge_bytes() as u32).to_le_bytes());
         for (k, size) in self.shape.dimensions.sizes().iter().enumerate() {
             let at = DIMENSIONS_OFFSET + 4 * k;
             bytes[at..at + 4].copy_from_slice(&size.to_le_bytes());
@@ -462,16 +569,33 @@ impl Header {
         bytes[SHARD_OFFSET + 4..SHARD_OFFSET + 8].copy_from_slice(&shard.count().to_le_bytes());
         bytes[NETWORK_OFFSET..NETWORK_OFFSET + 8]
             .copy_from_slice(&self.shape.network.to_le_bytes());
+        bytes[TICK_OFFSET..TICK_OFFSET + 8].copy_from_slice(&self.tick.to_le_bytes());
+        bytes[CHANNELS_OFFSET..CHANNELS_OFFSET + 4]
+            .copy_from_slice(&self.shape.channels.to_le_bytes());
+        bytes[MODEL_OFFSET..MODEL_OFFSET + 8].copy_from_slice(&self.shape.model.to_le_bytes());
         bytes
     }
 
     /// Parses and validates a header read from a file of `file_len` bytes.
     ///
-    /// Checks, in order: magic, version, status value, record sizes, counts, dimensions, shard,
+    /// Checks, in order: magic, version, status value, counts, dimensions, record sizes, shard,
     /// file length. A header
     /// with status `Writing` is reported as [`FormatError::Interrupted`], so a successfully
     /// decoded header is always [`Status::Complete`].
     pub fn decode(bytes: &[u8; HEADER_LEN], file_len: u64) -> Result<Header, FormatError> {
+        let header = Header::decode_any_status(bytes, file_len)?;
+        if header.status == Status::Writing {
+            return Err(FormatError::Interrupted);
+        }
+        Ok(header)
+    }
+
+    /// Decodes a header like [`Header::decode`], but also one with status `Writing`: for
+    /// `spikke sync`, which replaces what an interrupted write left.
+    pub fn decode_any_status(
+        bytes: &[u8; HEADER_LEN],
+        file_len: u64,
+    ) -> Result<Header, FormatError> {
         if &bytes[0..8] != MAGIC {
             return Err(FormatError::NotSpikke);
         }
@@ -485,9 +609,6 @@ impl Header {
         }
         let node: u32 = read_u32(bytes, 32);
         let edge: u32 = read_u32(bytes, 36);
-        if u64::from(node) != NODE_BYTES || u64::from(edge) != EDGE_BYTES {
-            return Err(FormatError::BadRecordSizes { node, edge });
-        }
         let nodes: u64 = read_u64(bytes, 16);
         let edges_per_node: u64 = read_u64(bytes, 24);
         if nodes == 0 || edges_per_node == 0 {
@@ -499,6 +620,15 @@ impl Header {
         let Ok(dimensions) = Dimensions::try_new(&sizes) else {
             return Err(FormatError::BadDimensions { nodes });
         };
+        // An edge stores a coordinate for each dimension the space uses, so its size follows from
+        // the dimensions.
+        if u64::from(node) != NODE_BYTES || u64::from(edge) != dimensions.edge_bytes() {
+            return Err(FormatError::BadRecordSizes {
+                node,
+                edge,
+                expected_edge: dimensions.edge_bytes() as u32,
+            });
+        }
         let index: u32 = read_u32(bytes, SHARD_OFFSET);
         let count: u32 = read_u32(bytes, SHARD_OFFSET + 4);
         let Ok(shard) = Shard::try_new(index, count) else {
@@ -517,9 +647,10 @@ impl Header {
                 actual: file_len,
             });
         };
-        if status == STATUS_WRITING {
-            return Err(FormatError::Interrupted);
-        }
+        let channels: u32 = read_u32(bytes, CHANNELS_OFFSET);
+        let Ok(shape) = shape.with_model(channels, read_u64(bytes, MODEL_OFFSET)) else {
+            return Err(FormatError::BadChannels(channels));
+        };
         if file_len != shape.file_len() {
             return Err(FormatError::LengthMismatch {
                 expected: shape.file_len(),
@@ -528,7 +659,12 @@ impl Header {
         }
         Ok(Header {
             shape,
-            status: Status::Complete,
+            status: if status == STATUS_WRITING {
+                Status::Writing
+            } else {
+                Status::Complete
+            },
+            tick: read_u64(bytes, TICK_OFFSET),
         })
     }
 }
@@ -562,6 +698,8 @@ pub enum FormatError {
         node: u32,
         /// Edge record size found in the file.
         edge: u32,
+        /// Edge record size its dimensions need.
+        expected_edge: u32,
     },
     /// The node count or edges per node is zero.
     ZeroCount,
@@ -585,6 +723,8 @@ pub enum FormatError {
         /// Actual file length.
         actual: u64,
     },
+    /// The channel count is outside 1..=[`MAX_CHANNELS`].
+    BadChannels(u32),
     /// A previous write never finished.
     Interrupted,
 }
@@ -599,9 +739,13 @@ impl fmt::Display for FormatError {
             FormatError::UnknownStatus(status) => {
                 write!(f, "file is truncated or damaged: unknown status {status}")
             }
-            FormatError::BadRecordSizes { node, edge } => write!(
+            FormatError::BadRecordSizes {
+                node,
+                edge,
+                expected_edge,
+            } => write!(
                 f,
-                "unexpected record sizes {node}/{edge} bytes (expected {NODE_BYTES}/{EDGE_BYTES})"
+                "unexpected record sizes {node}/{edge} bytes (expected {NODE_BYTES}/{expected_edge})"
             ),
             FormatError::ZeroCount => {
                 write!(f, "node count and edges per node must be at least 1")
@@ -617,6 +761,10 @@ impl fmt::Display for FormatError {
             FormatError::LengthMismatch { expected, actual } => write!(
                 f,
                 "file is truncated or damaged: {actual} bytes, expected {expected}"
+            ),
+            FormatError::BadChannels(channels) => write!(
+                f,
+                "{channels} channels: a model has 1 to {MAX_CHANNELS} inbox values per node"
             ),
             FormatError::Interrupted => write!(
                 f,
@@ -643,6 +791,7 @@ mod tests {
         let header = Header {
             shape,
             status: Status::Complete,
+            tick: 0,
         };
         (header.encode(), shape.file_len())
     }
@@ -650,7 +799,30 @@ mod tests {
     #[test]
     fn record_sizes_follow_the_layout() {
         assert_eq!(NODE_BYTES, 17);
-        assert_eq!(EDGE_BYTES, 16);
+        assert_eq!(MAX_EDGE_BYTES, 16);
+    }
+
+    #[test]
+    fn an_edge_stores_a_coordinate_for_each_dimension_in_use() {
+        let sizes: [&[u32]; 7] = [
+            &[1000],
+            &[64, 64],
+            &[7, 11, 13],
+            &[4, 4, 4, 4],
+            &[2, 3, 4, 5, 6],
+            // A trailing dimension of size 1 isn't in use, one in the middle is.
+            &[64, 64, 1],
+            &[64, 1, 16],
+        ];
+        let expected = [(1, 8), (2, 10), (3, 12), (4, 14), (5, 16), (2, 10), (3, 12)];
+        for (sizes, (count, edge_bytes)) in sizes.iter().zip(expected) {
+            let dimensions = Dimensions::try_new(sizes).unwrap();
+            assert_eq!(dimensions.count(), count, "{sizes:?}");
+            assert_eq!(dimensions.edge_to_bytes(), 2 * count, "{sizes:?}");
+            assert_eq!(dimensions.edge_bytes(), edge_bytes, "{sizes:?}");
+        }
+        // A single point is still a space of one dimension.
+        assert_eq!(Dimensions::try_new(&[1]).unwrap().edge_bytes(), 8);
     }
 
     #[test]
@@ -658,15 +830,16 @@ mod tests {
         let header = Header {
             shape: Shape::try_new(space(), 3).unwrap(),
             status: Status::Complete,
+            tick: 0,
         };
         let bytes = header.encode();
         assert_eq!(&bytes[0..8], b"SPIKKEGR");
-        assert_eq!(&bytes[8..12], &3u32.to_le_bytes());
+        assert_eq!(&bytes[8..12], &5u32.to_le_bytes());
         assert_eq!(&bytes[12..16], &0u32.to_le_bytes());
         assert_eq!(&bytes[16..24], &1001u64.to_le_bytes());
         assert_eq!(&bytes[24..32], &3u64.to_le_bytes());
         assert_eq!(&bytes[32..36], &17u32.to_le_bytes());
-        assert_eq!(&bytes[36..40], &16u32.to_le_bytes());
+        assert_eq!(&bytes[36..40], &12u32.to_le_bytes());
         for (k, size) in [7u32, 11, 13, 1, 1].iter().enumerate() {
             assert_eq!(
                 &bytes[40 + 4 * k..44 + 4 * k],
@@ -676,7 +849,24 @@ mod tests {
         }
         assert_eq!(&bytes[60..64], &0u32.to_le_bytes(), "shard index");
         assert_eq!(&bytes[64..68], &1u32.to_le_bytes(), "shard count");
-        assert!(bytes[68..].iter().all(|&b| b == 0));
+        assert!(bytes[68..88].iter().all(|&b| b == 0));
+        assert_eq!(&bytes[88..92], &1u32.to_le_bytes(), "channels");
+        assert!(bytes[92..].iter().all(|&b| b == 0));
+
+        let header = Header {
+            shape: header.shape.with_model(3, 0x0123_4567_89ab_cdef).unwrap(),
+            status: Status::Complete,
+            tick: 0x1_0000_0002,
+        };
+        let bytes = header.encode();
+        assert_eq!(&bytes[80..88], &0x1_0000_0002u64.to_le_bytes(), "tick");
+        assert_eq!(&bytes[88..92], &3u32.to_le_bytes(), "channels");
+        assert_eq!(&bytes[92..96], &[0; 4]);
+        assert_eq!(
+            &bytes[96..104],
+            &0x0123_4567_89ab_cdefu64.to_le_bytes(),
+            "model"
+        );
     }
 
     #[test]
@@ -684,9 +874,15 @@ mod tests {
         let shape = Shape::try_new(space(), 3).unwrap();
         assert_eq!(shape.nodes, 1001);
         assert_eq!(shape.node_section_bytes(), 17_017);
-        assert_eq!(shape.edge_section_bytes(), 48_048);
-        assert_eq!(shape.edge_section_offset(), 80 + 17_017);
-        assert_eq!(shape.file_len(), 80 + 17_017 + 48_048);
+        assert_eq!(shape.edge_bytes(), 12);
+        assert_eq!(shape.edge_section_bytes(), 36_036);
+        assert_eq!(shape.edge_section_offset(), 104 + 17_017);
+        assert_eq!(shape.inbox_section_offset(), 104 + 17_017 + 36_036);
+        // One channel: an i32 per node.
+        assert_eq!(shape.file_len(), 104 + 17_017 + 36_036 + 4_004);
+        let wide = shape.with_model(3, 7).unwrap();
+        assert_eq!(wide.file_len(), 104 + 17_017 + 36_036 + 12_012);
+        assert!(shape.with_model(0, 7).is_err() && shape.with_model(17, 7).is_err());
     }
 
     #[test]
@@ -695,9 +891,26 @@ mod tests {
         let header = Header {
             shape,
             status: Status::Complete,
+            tick: 0,
         };
         let decoded = Header::decode(&header.encode(), shape.file_len()).unwrap();
         assert_eq!(decoded, header);
+
+        // A model's channels make the file longer, and the tick count comes back.
+        let shape = shape.with_model(4, 99).unwrap();
+        let header = Header {
+            shape,
+            status: Status::Complete,
+            tick: 12_345,
+        };
+        let decoded = Header::decode(&header.encode(), shape.file_len()).unwrap();
+        assert_eq!(decoded, header);
+        let mut bad = header.encode();
+        bad[88..92].copy_from_slice(&17u32.to_le_bytes());
+        assert_eq!(
+            Header::decode(&bad, shape.file_len()).unwrap_err(),
+            FormatError::BadChannels(17)
+        );
     }
 
     #[test]
@@ -737,7 +950,23 @@ mod tests {
         bytes[32..36].copy_from_slice(&12u32.to_le_bytes());
         assert_eq!(
             Header::decode(&bytes, len).unwrap_err(),
-            FormatError::BadRecordSizes { node: 12, edge: 16 }
+            FormatError::BadRecordSizes {
+                node: 12,
+                edge: 12,
+                expected_edge: 12
+            }
+        );
+
+        // A 3-dimensional space with the edge size of a 5-dimensional one.
+        let mut bytes = valid;
+        bytes[36..40].copy_from_slice(&16u32.to_le_bytes());
+        assert_eq!(
+            Header::decode(&bytes, len).unwrap_err(),
+            FormatError::BadRecordSizes {
+                node: 17,
+                edge: 16,
+                expected_edge: 12
+            }
         );
 
         let mut bytes = valid;
@@ -801,10 +1030,11 @@ mod tests {
         let shard = Shard::try_new(1, 3).unwrap();
         let shape = Shape::try_new_shard(space(), 3, shard, 0xfeed_beef).unwrap();
         assert_eq!((shape.first_node, shape.nodes), (333, 334));
-        assert_eq!(shape.file_len(), 80 + 334 * 17 + 334 * 3 * 16);
+        assert_eq!(shape.file_len(), 104 + 334 * 17 + 334 * 3 * 12 + 334 * 4);
         let header = Header {
             shape,
             status: Status::Complete,
+            tick: 0,
         };
         let bytes = header.encode();
         assert_eq!(&bytes[16..24], &334u64.to_le_bytes());
@@ -836,6 +1066,7 @@ mod tests {
         let header = Header {
             shape: Shape::try_new(Dimensions::try_new(&[2]).unwrap(), 2).unwrap(),
             status: Status::Writing,
+            tick: 0,
         };
         assert_eq!(&header.encode()[12..16], &1u32.to_le_bytes());
     }
@@ -892,11 +1123,32 @@ mod tests {
     }
 
     #[test]
+    fn index_of_is_the_inverse_of_position() {
+        let dimensions = space();
+        for index in [0u64, 1, 6, 7, 76, 77, 500, 1000] {
+            let position = dimensions.position(index);
+            assert_eq!(dimensions.index_of(&position), Some(index));
+        }
+        assert_eq!(dimensions.index_of(&[7, 0, 0, 0, 0]), None);
+        assert_eq!(dimensions.index_of(&[0, 0, 0, 1, 0]), None);
+        // The largest space: the last node's index doesn't overflow.
+        let huge = Dimensions::try_new(&[65_536, 65_536, 65_536, 65_535]).unwrap();
+        let last = huge.node_count() - 1;
+        assert_eq!(huge.index_of(&huge.position(last)), Some(last));
+    }
+
+    #[test]
     fn positions_round_trip_through_bytes() {
         let position = [0, 1, 255, 256, 65_535];
         let mut bytes = [0u8; 10];
         encode_position(&position, &mut bytes);
         assert_eq!(bytes, [0, 0, 1, 0, 255, 0, 0, 1, 255, 255]);
         assert_eq!(decode_position(&bytes), position);
+
+        // A space of 2 dimensions stores 2 coordinates.
+        let mut bytes = [0u8; 4];
+        encode_position(&[300, 7, 0, 0, 0], &mut bytes);
+        assert_eq!(bytes, [44, 1, 7, 0]);
+        assert_eq!(decode_position(&bytes), [300, 7, 0, 0, 0]);
     }
 }

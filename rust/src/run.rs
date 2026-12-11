@@ -1,22 +1,30 @@
 //! Runs a parsed [`Command`]: checks, planning, the chunk loops of each tier, and the messages
 //! on stdout.
 
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::fs;
+use std::mem;
 use std::ops::Range;
-use std::path::Path;
-use std::time::Instant;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
-use crate::chunk_processor::ChunkProcessor;
+use aws_lc_rs::digest::{Context, SHA256};
+
+use crate::chunk_processor::{self, ChunkProcessor, Incoming, Sent};
 use crate::cli::{Command, KeyAction, Options};
-use crate::format::{EDGE_BYTES, NODE_BYTES, Shape, Shard, Status};
+use crate::format::{NODE_BYTES, Shape, Shard, Status};
 use crate::gpu::{self, Gpu};
 use crate::graph_file::{GraphFile, Section};
 use crate::identity::Identity;
+use crate::inputs::Inputs;
 use crate::interrupt::Interrupt;
+use crate::model::Model;
 use crate::monitor_server;
 use crate::plan::{self, Budgets, Plan, Tier};
 use crate::progress::{self, Phase, Progress};
+use crate::recorder::Recorder;
+use crate::replica;
 use crate::system;
 
 /// Executes `command`.
@@ -39,15 +47,94 @@ pub fn run(command: Command) -> gpu::Result<()> {
             };
             create(shape, &out, &options)
         }
-        Command::Process { path, options } => process_in_place(&path, &options),
+        Command::Process {
+            paths,
+            ticks,
+            options,
+        } => match paths.as_slice() {
+            [path] => run_ticks(path, ticks, &options),
+            _ => run_shards(&paths, ticks, &options),
+        },
         Command::Monitor {
             paths,
             port,
             dev_origin,
             link,
         } => monitor_server::serve(&paths, port, dev_origin, link.as_ref()),
+        Command::Replica {
+            path,
+            ticks,
+            options,
+            replica: settings,
+        } => replica::run(&path, ticks, &options, &settings),
+        Command::Sync {
+            path,
+            replica: settings,
+        } => replica::sync(&path, &settings),
+        Command::Digest { paths } => digest(&paths),
         Command::Key { action, path } => key(action, &path),
     }
+}
+
+/// What goes into the digest before the sections, so that a change to what the digest covers
+/// gives other digests.
+const DIGEST_LABEL: &[u8] = b"spikke network state 1";
+
+/// Prints the tick and the SHA-256 of the state of the network in `paths`, one file or all its
+/// parts: the space, the edges per node, the network id, the model, the tick, and then the node
+/// records, the edge records and the inboxes of the whole network in node order. Parts give
+/// what the whole network in one file gives. The files are only read.
+fn digest(paths: &[PathBuf]) -> gpu::Result<()> {
+    let mut files: Vec<(PathBuf, GraphFile)> = Vec::new();
+    for path in paths {
+        files.push((path.clone(), GraphFile::open_read_only(path)?));
+    }
+    let files = check_parts(files)?;
+    let (shape, tick) = (files[0].1.shape(), files[0].1.tick());
+    let mut context = Context::new(&SHA256);
+    context.update(DIGEST_LABEL);
+    context.update(bytemuck::cast_slice(&shape.dimensions.sizes()));
+    for field in [shape.edges_per_node, shape.network, shape.model, tick] {
+        context.update(&field.to_le_bytes());
+    }
+    context.update(&shape.channels.to_le_bytes());
+    let interrupt = Interrupt::install()?;
+    let total: u64 = files
+        .iter()
+        .map(|(_, file)| file.shape().total_bytes() + file.shape().inbox_section_bytes())
+        .sum();
+    let bar = Progress::start(Phase::Loading, total);
+    let mut slice = vec![0u8; IO_SLICE_BYTES];
+    for section in [Section::Nodes, Section::Edges, Section::Inboxes] {
+        for (_, file) in &files {
+            let shape = file.shape();
+            let bytes = match section {
+                Section::Nodes => shape.node_section_bytes(),
+                Section::Edges => shape.edge_section_bytes(),
+                Section::Inboxes => shape.inbox_section_bytes(),
+            };
+            let mut at = 0u64;
+            while at < bytes {
+                if interrupt.is_set() {
+                    return Err("interrupted: nothing was written".into());
+                }
+                let len = to_usize((bytes - at).min(IO_SLICE_BYTES as u64));
+                file.read_at(section, at, &mut slice[..len])?;
+                context.update(&slice[..len]);
+                bar.advance(len as u64);
+                at += len as u64;
+            }
+        }
+    }
+    bar.finish();
+    let hex: String = context
+        .finish()
+        .as_ref()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    println!("network {:016x} at tick {tick}: {hex}", shape.network);
+    Ok(())
 }
 
 /// Makes a key pair in `path`, or reads the one there, and prints its public key: the line the
@@ -70,19 +157,39 @@ fn key(action: KeyAction, path: &Path) -> gpu::Result<()> {
 fn print_usage() {
     println!(
         "\
-usage: spikke SPACE EDGES [OUT] [--shard K/N] [--network ID] [--ram-budget SIZE]
-                                [--gpu-budget SIZE] [--adapter NAME]
-       spikke PATH [--ram-budget SIZE] [--gpu-budget SIZE] [--adapter NAME]
-                   [--allow-low-disk]
+usage: spikke SPACE EDGES [OUT] [--model FILE] [--shard K/N] [--network ID]
+                                [--ram-budget SIZE] [--gpu-budget SIZE] [--adapter NAME]
+       spikke PATH… [--ticks NUMBER] [--model FILE] [--ram-budget SIZE]
+                    [--gpu-budget SIZE] [--adapter NAME] [--allow-low-disk]
+                    [--input FILE] [--record FILE [--record-nodes FIRST..END]]
+       spikke PATH --manifest FILE --identity FILE [--listen ADDRESS]
+                   [--ticks NUMBER] [--model FILE] [budgets, --adapter]
+       spikke sync PATH --manifest FILE --identity FILE
+       spikke digest PATH…
        spikke info
        spikke key new FILE | spikke key show FILE
        spikke monitor [PATH…] [--port NUMBER] [--dev-origin URL]
                       [--identity FILE [--listen ADDRESS] [--peers FILE] [--name NAME]]
 
   SPACE EDGES [OUT]  create the graph file OUT (default graph.bin) with a node at
-                     every point of SPACE and EDGES edges per node, and process
-                     every node; refuses an OUT that already exists
-  PATH               process an existing graph file in place
+                     every point of SPACE and EDGES edges per node, as the model
+                     makes them; refuses an OUT that already exists
+  PATH…              run ticks of an existing graph file, in place: in a tick every
+                     node reads what it was sent in the tick before, and those
+                     with something to say send along their edges; name every
+                     part of a network made with --shard to run them together,
+                     so that what a part sends reaches the others (a part run
+                     alone loses what it sends them); Ctrl-C ends the run with
+                     the tick it came in, and what was reached is written
+  PATH --manifest…   run one shard as one replica of a run of several processes,
+                     on one machine or many: every replica of a shard computes
+                     every tick and signs a vote for its result, and a tick
+                     counts when the manifest's quorum of them agree
+  sync PATH          bring a shard file to where the running replicas of its
+                     shard are, without computing
+  digest PATH…       print the tick and a SHA-256 of the state of a network, given as
+                     one file or as all its parts: the same for both, and the same
+                     after the same ticks on any machine; it only reads
   info               list the WebGPU adapters
   key new FILE       make this machine's key pair in the new file FILE and print its
                      public key, for the peers files of the other machines
@@ -93,6 +200,20 @@ usage: spikke SPACE EDGES [OUT] [--shard K/N] [--network ID] [--ram-budget SIZE]
                      also shows the files of the monitors in --peers, so the parts
                      of a network on different machines appear as one
 
+  --ticks NUMBER     how many ticks to run (default 1)
+  --model FILE       the model, a WESL file: what a new node and edge hold, what a
+                     node does in a tick and what an edge sends (default: the
+                     built-in one, leaky integrate-and-fire neurons wired at
+                     random); a file runs with the model that created it
+  --input FILE       signals from outside, one per line as TICK NODE CHANNEL
+                     AMOUNT: added to what NODE (its index in the whole network)
+                     reads on CHANNEL at tick count TICK; never kept in a file
+  --record FILE      append the records of the nodes after every tick to the new
+                     file FILE (a 48-byte header, then 17 bytes a node a tick)
+  --record-nodes FIRST..END
+                     record only nodes FIRST up to END (default: all of the run)
+  --manifest FILE    the run a replica is part of: its replicas (NAME SHARD
+                     ADDRESS KEY), the quorum and the checkpoints
   --shard K/N        create only part K of N of the network (numbered from 0): the
                      file holds that run of nodes; default 0/1, all of it
   --network ID       the network the new file is a part of: the id printed when
@@ -108,10 +229,12 @@ usage: spikke SPACE EDGES [OUT] [--shard K/N] [--network ID] [--ram-budget SIZE]
   --port NUMBER      monitor: the port to listen on (default: any free port)
   --dev-origin URL   monitor: also let pages of URL read the answers, for the web
                      application's development server (http://localhost:3000)
-  --identity FILE    monitor: this machine's key pair (see key new), which it
-                     proves to the other machines over TLS
+  --identity FILE    monitor, replica: this machine's key pair (see key new),
+                     which it proves to the others over TLS; a replica signs its
+                     votes with it
   --listen ADDRESS   monitor: accept the other machines on HOST:PORT, such as
-                     0.0.0.0:7701; they must prove a key listed in --peers
+                     0.0.0.0:7701; they must prove a key listed in --peers.
+                     replica: listen there in place of its address in the manifest
   --peers FILE       monitor: the other machines, one per line as NAME ADDRESS KEY
   --name NAME        monitor: what this machine's own files are listed under
                      (default: local)
@@ -119,25 +242,28 @@ usage: spikke SPACE EDGES [OUT] [--shard K/N] [--network ID] [--ram-budget SIZE]
 SPACE is the size of each dimension, 1 to 5 of them joined by 'x', each at most
 65536: 1000 is a line of 1000 nodes, 64x64x16 a 64 × 64 × 16 grid.
 SIZE is bytes or a number with a K, M or G suffix (powers of 1024). A node takes
-{NODE_BYTES} bytes and an edge {EDGE_BYTES} bytes, after an 80-byte header. Graphs that don't fit
-the budgets are streamed through the GPU in chunks, from RAM or from the file."
+{NODE_BYTES} bytes and an edge 6 bytes plus 2 for each dimension of SPACE (8 in a line, 16 in
+5 dimensions), after a 104-byte header; the file ends with the inboxes, 4 bytes
+for each of the model's channels per node. Graphs that don't fit the budgets are
+streamed through the GPU in chunks, from RAM or from the file; the inboxes of the
+whole file stay on the GPU (twice) and come on top of the budgets."
     );
 }
 
 /// Host-side reads and writes inside a chunk go in slices of this many bytes (64 MiB), so the
 /// progress bars move and Ctrl-C is noticed at least once per slice. Slices are read into and
 /// written from the chunk buffers, so they cost no extra memory.
-const IO_SLICE_BYTES: usize = 64 << 20;
+pub const IO_SLICE_BYTES: usize = 64 << 20;
 
 /// Node and edge byte offsets of one chunk within their sections.
-struct ChunkBytes {
-    nodes: Range<u64>,
-    edges: Range<u64>,
+pub struct ChunkBytes {
+    pub nodes: Range<u64>,
+    pub edges: Range<u64>,
 }
 
 impl ChunkBytes {
-    fn new(shape: Shape, chunk: &Range<u64>) -> ChunkBytes {
-        let edge_bytes_per_node = shape.edges_per_node * EDGE_BYTES;
+    pub fn new(shape: Shape, chunk: &Range<u64>) -> ChunkBytes {
+        let edge_bytes_per_node = shape.edges_per_node * shape.edge_bytes();
         ChunkBytes {
             nodes: chunk.start * NODE_BYTES..chunk.end * NODE_BYTES,
             edges: chunk.start * edge_bytes_per_node..chunk.end * edge_bytes_per_node,
@@ -151,7 +277,7 @@ impl ChunkBytes {
 
 /// How a chunk loop ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Outcome {
+pub enum Outcome {
     Finished,
     /// Stopped on Ctrl-C after this many chunks of the loop were done.
     Interrupted {
@@ -164,11 +290,13 @@ struct Setup {
     gpu: Gpu,
     budgets: Budgets,
     plan: Plan,
+    model: Model,
 }
 
 impl Setup {
-    /// Picks the GPU, resolves the budgets and plans the chunks for `shape`.
-    fn try_new(shape: Shape, options: &Options) -> gpu::Result<Setup> {
+    /// Picks the GPU, resolves the budgets and plans the chunks for `shape`, which `model`
+    /// runs.
+    fn try_new(shape: Shape, model: Model, options: &Options) -> gpu::Result<Setup> {
         let gpu = Gpu::try_new(options.adapter.as_deref())?;
         let limits = gpu.plan_limits();
         let budgets = Budgets::resolve(
@@ -178,54 +306,86 @@ impl Setup {
             options.gpu_budget,
         );
         let plan = plan::plan(shape, &limits, &budgets)?;
-        Ok(Setup { gpu, budgets, plan })
+        Ok(Setup {
+            gpu,
+            budgets,
+            plan,
+            model,
+        })
     }
 
-    /// Prints the GPU, the graph size and the chosen tier and chunking.
-    fn print(&self, path: &Path, shape: Shape) {
-        let bytes_per_node = NODE_BYTES + shape.edges_per_node * EDGE_BYTES;
+    /// Prints the GPU, the graph size, the model with the `tick` the network is at, and the
+    /// chosen tier and chunking.
+    fn print(&self, path: &Path, shape: Shape, options: &Options, tick: u64) {
         println!("Using {}", self.gpu.describe());
+        print_graph(path, shape);
+        print_model(shape, options, tick);
+        print_plan(&self.plan, &self.budgets, shape);
+    }
+}
+
+/// Prints the size of the graph in `path` and which part of which network it is.
+pub fn print_graph(path: &Path, shape: Shape) {
+    println!(
+        "{}: {} nodes ({} space) × {} edges per node = {}",
+        path.display(),
+        shape.nodes,
+        shape.dimensions,
+        shape.edges_per_node,
+        progress::human_bytes(shape.total_bytes())
+    );
+    if shape.shard == Shard::WHOLE {
+        println!("network {:016x}", shape.network);
+    } else {
         println!(
-            "{}: {} nodes ({} space) × {} edges per node = {}",
-            path.display(),
-            shape.nodes,
-            shape.dimensions,
-            shape.edges_per_node,
-            progress::human_bytes(shape.total_bytes())
-        );
-        if shape.shard == Shard::WHOLE {
-            println!("network {:016x}", shape.network);
-        } else {
-            println!(
-                "network {:016x}, shard {}: nodes {}..{} of {}",
-                shape.network,
-                shape.shard,
-                shape.first_node,
-                shape.first_node + shape.nodes,
-                shape.dimensions.node_count()
-            );
-        }
-        println!(
-            "tier: {} (RAM budget {}, GPU budget {}), {} per chunk, {} chunks",
-            self.plan.tier,
-            progress::human_bytes(self.budgets.ram_bytes),
-            progress::human_bytes(self.budgets.gpu_bytes),
-            progress::human_bytes(self.plan.chunk_nodes * bytes_per_node),
-            self.plan.chunk_count
+            "network {:016x}, shard {}: nodes {}..{} of {}",
+            shape.network,
+            shape.shard,
+            shape.first_node,
+            shape.first_node + shape.nodes,
+            shape.dimensions.node_count()
         );
     }
+}
+
+/// Prints the model of a graph and the `tick` the network is at.
+pub fn print_model(shape: Shape, options: &Options, tick: u64) {
+    let model = match &options.model {
+        Some(path) => path.display().to_string(),
+        None => "built-in".to_string(),
+    };
+    println!(
+        "model: {model} ({:016x}), {} inbox values per node ({} of inboxes), at tick {tick}",
+        shape.model,
+        shape.channels,
+        progress::human_bytes(shape.inbox_section_bytes())
+    );
+}
+
+/// Prints the tier and chunking chosen for a graph within `budgets`.
+pub fn print_plan(plan: &Plan, budgets: &Budgets, shape: Shape) {
+    let bytes_per_node = NODE_BYTES + shape.edges_per_node * shape.edge_bytes();
+    println!(
+        "tier: {} (RAM budget {}, GPU budget {}), {} per chunk, {} chunks",
+        plan.tier,
+        progress::human_bytes(budgets.ram_bytes),
+        progress::human_bytes(budgets.gpu_bytes),
+        progress::human_bytes(plan.chunk_nodes * bytes_per_node),
+        plan.chunk_count
+    );
 }
 
 /// Converts an in-memory size; `usize` is 64 bits on every supported target.
-fn to_usize(bytes: u64) -> usize {
+pub fn to_usize(bytes: u64) -> usize {
     usize::try_from(bytes).expect("usize is 64 bits on supported targets")
 }
 
-fn to_usize_range(range: &Range<u64>) -> Range<usize> {
+pub fn to_usize_range(range: &Range<u64>) -> Range<usize> {
     to_usize(range.start)..to_usize(range.end)
 }
 
-/// Creates `out` with the given shape and processes every node (spec "Run flow" 1 and 2).
+/// Creates `out` with the given shape, every node and edge as the model makes them (spec "Run
+/// flow" 1 and 2).
 fn create(shape: Shape, out: &Path, options: &Options) -> gpu::Result<()> {
     let shown = out.display();
     if fs::symlink_metadata(out).is_ok() {
@@ -242,7 +402,9 @@ fn create(shape: Shape, out: &Path, options: &Options) -> gpu::Result<()> {
         return Err(format!("{shown}: folder {} doesn't exist", folder.display()).into());
     }
 
-    let setup = Setup::try_new(shape, options)?;
+    let model = Model::load(options.model.as_deref())?;
+    let shape = shape.with_model(model.channels, model.hash)?;
+    let setup = Setup::try_new(shape, model, options)?;
 
     let free = system::free_disk_bytes(out)?;
     if free < shape.file_len() {
@@ -254,18 +416,19 @@ fn create(shape: Shape, out: &Path, options: &Options) -> gpu::Result<()> {
         .into());
     }
 
-    setup.print(out, shape);
+    setup.print(out, shape, options, 0);
 
     let interrupt = Interrupt::install()?;
     let start = Instant::now();
     let plan = &setup.plan;
-    let mut processor = ChunkProcessor::try_new(&setup.gpu, shape, plan.chunk_nodes)?;
+    let mut processor =
+        ChunkProcessor::try_new(&setup.gpu, shape, plan.chunk_nodes, &setup.model, 0)?;
     match plan.tier {
         Tier::Gpu | Tier::Ram => create_from_ram(&mut processor, shape, plan, out, &interrupt)?,
         Tier::File => create_in_file(&mut processor, shape, plan, out, &interrupt)?,
     }
     println!(
-        "done: {shown} written in {}, all {} nodes processed (GPU time {})",
+        "done: {shown} written in {}, all {} nodes created (GPU time {})",
         progress::human_duration(start.elapsed()),
         shape.nodes,
         progress::human_duration(processor.gpu_time())
@@ -273,7 +436,7 @@ fn create(shape: Shape, out: &Path, options: &Options) -> gpu::Result<()> {
     Ok(())
 }
 
-/// GPU and RAM tiers: processes zeroed sections in RAM, then writes them to a new `out`.
+/// GPU and RAM tiers: fills the sections in RAM, then writes them to a new `out`.
 fn create_from_ram(
     processor: &mut ChunkProcessor,
     shape: Shape,
@@ -283,13 +446,20 @@ fn create_from_ram(
 ) -> gpu::Result<()> {
     let mut nodes = vec![0u8; to_usize(shape.node_section_bytes())];
     let mut edges = vec![0u8; to_usize(shape.edge_section_bytes())];
-    let outcome = process_in_ram(processor, shape, plan, &mut nodes, &mut edges, interrupt)?;
+    let outcome = create_in_ram(processor, shape, plan, &mut nodes, &mut edges, interrupt)?;
     if outcome != Outcome::Finished {
         return Err("interrupted: nothing was written".into());
     }
     let mut file = interrupt.create_file(out, || GraphFile::create_new(out, shape))?;
     remove_on_error(out, || {
-        let outcome = write_sections(&mut file, plan, Phase::Writing, &nodes, &edges, interrupt)?;
+        let outcome = write_sections(
+            &mut file,
+            plan,
+            Phase::Writing,
+            &nodes,
+            Some(&edges),
+            interrupt,
+        )?;
         if outcome != Outcome::Finished {
             return Err(format!("interrupted: {} was not created", out.display()).into());
         }
@@ -298,7 +468,7 @@ fn create_from_ram(
     })
 }
 
-/// File tier: creates `out` at full size and streams each chunk through RAM and the GPU.
+/// File tier: creates `out` at full size and writes each chunk as the GPU fills it.
 fn create_in_file(
     processor: &mut ChunkProcessor,
     shape: Shape,
@@ -308,7 +478,7 @@ fn create_in_file(
 ) -> gpu::Result<()> {
     let mut file = interrupt.create_file(out, || GraphFile::create_new(out, shape))?;
     remove_on_error(out, || {
-        let outcome = process_in_file(processor, &mut file, plan, Phase::Writing, interrupt)?;
+        let outcome = create_chunks_in_file(processor, &mut file, plan, interrupt)?;
         if outcome != Outcome::Finished {
             return Err(format!("interrupted: {} was not created", out.display()).into());
         }
@@ -332,15 +502,28 @@ fn remove_on_error(path: &Path, body: impl FnOnce() -> gpu::Result<()>) -> gpu::
     }
 }
 
-/// Processes the existing graph file at `path` and overwrites it (spec "Run flow" 3 and 4).
-fn process_in_place(path: &Path, options: &Options) -> gpu::Result<()> {
+/// Runs `ticks` ticks of the existing graph file at `path` and overwrites it (spec "Run flow" 3
+/// and 4).
+fn run_ticks(path: &Path, ticks: u64, options: &Options) -> gpu::Result<()> {
     let shown = path.display();
     // A damaged header is reported before a missing write permission, and both before any GPU
     // work; opening for writing here leaves a read-only file untouched.
     let shape = GraphFile::check_readable(path)?;
     let mut file = GraphFile::open(path)?;
-    let setup = Setup::try_new(shape, options)?;
-    setup.print(path, shape);
+    let model = load_model_of(path, shape, options)?;
+    if shape.shard != Shard::WHOLE {
+        eprintln!(
+            "WARNING: {shown} is part {} of a network and runs alone: what it sends to the other \
+             parts is lost. Name every part to run them together.",
+            shape.shard
+        );
+    }
+    let first_tick = file.tick();
+    first_tick.checked_add(ticks).ok_or_else(|| {
+        format!("{shown} is at tick {first_tick}: {ticks} more don't fit the counter")
+    })?;
+    let setup = Setup::try_new(shape, model, options)?;
+    setup.print(path, shape, options, first_tick);
 
     let free = system::free_disk_bytes(path)?;
     let low_disk = free < shape.file_len();
@@ -358,17 +541,65 @@ fn process_in_place(path: &Path, options: &Options) -> gpu::Result<()> {
     interrupt.note_existing_file(path);
     let start = Instant::now();
     let plan = &setup.plan;
-    let mut processor = ChunkProcessor::try_new(&setup.gpu, shape, plan.chunk_nodes)?;
+    let mut processor = ChunkProcessor::try_new(
+        &setup.gpu,
+        shape,
+        plan.chunk_nodes,
+        &setup.model,
+        first_tick,
+    )?;
+    // What the nodes were sent in the last tick of the run before.
+    let mut inboxes = vec![0u8; to_usize(shape.inbox_section_bytes())];
+    let loaded = read_slices(
+        &file,
+        Section::Inboxes,
+        0,
+        &mut inboxes,
+        IO_SLICE_BYTES,
+        None,
+        &interrupt,
+    )?;
+    if loaded == Transfer::Stopped {
+        return Err(format!("interrupted: {shown} unchanged").into());
+    }
+    let held = shape.first_node..shape.first_node + shape.nodes;
+    let feeds = Feeds::open(options, shape, held, first_tick, ticks)?;
+    if let Some(inputs) = &feeds.inputs {
+        inputs.add_to_inboxes(first_tick, shape, &mut inboxes);
+    }
+    processor.set_inboxes(&inboxes)?;
+    let mut run = TickRun {
+        processor: &mut processor,
+        ticks,
+        inboxes,
+        feeds,
+    };
     match plan.tier {
         Tier::Gpu | Tier::Ram => {
-            overwrite_from_ram(&mut processor, &mut file, plan, low_disk, &interrupt)?;
+            overwrite_from_ram(&mut run, &mut file, plan, low_disk, &interrupt)?;
         }
-        Tier::File => overwrite(&mut file, plan, low_disk, &interrupt, |file| {
-            process_in_file(&mut processor, file, plan, Phase::Overwriting, &interrupt)
-        })?,
+        Tier::File => {
+            let steps = plan.chunk_count.saturating_mul(ticks);
+            overwrite(&mut file, steps, low_disk, &interrupt, |file| {
+                let outcome = tick_in_file(&mut run, file, plan, &interrupt)?;
+                if outcome == Outcome::Finished {
+                    run.save_state(file)?;
+                }
+                Ok(outcome)
+            })?;
+        }
     }
+    run.feeds.finish()?;
+    // A Ctrl-C ends the run at the end of the tick it came in.
+    let done = run.ticks;
+    let last_tick = first_tick + done;
+    if done < ticks {
+        println!("stopped by Ctrl-C after {done} of {ticks} ticks");
+    }
+    let ticks = done;
     println!(
-        "done: {shown} overwritten in {}, all {} nodes processed (GPU time {})",
+        "done: {shown} overwritten in {}: {ticks} ticks, now at tick {last_tick}, all {} nodes \
+         processed (GPU time {})",
         progress::human_duration(start.elapsed()),
         shape.nodes,
         progress::human_duration(processor.gpu_time())
@@ -376,10 +607,442 @@ fn process_in_place(path: &Path, options: &Options) -> gpu::Result<()> {
     Ok(())
 }
 
-/// GPU and RAM tiers: loads both sections and processes them in RAM, then writes them back over
-/// `file`. Until every chunk is processed the file is only read.
+/// Loads the model named in `options` and checks that it is the one the graph in `path`, of
+/// `shape`, was created with.
+pub fn load_model_of(path: &Path, shape: Shape, options: &Options) -> gpu::Result<Model> {
+    let model = Model::load(options.model.as_deref())?;
+    if model.hash == shape.model && model.channels == shape.channels {
+        return Ok(model);
+    }
+    let given = match &options.model {
+        Some(model) => format!("{} is another one", model.display()),
+        None => "the built-in model is another one: pass its file with --model".to_string(),
+    };
+    Err(format!(
+        "{} was created with the model {:016x} ({} inbox values per node); {given} ({:016x}, {})",
+        path.display(),
+        shape.model,
+        shape.channels,
+        model.hash,
+        model.channels
+    )
+    .into())
+}
+
+/// One part of a network in a run of all its parts: its file, its plan and its records in RAM.
+struct Part<'gpu> {
+    path: PathBuf,
+    file: GraphFile,
+    plan: Plan,
+    processor: ChunkProcessor<'gpu>,
+    nodes: Vec<u8>,
+    edges: Vec<u8>,
+    resident: Resident,
+    low_disk: bool,
+}
+
+/// Checks that `files` are all the parts of one network, at the same tick, and returns them in
+/// shard order.
+fn check_parts(mut files: Vec<(PathBuf, GraphFile)>) -> gpu::Result<Vec<(PathBuf, GraphFile)>> {
+    files.sort_by_key(|(_, file)| file.shape().shard.index());
+    let (first_path, first) = &files[0];
+    let (first_shown, shape, tick) = (first_path.display(), first.shape(), first.tick());
+    for (path, file) in &files[1..] {
+        let (shown, other) = (path.display(), file.shape());
+        if other.network != shape.network {
+            return Err(format!(
+                "{first_shown} and {shown} are parts of different networks ({:016x} and {:016x})",
+                shape.network, other.network
+            )
+            .into());
+        }
+        let same = other.dimensions == shape.dimensions
+            && other.edges_per_node == shape.edges_per_node
+            && other.shard.count() == shape.shard.count()
+            && other.channels == shape.channels
+            && other.model == shape.model;
+        if !same {
+            return Err(format!(
+                "{first_shown} and {shown} have the same network id but differ in space, edges \
+                 per node, number of parts or model: they aren't parts of one network"
+            )
+            .into());
+        }
+        if file.tick() != tick {
+            return Err(format!(
+                "{first_shown} is at tick {tick} and {shown} at tick {}: the parts of a network \
+                 run together from the same tick (an interrupted run can leave them apart)",
+                file.tick()
+            )
+            .into());
+        }
+    }
+    for pair in files.windows(2) {
+        if pair[0].1.shape().shard == pair[1].1.shape().shard {
+            return Err(format!(
+                "{} and {} are the same part, {}",
+                pair[0].0.display(),
+                pair[1].0.display(),
+                pair[0].1.shape().shard
+            )
+            .into());
+        }
+    }
+    let count = shape.shard.count() as usize;
+    if files.len() != count {
+        let present: Vec<u32> = files
+            .iter()
+            .map(|(_, file)| file.shape().shard.index())
+            .collect();
+        let missing: Vec<String> = (0..shape.shard.count())
+            .filter(|index| !present.contains(index))
+            .map(|index| index.to_string())
+            .collect();
+        return Err(format!(
+            "network {:016x} has {count} parts and {} were named; missing: part {}. Every part \
+             takes part in a tick, because what one sends another reads",
+            shape.network,
+            files.len(),
+            missing.join(", ")
+        )
+        .into());
+    }
+    Ok(files)
+}
+
+/// Sums what the parts sent each other in a tick into what each part receives: for part `k`,
+/// one record per node and channel that was sent anything, in the order of the node's index
+/// and then the channel. The sums and the order don't depend on the order the signals were
+/// sent in, so the same tick always gives the same records.
+fn route(sent: &[Sent], shapes: &[Shape]) -> gpu::Result<Vec<Vec<Incoming>>> {
+    let mut sums: Vec<BTreeMap<(u32, u32), i32>> = vec![BTreeMap::new(); shapes.len()];
+    for signal in sent {
+        // Parts are in shard order and cover the space: the receiver's part is the last one
+        // that starts at or before it.
+        let part = shapes.partition_point(|shape| shape.first_node <= signal.to) - 1;
+        let node = signal.to - shapes[part].first_node;
+        if node >= shapes[part].nodes {
+            return Err(format!("a signal to node {} belongs to no part", signal.to).into());
+        }
+        let sum = sums[part].entry((node as u32, signal.channel)).or_insert(0);
+        *sum = sum.wrapping_add(signal.amount);
+    }
+    Ok(sums
+        .into_iter()
+        .map(|sums| {
+            sums.into_iter()
+                .map(|((node, channel), amount)| Incoming {
+                    node,
+                    channel,
+                    amount,
+                })
+                .collect()
+        })
+        .collect())
+}
+
+/// Runs `ticks` ticks of a network whose parts are the files `paths`, together: in every tick
+/// each part runs, what the parts sent each other is delivered, and only then does the tick end,
+/// so a signal reaches a neuron of another part in the same tick it would within one file. The
+/// parts are held in RAM; the files are read until every tick has run, then overwritten one
+/// after the other.
+fn run_shards(paths: &[PathBuf], ticks: u64, options: &Options) -> gpu::Result<()> {
+    let mut files: Vec<(PathBuf, GraphFile)> = Vec::new();
+    let mut seen: Vec<PathBuf> = Vec::new();
+    for path in paths {
+        // The same file under two names would be locked against itself.
+        let real = fs::canonicalize(path).unwrap_or_else(|_| path.clone());
+        if seen.contains(&real) {
+            return Err(format!("{} is named twice", path.display()).into());
+        }
+        seen.push(real);
+        // A damaged header is reported before a missing write permission.
+        GraphFile::check_readable(path)?;
+        files.push((path.clone(), GraphFile::open(path)?));
+    }
+    let files = check_parts(files)?;
+    let shapes: Vec<Shape> = files.iter().map(|(_, file)| file.shape()).collect();
+    let first_tick = files[0].1.tick();
+    first_tick
+        .checked_add(ticks)
+        .ok_or_else(|| format!("at tick {first_tick}, {ticks} more don't fit the counter"))?;
+    let model = load_model_of(&files[0].0, shapes[0], options)?;
+
+    let gpu = Gpu::try_new(options.adapter.as_deref())?;
+    let limits = gpu.plan_limits();
+    let whole = Budgets::resolve(
+        &limits,
+        system::total_ram_bytes(),
+        options.ram_budget,
+        options.gpu_budget,
+    );
+    // The parts are on the GPU and in RAM at the same time: each gets its share.
+    let share = files.len() as u64;
+    let budgets = Budgets {
+        gpu_bytes: whole.gpu_bytes / share,
+        ram_bytes: whole.ram_bytes / share,
+    };
+    println!("Using {}", gpu.describe());
+    print_model(shapes[0], options, first_tick);
+
+    let interrupt = Interrupt::install()?;
+    let start = Instant::now();
+    let network = 0..shapes[0].dimensions.node_count();
+    let mut feeds = Feeds::open(options, shapes[0], network, first_tick, ticks)?;
+    let mut parts: Vec<Part> = Vec::new();
+    for (path, file) in files {
+        let shape = file.shape();
+        let shown = path.display();
+        let plan = plan::plan(shape, &limits, &budgets)?;
+        print_graph(&path, shape);
+        print_plan(&plan, &budgets, shape);
+        if plan.tier == Tier::File {
+            return Err(format!(
+                "{shown} doesn't fit its share of the RAM budget ({} for each of {share} parts): \
+                 parts run together are held in RAM. Raise --ram-budget, or run on a machine \
+                 with more memory",
+                progress::human_bytes(budgets.ram_bytes)
+            )
+            .into());
+        }
+        let free = system::free_disk_bytes(&path)?;
+        let low_disk = free < shape.file_len();
+        if low_disk && !options.allow_low_disk {
+            return Err(format!(
+                "{shown} needs up to {} free to be overwritten safely (macOS snapshots can keep \
+                 the old blocks); {} free. Free up space, or pass --allow-low-disk to overwrite \
+                 anyway.",
+                progress::human_bytes(shape.file_len()),
+                progress::human_bytes(free)
+            )
+            .into());
+        }
+        let mut processor =
+            ChunkProcessor::try_new(&gpu, shape, plan.chunk_nodes, &model, first_tick)?;
+        let mut nodes = vec![0u8; to_usize(shape.node_section_bytes())];
+        let mut edges = vec![0u8; to_usize(shape.edge_section_bytes())];
+        let mut inboxes = vec![0u8; to_usize(shape.inbox_section_bytes())];
+        let loaded = read_slices(
+            &file,
+            Section::Inboxes,
+            0,
+            &mut inboxes,
+            IO_SLICE_BYTES,
+            None,
+            &interrupt,
+        )?;
+        if loaded == Transfer::Stopped
+            || load_sections(&file, &plan, &mut nodes, &mut edges, &interrupt)? != Outcome::Finished
+        {
+            return Err("interrupted: every file unchanged".into());
+        }
+        if let Some(inputs) = &feeds.inputs {
+            inputs.add_to_inboxes(first_tick, shape, &mut inboxes);
+        }
+        processor.set_inboxes(&inboxes)?;
+        let resident = Resident::start(&mut processor, &plan, &nodes, &edges)?;
+        parts.push(Part {
+            path,
+            file,
+            plan,
+            processor,
+            nodes,
+            edges,
+            resident,
+            low_disk,
+        });
+    }
+
+    let bytes_per_tick: u64 = shapes.iter().map(Shape::total_bytes).sum();
+    let bar = Progress::start(Phase::Processing, bytes_per_tick.saturating_mul(ticks));
+    let mut exchanged = 0u64;
+    let asked = ticks;
+    let mut ticks = 0u64;
+    while ticks < asked {
+        let mut sent: Vec<Sent> = Vec::new();
+        for (part, &shape) in parts.iter_mut().zip(&shapes) {
+            tick_once_in_ram(
+                &mut part.processor,
+                shape,
+                &part.plan,
+                &mut part.nodes,
+                &part.edges,
+                &bar,
+                &interrupt,
+            )?;
+            sent.append(&mut part.processor.take_sent());
+        }
+        if let Some(recorder) = &mut feeds.recorder {
+            for (part, &shape) in parts.iter_mut().zip(&shapes) {
+                if part.plan.chunk_count == 1 {
+                    part.processor.read_nodes(&mut part.nodes)?;
+                }
+                recorder.nodes(shape.first_node, &part.nodes)?;
+            }
+            recorder.end_tick()?;
+        }
+        ticks += 1;
+        // A Ctrl-C ends the run at a barrier, where every part is at the same tick.
+        let stop = interrupt.take_stop();
+        // The barrier: every part has run the tick, and nothing of it is read before every
+        // part has what the others sent it.
+        exchanged += sent.len() as u64;
+        for ((part, incoming), &shape) in parts.iter_mut().zip(route(&sent, &shapes)?).zip(&shapes)
+        {
+            part.processor.deliver(&incoming)?;
+            if !stop && ticks < asked {
+                feeds.deliver_next(&mut part.processor, shape)?;
+            }
+            part.processor.end_tick()?;
+        }
+        if stop {
+            announce_stop(first_tick + ticks);
+            break;
+        }
+    }
+    bar.finish();
+    feeds.finish()?;
+    if ticks < asked {
+        println!("stopped by Ctrl-C after {ticks} of {asked} ticks");
+    }
+    let last_tick = first_tick + ticks;
+
+    let mut gpu_time = Duration::ZERO;
+    for part in &mut parts {
+        let resident = mem::replace(&mut part.resident, Resident { before: None });
+        resident.finish(&part.processor, &mut part.nodes, ticks)?;
+        gpu_time += part.processor.gpu_time();
+    }
+    // From here the files change, one after the other. A run interrupted between two of them
+    // leaves the parts at different ticks, which the next run refuses.
+    for part in &mut parts {
+        interrupt.note_existing_file(&part.path);
+        let shape = part.file.shape();
+        let mut run = TickRun {
+            processor: &mut part.processor,
+            ticks,
+            inboxes: vec![0u8; to_usize(shape.inbox_section_bytes())],
+            feeds: Feeds::default(),
+        };
+        let (plan, nodes) = (&part.plan, &part.nodes);
+        let steps = plan.chunk_count;
+        overwrite(&mut part.file, steps, part.low_disk, &interrupt, |file| {
+            let outcome = write_sections(file, plan, Phase::Overwriting, nodes, None, &interrupt)?;
+            if outcome == Outcome::Finished {
+                run.save_state(file)?;
+            }
+            Ok(outcome)
+        })?;
+    }
+    println!(
+        "done: {} parts overwritten in {}: {ticks} ticks, now at tick {last_tick}, {exchanged} \
+         signals between parts, all {} nodes processed (GPU time {})",
+        parts.len(),
+        progress::human_duration(start.elapsed()),
+        shapes.iter().map(|shape| shape.nodes).sum::<u64>(),
+        progress::human_duration(gpu_time)
+    );
+    Ok(())
+}
+
+/// The ticks of one run: the processor, with the inboxes of the whole file on the GPU, how many
+/// ticks to run, and room for the inboxes when they come back.
+struct TickRun<'run, 'gpu> {
+    processor: &'run mut ChunkProcessor<'gpu>,
+    ticks: u64,
+    inboxes: Vec<u8>,
+    feeds: Feeds,
+}
+
+/// What a run takes from outside and gives besides its files: `--input` and `--record`.
+#[derive(Default)]
+struct Feeds {
+    inputs: Option<Inputs>,
+    recorder: Option<Recorder>,
+}
+
+impl Feeds {
+    /// Reads the input file and creates the recording that `options` name, for a run from
+    /// tick count `first_tick` of the nodes `held` of the network of `shape`.
+    fn open(
+        options: &Options,
+        shape: Shape,
+        held: Range<u64>,
+        first_tick: u64,
+        ticks: u64,
+    ) -> gpu::Result<Feeds> {
+        let inputs = match &options.input {
+            Some(path) => {
+                let total = shape.dimensions.node_count();
+                let inputs = Inputs::load(path, total, shape.channels)?;
+                println!(
+                    "input: {} signal(s) for the ticks of this run in {}",
+                    inputs.count_in(&(first_tick..first_tick + ticks)),
+                    path.display()
+                );
+                Some(inputs)
+            }
+            None => None,
+        };
+        let recorder = match &options.record {
+            Some(path) => {
+                let range = options.record_nodes.clone().unwrap_or(held.clone());
+                if range.start < held.start || range.end > held.end {
+                    return Err(format!(
+                        "--record-nodes {}..{}: this run holds nodes {}..{}",
+                        range.start, range.end, held.start, held.end
+                    )
+                    .into());
+                }
+                println!(
+                    "recording nodes {}..{} after every tick in {}",
+                    range.start,
+                    range.end,
+                    path.display()
+                );
+                Some(Recorder::create(path, shape.network, range, first_tick)?)
+            }
+            None => None,
+        };
+        Ok(Feeds { inputs, recorder })
+    }
+
+    /// Adds what the nodes of `processor`'s file read from outside in the tick after the one
+    /// that is about to end. Not after the last tick of a run: a file never holds an input.
+    fn deliver_next(&self, processor: &mut ChunkProcessor, shape: Shape) -> gpu::Result<()> {
+        if let Some(inputs) = &self.inputs {
+            processor.deliver(&inputs.incoming(processor.tick() + 1, shape))?;
+        }
+        Ok(())
+    }
+
+    /// Ends the recording, if there is one, and says what it holds.
+    fn finish(&mut self) -> gpu::Result<()> {
+        if let Some(recorder) = self.recorder.take() {
+            println!("recorded {} tick(s)", recorder.finish()?);
+        }
+        Ok(())
+    }
+}
+
+impl TickRun<'_, '_> {
+    /// Writes what the node records don't hold of the network's state after the last tick: the
+    /// inboxes and the tick count. Not stopped by Ctrl-C: the nodes are already written.
+    fn save_state(&mut self, file: &mut GraphFile) -> gpu::Result<()> {
+        self.processor.read_inboxes(&mut self.inboxes)?;
+        let mut at = 0u64;
+        for slice in self.inboxes.chunks(IO_SLICE_BYTES) {
+            file.write_at(Section::Inboxes, at, slice)?;
+            at += slice.len() as u64;
+        }
+        file.set_tick(self.processor.tick())
+    }
+}
+
+/// GPU and RAM tiers: loads both sections and runs the ticks in RAM, then writes the nodes and
+/// the inboxes back over `file`. Until every tick has run the file is only read.
 fn overwrite_from_ram(
-    processor: &mut ChunkProcessor,
+    run: &mut TickRun,
     file: &mut GraphFile,
     plan: &Plan,
     low_disk: bool,
@@ -388,15 +1051,18 @@ fn overwrite_from_ram(
     let shape = file.shape();
     let mut nodes = vec![0u8; to_usize(shape.node_section_bytes())];
     let mut edges = vec![0u8; to_usize(shape.edge_section_bytes())];
-    let interrupted = load_sections(file, plan, &mut nodes, &mut edges, interrupt)?
-        != Outcome::Finished
-        || process_in_ram(processor, shape, plan, &mut nodes, &mut edges, interrupt)?
-            != Outcome::Finished;
-    if interrupted {
+    if load_sections(file, plan, &mut nodes, &mut edges, interrupt)? != Outcome::Finished {
         return Err(format!("interrupted: {} unchanged", file.path().display()).into());
     }
-    overwrite(file, plan, low_disk, interrupt, |file| {
-        write_sections(file, plan, Phase::Overwriting, &nodes, &edges, interrupt)
+    tick_in_ram(run, shape, plan, &mut nodes, &edges, interrupt)?;
+    // A tick doesn't change the edges, so they aren't written again.
+    drop(edges);
+    overwrite(file, plan.chunk_count, low_disk, interrupt, |file| {
+        let outcome = write_sections(file, plan, Phase::Overwriting, &nodes, None, interrupt)?;
+        if outcome == Outcome::Finished {
+            run.save_state(file)?;
+        }
+        Ok(outcome)
     })
 }
 
@@ -406,10 +1072,11 @@ fn overwrite_from_ram(
 /// A Ctrl-C before the status changes leaves the file unchanged. After that, an interrupt before
 /// the last chunk is written, or an error, leaves the status at "being written", so the file is
 /// refused from then on, and the error says it is corrupted. Once every chunk is written, a Ctrl-C
-/// no longer stops the run: it syncs and marks the file complete.
+/// no longer stops the run: it syncs and marks the file complete. `steps` is how many chunk
+/// steps `write` takes, for the message of an interrupted run.
 fn overwrite(
     file: &mut GraphFile,
-    plan: &Plan,
+    steps: u64,
     low_disk: bool,
     interrupt: &Interrupt,
     write: impl FnOnce(&mut GraphFile) -> gpu::Result<Outcome>,
@@ -442,8 +1109,7 @@ fn overwrite(
     let outcome = write(file).map_err(corrupted)?;
     if let Outcome::Interrupted { chunks_done } = outcome {
         return Err(format!(
-            "interrupted: {shown} is corrupted ({chunks_done} of {} chunks done)",
-            plan.chunk_count
+            "interrupted: {shown} is corrupted ({chunks_done} of {steps} chunks done)"
         )
         .into());
     }
@@ -456,7 +1122,7 @@ fn overwrite(
 
 /// Reads both sections of `file` into `nodes` and `edges` chunk by chunk, with a `loading` bar
 /// that moves per slice, stopping between slices on Ctrl-C.
-fn load_sections(
+pub fn load_sections(
     file: &GraphFile,
     plan: &Plan,
     nodes: &mut [u8],
@@ -483,8 +1149,8 @@ fn load_sections(
     Ok(Outcome::Finished)
 }
 
-/// Processes every chunk of sections held in RAM, with a `processing` bar.
-fn process_in_ram(
+/// Fills every chunk of sections held in RAM with new records, with a `processing` bar.
+fn create_in_ram(
     processor: &mut ChunkProcessor,
     shape: Shape,
     plan: &Plan,
@@ -495,7 +1161,7 @@ fn process_in_ram(
     let bar = Progress::start(Phase::Processing, shape.total_bytes());
     for (done, chunk) in (1..).zip(plan.chunks(shape)) {
         let bytes = ChunkBytes::new(shape, &chunk);
-        processor.process(
+        processor.create(
             chunk.start,
             &mut nodes[to_usize_range(&bytes.nodes)],
             &mut edges[to_usize_range(&bytes.edges)],
@@ -510,26 +1176,147 @@ fn process_in_ram(
     Ok(Outcome::Finished)
 }
 
-/// Writes both sections to `file` chunk by chunk, with a bar for `phase` that moves per slice. On
-/// Ctrl-C it stops before the next slice; once the last slice is written it finishes, so a
-/// Ctrl-C at the very end doesn't discard a complete file.
+/// A graph that is one chunk stays on the GPU from the first tick of a run to the last: this is
+/// its upload before the first tick and its read-back after the last. A graph of several chunks
+/// is streamed through the GPU in every tick, and needs neither.
+struct Resident {
+    /// The node versions before the first tick, when the graph is one chunk.
+    before: Option<Vec<u8>>,
+}
+
+impl Resident {
+    fn start(
+        processor: &mut ChunkProcessor,
+        plan: &Plan,
+        nodes: &[u8],
+        edges: &[u8],
+    ) -> gpu::Result<Resident> {
+        if plan.chunk_count != 1 {
+            return Ok(Resident { before: None });
+        }
+        processor.upload(0, nodes, edges)?;
+        Ok(Resident {
+            before: Some(chunk_processor::versions(nodes)),
+        })
+    }
+
+    /// Copies the nodes back after `ticks` ticks and checks that the GPU ran every one of them
+    /// for every node.
+    fn finish(self, processor: &ChunkProcessor, nodes: &mut [u8], ticks: u64) -> gpu::Result<()> {
+        let Some(before) = self.before else {
+            return Ok(());
+        };
+        processor.read_nodes(nodes)?;
+        chunk_processor::check_versions(0, nodes, &before, ticks)
+    }
+}
+
+/// Runs the current tick over sections held in RAM (see [`Resident`]), advancing `bar`. It
+/// doesn't end the tick: the caller does, once every signal of the tick is where it belongs.
+/// A Ctrl-C doesn't stop it: half a tick is of no use, and no file is touched here.
+fn tick_once_in_ram(
+    processor: &mut ChunkProcessor,
+    shape: Shape,
+    plan: &Plan,
+    nodes: &mut [u8],
+    edges: &[u8],
+    bar: &Progress,
+    interrupt: &Interrupt,
+) -> gpu::Result<()> {
+    if plan.chunk_count == 1 {
+        processor.run_tick()?;
+        bar.advance(shape.total_bytes());
+        interrupt.chunk_done();
+        return Ok(());
+    }
+    for chunk in plan.chunks(shape) {
+        let bytes = ChunkBytes::new(shape, &chunk);
+        processor.tick_chunk(
+            chunk.start,
+            &mut nodes[to_usize_range(&bytes.nodes)],
+            &edges[to_usize_range(&bytes.edges)],
+        )?;
+        bar.advance(bytes.byte_count());
+        interrupt.chunk_done();
+    }
+    Ok(())
+}
+
+/// What a run says when a Ctrl-C ends it at the end of a tick.
+fn announce_stop(tick: u64) {
+    eprintln!("Ctrl-C: the run ends with tick {tick}, and what it reached is written");
+}
+
+/// Runs the ticks over sections held in RAM, with a `processing` bar. A Ctrl-C ends the run
+/// at the end of the tick it came in: `run.ticks` becomes the ticks that ran.
+fn tick_in_ram(
+    run: &mut TickRun,
+    shape: Shape,
+    plan: &Plan,
+    nodes: &mut [u8],
+    edges: &[u8],
+    interrupt: &Interrupt,
+) -> gpu::Result<()> {
+    let processor = &mut *run.processor;
+    let bar = Progress::start(
+        Phase::Processing,
+        shape.total_bytes().saturating_mul(run.ticks),
+    );
+    let resident = Resident::start(processor, plan, nodes, edges)?;
+    let mut done = 0u64;
+    while done < run.ticks {
+        tick_once_in_ram(processor, shape, plan, nodes, edges, &bar, interrupt)?;
+        // A part run alone: what it sends to the others has nowhere to go.
+        drop(processor.take_sent());
+        if let Some(recorder) = &mut run.feeds.recorder {
+            if plan.chunk_count == 1 {
+                processor.read_nodes(nodes)?;
+            }
+            recorder.nodes(shape.first_node, nodes)?;
+            recorder.end_tick()?;
+        }
+        done += 1;
+        let stop = interrupt.take_stop();
+        if !stop && done < run.ticks {
+            run.feeds.deliver_next(processor, shape)?;
+        }
+        processor.end_tick()?;
+        if stop {
+            announce_stop(processor.tick());
+            break;
+        }
+    }
+    run.ticks = done;
+    resident.finish(processor, nodes, done)?;
+    bar.finish();
+    Ok(())
+}
+
+/// Writes the node section, and the edge section when `edges` is given, to `file` chunk by
+/// chunk, with a bar for `phase` that moves per slice. On Ctrl-C it stops before the next slice;
+/// once the last slice is written it finishes, so a Ctrl-C at the very end doesn't discard a
+/// complete file.
 fn write_sections(
     file: &mut GraphFile,
     plan: &Plan,
     phase: Phase,
     nodes: &[u8],
-    edges: &[u8],
+    edges: Option<&[u8]>,
     interrupt: &Interrupt,
 ) -> gpu::Result<Outcome> {
     let shape = file.shape();
-    let bar = Progress::start(phase, shape.total_bytes());
+    let total = match edges {
+        Some(_) => shape.total_bytes(),
+        None => shape.node_section_bytes(),
+    };
+    let bar = Progress::start(phase, total);
     for (done, chunk) in (0..).zip(plan.chunks(shape)) {
         let bytes = ChunkBytes::new(shape, &chunk);
         let transfer = write_chunk(
             file,
             &bytes,
             &nodes[to_usize_range(&bytes.nodes)],
-            &edges[to_usize_range(&bytes.edges)],
+            edges.map(|edges| &edges[to_usize_range(&bytes.edges)]),
             &bar,
             interrupt,
         )?;
@@ -542,30 +1329,27 @@ fn write_sections(
     Ok(Outcome::Finished)
 }
 
-/// Reads, processes and writes back every chunk of `file`, with one bar for `phase` counting
-/// bytes written per slice. On Ctrl-C it stops before the next slice; once the last slice is
-/// written it finishes.
-fn process_in_file(
+/// Fills and writes every chunk of the new `file`, with one bar counting bytes written per
+/// slice. On Ctrl-C it stops before the next slice; once the last slice is written it finishes.
+fn create_chunks_in_file(
     processor: &mut ChunkProcessor,
     file: &mut GraphFile,
     plan: &Plan,
-    phase: Phase,
     interrupt: &Interrupt,
 ) -> gpu::Result<Outcome> {
     let shape = file.shape();
-    let bar = Progress::start(phase, shape.total_bytes());
+    let bar = Progress::start(Phase::Writing, shape.total_bytes());
     let mut nodes: Vec<u8> = Vec::new();
     let mut edges: Vec<u8> = Vec::new();
     for (done, chunk) in (0..).zip(plan.chunks(shape)) {
         let bytes = ChunkBytes::new(shape, &chunk);
         nodes.resize(to_usize_range(&bytes.nodes).len(), 0);
         edges.resize(to_usize_range(&bytes.edges).len(), 0);
-        let read = read_chunk(file, &bytes, &mut nodes, &mut edges, None, interrupt)?;
-        if read == Transfer::Stopped {
+        if interrupt.is_set() {
             return Ok(Outcome::Interrupted { chunks_done: done });
         }
-        processor.process(chunk.start, &mut nodes, &mut edges)?;
-        let written = write_chunk(file, &bytes, &nodes, &edges, &bar, interrupt)?;
+        processor.create(chunk.start, &mut nodes, &mut edges)?;
+        let written = write_chunk(file, &bytes, &nodes, Some(&edges), &bar, interrupt)?;
         if written == Transfer::Stopped {
             return Ok(Outcome::Interrupted { chunks_done: done });
         }
@@ -575,9 +1359,64 @@ fn process_in_file(
     Ok(Outcome::Finished)
 }
 
+/// Runs the ticks over `file`: in every tick each chunk is read, run and its nodes written
+/// back, with one bar counting the node bytes written. On Ctrl-C it stops before the next slice;
+/// once the last slice of the last tick is written it finishes.
+fn tick_in_file(
+    run: &mut TickRun,
+    file: &mut GraphFile,
+    plan: &Plan,
+    interrupt: &Interrupt,
+) -> gpu::Result<Outcome> {
+    let shape = file.shape();
+    let bar = Progress::start(
+        Phase::Overwriting,
+        shape.node_section_bytes().saturating_mul(run.ticks),
+    );
+    let mut nodes: Vec<u8> = Vec::new();
+    let mut edges: Vec<u8> = Vec::new();
+    // The file is whole only between two ticks, so a Ctrl-C doesn't stop a chunk's read or
+    // write: the run ends with the tick it came in. The flag stays set, so one more Ctrl-C
+    // quits at once and reports the file as it then is.
+    let never = Interrupt::without_handler();
+    let mut done = 0u64;
+    while done < run.ticks {
+        for chunk in plan.chunks(shape) {
+            let bytes = ChunkBytes::new(shape, &chunk);
+            nodes.resize(to_usize_range(&bytes.nodes).len(), 0);
+            edges.resize(to_usize_range(&bytes.edges).len(), 0);
+            read_chunk(file, &bytes, &mut nodes, &mut edges, None, &never)?;
+            run.processor.tick_chunk(chunk.start, &mut nodes, &edges)?;
+            // A part run alone: what it sends to the others has nowhere to go.
+            drop(run.processor.take_sent());
+            write_chunk(file, &bytes, &nodes, None, &bar, &never)?;
+            if let Some(recorder) = &mut run.feeds.recorder {
+                recorder.nodes(shape.first_node + chunk.start, &nodes)?;
+            }
+            interrupt.chunk_done();
+        }
+        if let Some(recorder) = &mut run.feeds.recorder {
+            recorder.end_tick()?;
+        }
+        done += 1;
+        let stop = interrupt.is_set();
+        if !stop && done < run.ticks {
+            run.feeds.deliver_next(run.processor, shape)?;
+        }
+        run.processor.end_tick()?;
+        if stop {
+            announce_stop(run.processor.tick());
+            break;
+        }
+    }
+    run.ticks = done;
+    bar.finish();
+    Ok(Outcome::Finished)
+}
+
 /// Whether a sliced read or write went through or stopped on Ctrl-C.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Transfer {
+pub enum Transfer {
     Complete,
     Stopped,
 }
@@ -605,21 +1444,21 @@ fn read_chunk(
     Ok(Transfer::Complete)
 }
 
-/// Writes `nodes` and `edges`, exactly the records of chunk `bytes`, to both sections of `file`
-/// in slices of [`IO_SLICE_BYTES`]. The one place every tier writes chunk data.
+/// Writes `nodes`, and `edges` when given, exactly the records of chunk `bytes`, to their
+/// sections of `file` in slices of [`IO_SLICE_BYTES`]. The one place every tier writes chunk data.
 fn write_chunk(
     file: &mut GraphFile,
     bytes: &ChunkBytes,
     nodes: &[u8],
-    edges: &[u8],
+    edges: Option<&[u8]>,
     bar: &Progress,
     interrupt: &Interrupt,
 ) -> gpu::Result<Transfer> {
     let pieces = [
-        (Section::Nodes, bytes.nodes.start, nodes),
-        (Section::Edges, bytes.edges.start, edges),
+        Some((Section::Nodes, bytes.nodes.start, nodes)),
+        edges.map(|edges| (Section::Edges, bytes.edges.start, edges)),
     ];
-    for (section, offset, buf) in pieces {
+    for (section, offset, buf) in pieces.into_iter().flatten() {
         let transfer = write_slices(file, section, offset, buf, IO_SLICE_BYTES, bar, interrupt)?;
         if transfer == Transfer::Stopped {
             return Ok(Transfer::Stopped);
@@ -630,7 +1469,7 @@ fn write_chunk(
 
 /// Fills `buf` from `offset` bytes into `section`, `slice_bytes` at a time, advancing `bar` per
 /// slice and stopping before a slice if Ctrl-C was pressed.
-fn read_slices(
+pub fn read_slices(
     file: &GraphFile,
     section: Section,
     offset: u64,
@@ -712,7 +1551,7 @@ mod tests {
             &plan,
             Phase::Writing,
             &nodes,
-            &edges,
+            Some(&edges),
             &Interrupt::without_handler(),
         )
         .expect("write");
@@ -720,8 +1559,53 @@ mod tests {
         assert_eq!(outcome, Outcome::Finished);
         let bytes = fs::read(&path).expect("read");
         let edge_offset = to_usize(shape.edge_section_offset());
-        assert!(bytes[80..edge_offset] == nodes[..], "node section differs");
-        assert!(bytes[edge_offset..] == edges[..], "edge section differs");
+        let inbox_offset = to_usize(shape.inbox_section_offset());
+        assert!(bytes[104..edge_offset] == nodes[..], "node section differs");
+        assert!(
+            bytes[edge_offset..inbox_offset] == edges[..],
+            "edge section differs"
+        );
+    }
+
+    #[test]
+    fn signals_between_parts_are_summed_and_ordered_per_receiving_part() {
+        use crate::format::Shard;
+        // 1001 nodes in 3 parts: 0..333, 333..667, 667..1001.
+        let dimensions = Dimensions::try_new(&[7, 11, 13]).unwrap();
+        let shapes: Vec<Shape> = (0..3)
+            .map(|k| Shape::try_new_shard(dimensions, 3, Shard::try_new(k, 3).unwrap(), 9).unwrap())
+            .collect();
+        let signal = |to: u64, channel: u32, amount: i32| Sent {
+            to,
+            channel,
+            amount,
+        };
+        let sent = [
+            signal(1000, 0, 5),
+            signal(333, 1, -2),
+            signal(0, 0, 7),
+            signal(333, 1, 9),
+            signal(666, 0, 1),
+            signal(332, 0, i32::MAX),
+            signal(332, 0, 1),
+            signal(333, 0, 4),
+        ];
+        let incoming = |node: u32, channel: u32, amount: i32| Incoming {
+            node,
+            channel,
+            amount,
+        };
+        let routed = route(&sent, &shapes).expect("route");
+        assert_eq!(routed[0], [incoming(0, 0, 7), incoming(332, 0, i32::MIN)]);
+        assert_eq!(
+            routed[1],
+            [incoming(0, 0, 4), incoming(0, 1, 7), incoming(333, 0, 1)]
+        );
+        assert_eq!(routed[2], [incoming(333, 0, 5)]);
+        // The same signals in another order give the same records.
+        let mut reversed = sent;
+        reversed.reverse();
+        assert_eq!(route(&reversed, &shapes).expect("route"), routed);
     }
 
     #[test]
@@ -768,7 +1652,7 @@ mod tests {
         assert_eq!(read.expect("read"), Transfer::Stopped);
         let bytes = fs::read(&path).expect("read file");
         assert!(
-            bytes[80..103].iter().all(|&b| b == 0),
+            bytes[104..127].iter().all(|&b| b == 0),
             "a slice was written"
         );
     }

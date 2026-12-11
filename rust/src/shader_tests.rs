@@ -2,12 +2,13 @@
 //! `shaders/navigate_test.wesl` (compiled by build.rs) and compares what it wrote with the host's
 //! own computation, from `format.rs`. They need a GPU adapter.
 
+use bytemuck::Zeroable;
 use wgpu::{BufferDescriptor, BufferUsages};
 
 use crate::chunk_processor::{NODES_PER_INVOCATION, Params};
 use crate::format::{
-    self, COORDINATE_BYTES, DIMENSIONS, Dimensions, EDGE_BYTES, EDGE_INFO_BYTES, EDGE_TO_BYTES,
-    EDGE_VERSION_BYTES, NODE_BYTES, NODE_INFO_BYTES, NODE_VERSION_BYTES, Position,
+    self, COORDINATE_BYTES, DIMENSIONS, Dimensions, EDGE_INFO_BYTES, EDGE_VERSION_BYTES,
+    NODE_BYTES, NODE_INFO_BYTES, NODE_VERSION_BYTES, Position,
 };
 use crate::gpu::Gpu;
 
@@ -19,7 +20,6 @@ const WORKGROUP_SIZE: u32 = 64;
 const NOT_IN_CHUNK: u32 = u32::MAX;
 
 const NODE: usize = NODE_BYTES as usize;
-const EDGE: usize = EDGE_BYTES as usize;
 
 /// The bindings of one run of a test entry point.
 struct Inputs<'data> {
@@ -41,6 +41,8 @@ impl<'data> Inputs<'data> {
             params: Params {
                 node_count: 0,
                 edges_per_node: 0,
+                dimension_count: dimensions.count() as u32,
+                ..Params::zeroed()
             },
             dimensions,
             first_position: [0; DIMENSIONS],
@@ -126,33 +128,38 @@ fn dimensions(sizes: &[u32]) -> Dimensions {
 
 #[test]
 fn constants_match_the_host_layout() {
-    let out = run("constants", &Inputs::new(dimensions(&[1])), 10, 1);
-    let names = [
-        "DIMENSIONS_COUNT",
-        "COORDINATE_SIZE",
-        "NEURON_VERSION_SIZE",
-        "NEURON_INFO_SIZE",
-        "NEURON_SIZE",
-        "SYNAPSE_VERSION_SIZE",
-        "SYNAPSE_TO_SIZE",
-        "SYNAPSE_INFO_SIZE",
-        "SYNAPSE_SIZE",
-        "NEURONS_PER_INVOCATION",
-    ];
-    let host = [
-        DIMENSIONS as u64,
-        COORDINATE_BYTES,
-        NODE_VERSION_BYTES,
-        NODE_INFO_BYTES,
-        NODE_BYTES,
-        EDGE_VERSION_BYTES,
-        EDGE_TO_BYTES,
-        EDGE_INFO_BYTES,
-        EDGE_BYTES,
-        u64::from(NODES_PER_INVOCATION),
-    ];
-    for ((name, &shader), &host) in names.iter().zip(&out.results).zip(&host) {
-        assert_eq!(u64::from(shader), host, "{name}");
+    // One space for each number of dimensions: the synapse sizes follow from it.
+    let spaces: [&[u32]; 5] = [&[9], &[9, 9], &[9, 9, 9], &[9, 9, 9, 9], &[9, 9, 9, 9, 9]];
+    for sizes in spaces {
+        let space = dimensions(sizes);
+        let out = run("constants", &Inputs::new(space), 10, 1);
+        let names = [
+            "DIMENSIONS_COUNT",
+            "COORDINATE_SIZE",
+            "NEURON_VERSION_SIZE",
+            "NEURON_INFO_SIZE",
+            "NEURON_SIZE",
+            "SYNAPSE_VERSION_SIZE",
+            "SYNAPSE_INFO_SIZE",
+            "NEURONS_PER_INVOCATION",
+            "getSynapseToSize()",
+            "getSynapseSize()",
+        ];
+        let host = [
+            DIMENSIONS as u64,
+            COORDINATE_BYTES,
+            NODE_VERSION_BYTES,
+            NODE_INFO_BYTES,
+            NODE_BYTES,
+            EDGE_VERSION_BYTES,
+            EDGE_INFO_BYTES,
+            u64::from(NODES_PER_INVOCATION),
+            space.edge_to_bytes(),
+            space.edge_bytes(),
+        ];
+        for ((name, &shader), &host) in names.iter().zip(&out.results).zip(&host) {
+            assert_eq!(u64::from(shader), host, "{name} in a {space} space");
+        }
     }
 }
 
@@ -272,6 +279,8 @@ fn reads_neuron_versions_info_and_positions() {
         params: Params {
             node_count: count as u32,
             edges_per_node: 1,
+            dimension_count: space.count() as u32,
+            ..Params::zeroed()
         },
         first_position: space.position(first),
         ..Inputs::new(space)
@@ -294,45 +303,67 @@ fn reads_neuron_versions_info_and_positions() {
 
 #[test]
 fn reads_synapse_versions_to_info_and_from() {
-    let space = dimensions(&[65_536, 3, 5, 7, 11]);
-    let node_count = 5usize;
-    let edges_per_node = 3usize;
-    let first = 65_534u64; // the chunk's neurons carry from dimension 0 into dimension 1
-    let synapses = node_count * edges_per_node;
-    let targets: Vec<Position> = (0..synapses as u32)
-        .map(|s| [65_535 - s * 1000, s % 3, s % 5, s % 7, s % 11])
-        .collect();
-    let mut edges = pattern(synapses * EDGE, 23);
-    for (s, (record, target)) in edges.chunks_exact_mut(EDGE).zip(&targets).enumerate() {
-        record[0] = 100 + s as u8;
-        format::encode_position(target, &mut record[1..1 + EDGE_TO_BYTES as usize]);
-    }
-    let inputs = Inputs {
-        edges: &edges,
-        params: Params {
-            node_count: node_count as u32,
-            edges_per_node: edges_per_node as u32,
-        },
-        first_position: space.position(first),
-        ..Inputs::new(space)
-    };
-    let per_synapse = 1 + DIMENSIONS + EDGE_INFO_BYTES as usize + 1 + DIMENSIONS;
-    let out = run("synapseRecords", &inputs, per_synapse * synapses, 1);
-    for (s, record) in edges.chunks_exact(EDGE).enumerate() {
-        let (n, i) = (s / edges_per_node, s % edges_per_node);
-        let label = format!("synapse {i} of neuron {n}");
-        let got = &out.results[per_synapse * s..per_synapse * (s + 1)];
-        let (version, rest) = got.split_at(1);
-        let (to, rest) = rest.split_at(DIMENSIONS);
-        let (info, rest) = rest.split_at(EDGE_INFO_BYTES as usize);
-        let (neuron, from) = rest.split_at(1);
-        let info_start = 1 + EDGE_TO_BYTES as usize;
-        let expected_info: Vec<u32> = record[info_start..].iter().map(|&b| u32::from(b)).collect();
-        assert_eq!(version, [100 + s as u32], "version of {label}");
-        assert_eq!(to, targets[s], "to of {label}");
-        assert_eq!(info, expected_info, "info of {label}");
-        assert_eq!(neuron, [n as u32], "source neuron of {label}");
-        assert_eq!(from, space.position(first + n as u64), "from of {label}");
+    // One space for each number of dimensions, so for each synapse record size (8 to 16 bytes).
+    // The chunk's neurons carry from dimension 0 into dimension 1 where there is one.
+    let spaces: [&[u32]; 5] = [
+        &[65_536],
+        &[65_536, 3],
+        &[65_536, 3, 5],
+        &[65_536, 3, 5, 7],
+        &[65_536, 3, 5, 7, 11],
+    ];
+    for sizes in spaces {
+        let space = dimensions(sizes);
+        let edge = space.edge_bytes() as usize;
+        let to_bytes = space.edge_to_bytes() as usize;
+        let node_count = 5usize;
+        let edges_per_node = 3usize;
+        // A line ends at node 65 535, so there the chunk is its last neurons.
+        let first = if sizes.len() == 1 { 65_531u64 } else { 65_534 };
+        let synapses = node_count * edges_per_node;
+        let targets: Vec<Position> = (0..synapses as u32)
+            .map(|s| {
+                let mut target = [65_535 - s * 1000, s % 3, s % 5, s % 7, s % 11];
+                target[sizes.len()..].fill(0);
+                target
+            })
+            .collect();
+        let mut edges = pattern(synapses * edge, 23);
+        for (s, (record, target)) in edges.chunks_exact_mut(edge).zip(&targets).enumerate() {
+            record[0] = 100 + s as u8;
+            format::encode_position(target, &mut record[1..1 + to_bytes]);
+        }
+        let inputs = Inputs {
+            edges: &edges,
+            params: Params {
+                node_count: node_count as u32,
+                edges_per_node: edges_per_node as u32,
+                dimension_count: space.count() as u32,
+                ..Params::zeroed()
+            },
+            first_position: space.position(first),
+            ..Inputs::new(space)
+        };
+        let per_synapse = 1 + DIMENSIONS + EDGE_INFO_BYTES as usize + 1 + DIMENSIONS;
+        let out = run("synapseRecords", &inputs, per_synapse * synapses, 1);
+        for (s, record) in edges.chunks_exact(edge).enumerate() {
+            let (n, i) = (s / edges_per_node, s % edges_per_node);
+            let label = format!("synapse {i} of neuron {n} in a {space} space");
+            let got = &out.results[per_synapse * s..per_synapse * (s + 1)];
+            let (version, rest) = got.split_at(1);
+            let (to, rest) = rest.split_at(DIMENSIONS);
+            let (info, rest) = rest.split_at(EDGE_INFO_BYTES as usize);
+            let (neuron, from) = rest.split_at(1);
+            let expected_info: Vec<u32> = record[1 + to_bytes..]
+                .iter()
+                .map(|&b| u32::from(b))
+                .collect();
+            assert_eq!(version, [100 + s as u32], "version of {label}");
+            assert_eq!(to, targets[s], "to of {label}");
+            assert_eq!(info, expected_info, "info of {label}");
+            assert_eq!(neuron, [n as u32], "source neuron of {label}");
+            assert_eq!(from, space.position(first + n as u64), "from of {label}");
+        }
     }
 }
 
@@ -349,6 +380,8 @@ fn local_indices(
         params: Params {
             node_count,
             edges_per_node: 1,
+            dimension_count: space.count() as u32,
+            ..Params::zeroed()
         },
         first_position: space.position(first),
         cases: &cases,
@@ -414,19 +447,23 @@ fn local_neuron_index_is_exact_when_indices_wrap() {
 
 #[test]
 fn writes_bytes_and_versions_in_place() {
+    // 4 dimensions: a synapse record is 14 bytes, so it isn't word-aligned either.
+    let space = dimensions(&[2, 2, 2, 2]);
+    let edge = space.edge_bytes() as usize;
     let nodes = pattern(3 * NODE, 9);
-    let edges = pattern(3 * EDGE, 41);
+    let edges = pattern(3 * edge, 41);
     // (operation, index, value): 0 sets byte `index` of `nodes`, 1 of `edges`, 2 the version of
-    // neuron `index`, 3 of synapse `index`. Values carry high bits that must be dropped; neuron 1
-    // and 2's versions are mid-word (bytes 17 and 34).
-    let cases: [u32; 21] = [
-        0, 0, 0x1FF, 0, 5, 0x12, 1, 7, 0xABC, 1, 47, 0x77, 2, 1, 0x1EE, 2, 2, 0x42, 3, 2, 0x99,
+    // neuron `index`, 3 of synapse `index`. Values carry high bits that must be dropped; the
+    // versions of neurons 1 and 2 (bytes 17 and 34) and of synapse 1 (byte 14) are mid-word.
+    let cases: [u32; 24] = [
+        0, 0, 0x1FF, 0, 5, 0x12, 1, 7, 0xABC, 1, 41, 0x77, 2, 1, 0x1EE, 2, 2, 0x42, 3, 1, 0x99, 3,
+        2, 0x55,
     ];
     let inputs = Inputs {
         nodes: &nodes,
         edges: &edges,
         cases: &cases,
-        ..Inputs::new(dimensions(&[1]))
+        ..Inputs::new(space)
     };
     let out = run("writeRecords", &inputs, 1, 1);
 
@@ -438,7 +475,7 @@ fn writes_bytes_and_versions_in_place() {
             0 => expected_nodes[index] = value,
             1 => expected_edges[index] = value,
             2 => expected_nodes[index * NODE] = value,
-            _ => expected_edges[index * EDGE] = value,
+            _ => expected_edges[index * edge] = value,
         }
     }
     assert_eq!(out.nodes, expected_nodes);

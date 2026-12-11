@@ -10,19 +10,21 @@ use std::path::{Path, PathBuf};
 use rustix::fs::{self, FlockOperation};
 use rustix::io::Errno;
 
-use crate::format::{HEADER_BYTES, Header, Shape, Status};
+use crate::format::{HEADER_BYTES, Header, Shape, Status, TICK_OFFSET};
 use crate::gpu;
 
 /// Byte offset of the status field within the header.
 const STATUS_OFFSET: u64 = 12;
 
-/// One of the two data sections of a graph file.
+/// One of the three data sections of a graph file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
     /// The node records.
     Nodes,
     /// The edge records.
     Edges,
+    /// What the nodes were sent and haven't read yet: `channels` `i32` values per node.
+    Inboxes,
 }
 
 impl Section {
@@ -30,6 +32,7 @@ impl Section {
         match self {
             Section::Nodes => "node",
             Section::Edges => "edge",
+            Section::Inboxes => "inbox",
         }
     }
 }
@@ -40,6 +43,8 @@ pub struct GraphFile {
     path: PathBuf,
     file: File,
     shape: Shape,
+    /// Ticks run so far, as in the header.
+    tick: u64,
 }
 
 /// Whether a run needs the file to itself (to write it) or only to read it.
@@ -96,6 +101,7 @@ impl GraphFile {
         let header = Header {
             shape,
             status: Status::Writing,
+            tick: 0,
         };
         let setup = lock(&file, path, Access::Write)
             .map_err(|e| e.to_string())
@@ -120,6 +126,7 @@ impl GraphFile {
             path: path.to_path_buf(),
             file,
             shape,
+            tick: 0,
         })
     }
 
@@ -137,6 +144,35 @@ impl GraphFile {
             path: path.to_path_buf(),
             file,
             shape: header.shape,
+            tick: header.tick,
+        })
+    }
+
+    /// Opens an existing file whose node records and inboxes are about to be replaced
+    /// (`spikke sync`): complete, or left "being written" by a run that died. The header must
+    /// still say what the file is; its edges are kept and must be whole, which a tick never
+    /// changes.
+    pub fn open_for_repair(path: &Path) -> gpu::Result<GraphFile> {
+        let shown = path.display();
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(path)
+            .map_err(|e| format!("opening {shown}: {e}"))?;
+        lock(&file, path, Access::Write)?;
+        let len = file
+            .metadata()
+            .map_err(|e| format!("reading metadata of {shown}: {e}"))?
+            .len();
+        let mut bytes = [0u8; HEADER_BYTES as usize];
+        file.read_exact_at(&mut bytes, 0)
+            .map_err(|e| format!("reading header of {shown}: {e}"))?;
+        let header = Header::decode_any_status(&bytes, len).map_err(|e| format!("{shown}: {e}"))?;
+        Ok(GraphFile {
+            path: path.to_path_buf(),
+            file,
+            shape: header.shape,
+            tick: header.tick,
         })
     }
 
@@ -150,6 +186,7 @@ impl GraphFile {
             path: path.to_path_buf(),
             file,
             shape: header.shape,
+            tick: header.tick,
         })
     }
 
@@ -167,6 +204,22 @@ impl GraphFile {
         self.shape
     }
 
+    /// Ticks run so far.
+    #[must_use]
+    pub fn tick(&self) -> u64 {
+        self.tick
+    }
+
+    /// Records in the header that `tick` ticks have run. Not synced: [`GraphFile::sync`] and the
+    /// status change that follow a run's writes carry it to disk.
+    pub fn set_tick(&mut self, tick: u64) -> gpu::Result<()> {
+        self.file
+            .write_all_at(&tick.to_le_bytes(), TICK_OFFSET as u64)
+            .map_err(|e| format!("writing the tick count of {}: {e}", self.path.display()))?;
+        self.tick = tick;
+        Ok(())
+    }
+
     /// Path the file was opened with.
     #[must_use]
     pub fn path(&self) -> &Path {
@@ -179,6 +232,7 @@ impl GraphFile {
         let bytes = Header {
             shape: self.shape,
             status,
+            tick: self.tick,
         }
         .encode();
         self.file
@@ -197,6 +251,10 @@ impl GraphFile {
             Section::Edges => (
                 self.shape.edge_section_offset(),
                 self.shape.edge_section_bytes(),
+            ),
+            Section::Inboxes => (
+                self.shape.inbox_section_offset(),
+                self.shape.inbox_section_bytes(),
             ),
         };
         let fits = offset
@@ -286,13 +344,27 @@ mod tests {
         let mut file = GraphFile::create_new(&path, s).expect("create");
         file.write_at(Section::Nodes, 12, &[1; 12]).expect("nodes");
         file.write_at(Section::Edges, 14, &[2; 14]).expect("edges");
+        // The last four bytes of the file: the last node's inbox.
+        let last = s.inbox_section_bytes() - 4;
+        file.write_at(Section::Inboxes, last, &[3; 4])
+            .expect("inboxes");
+        file.set_tick(41).expect("tick");
         file.set_status(Status::Complete).expect("status");
         drop(file);
+        let bytes = fs::read(&path).expect("read");
+        assert_eq!(bytes[bytes.len() - 4..], [3; 4]);
+        assert_eq!(bytes[80..88], 41u64.to_le_bytes());
 
         assert_eq!(GraphFile::check_readable(&path).expect("check"), s);
         let file = GraphFile::open(&path).expect("open");
         assert_eq!(file.shape(), s);
         assert_eq!(file.path(), path.as_path());
+        assert_eq!(file.tick(), 41);
+        let mut buf = [0u8; 4];
+        file.read_at(Section::Inboxes, last, &mut buf)
+            .expect("read");
+        assert_eq!(buf, [3; 4]);
+        assert!(file.read_at(Section::Inboxes, last + 1, &mut buf).is_err());
         let mut buf = [0u8; 12];
         file.read_at(Section::Nodes, 12, &mut buf).expect("read");
         assert_eq!(buf, [1; 12]);

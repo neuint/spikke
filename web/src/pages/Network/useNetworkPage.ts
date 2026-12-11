@@ -2,7 +2,7 @@ import { useAppDispatch, useAppSelector } from '@core';
 import { gapsOf, partHolding, piecesOf, shortNetworkId } from '@domain/network';
 import {
   decodeSynapse,
-  EDGE_BYTES,
+  edgeBytes,
   OUTPUT_BYTES,
   readU32,
   Section,
@@ -104,7 +104,7 @@ export function useNetworkPage() {
   );
   const targets = useMemo(() => {
     if (selected === null) return [];
-    return splitRecords(synapseBytes, EDGE_BYTES)
+    return splitRecords(synapseBytes, edgeBytes(sizes.length))
       .map(record => decodeSynapse(record).to)
       .filter(to => isInside(sizes, to))
       .map(to => indexOf(sizes, to));

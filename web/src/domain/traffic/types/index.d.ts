@@ -5,12 +5,15 @@ export type TrafficSample = {
   outBytes: number;
 };
 
+/** What a replica exchanged with one other replica of its run in the last whole second. */
 export type PeerTraffic = {
   name: string;
+  /** The peer's address in the manifest. */
   where: string;
   inBytes: number;
   outBytes: number;
-  lastHeardMs: number;
+  /** How long ago anything came from it; null when nothing has yet. */
+  lastHeardMs: number | null;
 };
 
 export type Traffic = {

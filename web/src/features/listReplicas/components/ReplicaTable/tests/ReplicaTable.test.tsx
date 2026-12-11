@@ -14,7 +14,7 @@ const REPLICA: Replica = {
   tier: 'gpu',
   adapter: 'test adapter',
   tick: 1234,
-  state: ReplicaState.Voted,
+  state: ReplicaState.AtBarrier,
   running: true,
   sizes: [7, 11, 13],
   edgesPerNode: 3,
@@ -28,7 +28,7 @@ describe('ReplicaTable', () => {
     render(<ReplicaTable replicas={[REPLICA]} onSelect={onSelect} />);
     expect(screen.getByText('net.0of2.bin')).toBeInTheDocument();
     expect(screen.getByText('7 × 11 × 13')).toBeInTheDocument();
-    expect(screen.getByText('voted')).toBeInTheDocument();
+    expect(screen.getByText('at the barrier')).toBeInTheDocument();
     fireEvent.click(screen.getByText('0a'));
     expect(screen.getByText('fra')).toBeInTheDocument();
     expect(screen.getByText('ab · 0 of 2')).toBeInTheDocument();
@@ -44,6 +44,6 @@ describe('ReplicaTable', () => {
     };
     render(<ReplicaTable replicas={[broken]} onSelect={vi.fn()} />);
     expect(screen.getByText('g.bin: the last write was interrupted')).toBeInTheDocument();
-    expect(screen.queryByText('voted')).not.toBeInTheDocument();
+    expect(screen.queryByText('at the barrier')).not.toBeInTheDocument();
   });
 });

@@ -180,6 +180,17 @@ impl Gpu {
         })
     }
 
+    /// Fills `buffer` with zeros.
+    pub fn clear(&self, buffer: &Buffer) -> Result<()> {
+        self.catch("clearing a GPU buffer", || {
+            let mut encoder = self
+                .device
+                .create_command_encoder(&CommandEncoderDescriptor::default());
+            encoder.clear_buffer(buffer, 0, None);
+            self.queue.submit([encoder.finish()]);
+        })
+    }
+
     /// Blocking copy of the first `out.len()` bytes of `buffer` into `out`.
     pub fn read_into(&self, buffer: &Buffer, out: &mut [u8]) -> Result<()> {
         if out.is_empty() {
@@ -236,10 +247,23 @@ impl Gpu {
     /// over a 2D grid, so shaders must use the flat index
     /// `gid.x + gid.y * num_workgroups.x * WORKGROUP_SIZE` and guard it with
     /// `if (i < n)`: the grid may hold up to one row of extra workgroups.
+    #[cfg(test)]
     pub fn dispatch(
         &self,
         pipeline: &ComputePipeline,
         buffers: &[&Buffer],
+        workgroups: u32,
+    ) -> Result<Duration> {
+        let numbered: Vec<(u32, &Buffer)> = (0..).zip(buffers.iter().copied()).collect();
+        self.dispatch_bindings(pipeline, &numbered, workgroups)
+    }
+
+    /// [`Gpu::dispatch`] with each buffer's `@binding` number given: for a pipeline whose entry
+    /// point uses only some of the shader's bindings, which must be exactly the ones listed.
+    pub fn dispatch_bindings(
+        &self,
+        pipeline: &ComputePipeline,
+        buffers: &[(u32, &Buffer)],
         workgroups: u32,
     ) -> Result<Duration> {
         let max = self.device.limits().max_compute_workgroups_per_dimension;
@@ -254,9 +278,8 @@ impl Gpu {
 
         let entries: Vec<BindGroupEntry> = buffers
             .iter()
-            .enumerate()
-            .map(|(i, buffer)| BindGroupEntry {
-                binding: i as u32,
+            .map(|&(binding, buffer)| BindGroupEntry {
+                binding,
                 resource: buffer.as_entire_binding(),
             })
             .collect();

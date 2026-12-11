@@ -127,8 +127,9 @@ pub fn serve(
         monitor = monitor.with_peers(name.to_string(), key.to_string(), Box::new(asking));
         listener = linked.listener.map(|socket| (socket, linked.link));
     }
-    println!("open {}", monitor.link());
-    println!("press Ctrl-C to stop");
+    // One write: a program that reads the link and then closes the pipe (the tests do) must
+    // not leave the second line without a reader.
+    println!("open {}\npress Ctrl-C to stop", monitor.link());
 
     // The Ctrl-C flag belongs to this thread; the peer thread gets its own, raised when the
     // browser loop ends for any reason.

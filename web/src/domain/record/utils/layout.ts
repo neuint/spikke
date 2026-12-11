@@ -1,6 +1,6 @@
 import {
-  EDGE_BYTES,
-  EDGE_TO_BYTES,
+  COORDINATE_BYTES,
+  EDGE_INFO_BYTES,
   EDGE_VERSION_BYTES,
   HEADER_BYTES,
   INBOX_CHANNEL_BYTES,
@@ -11,12 +11,23 @@ import {
 import { FieldKind, Section } from '../enums';
 import type { Field } from '../types';
 
-export function recordBytes(section: Section, channels: number): number {
+/** Bytes of a synapse's "to" in a space of `dimensions` dimensions: a u16 for each. */
+export function edgeToBytes(dimensions: number): number {
+  return COORDINATE_BYTES * dimensions;
+}
+
+/** Bytes of a synapse record in a space of `dimensions` dimensions: 8 in a line, 16 in 5. */
+export function edgeBytes(dimensions: number): number {
+  return EDGE_VERSION_BYTES + edgeToBytes(dimensions) + EDGE_INFO_BYTES;
+}
+
+/** Size of one record of `section`, for `channels` inbox channels and `dimensions` dimensions. */
+export function recordBytes(section: Section, channels: number, dimensions: number): number {
   switch (section) {
     case Section.Neurons:
       return NODE_BYTES;
     case Section.Synapses:
-      return EDGE_BYTES;
+      return edgeBytes(dimensions);
     case Section.Inboxes:
       return INBOX_CHANNEL_BYTES * channels;
     case Section.Outputs:
@@ -24,7 +35,7 @@ export function recordBytes(section: Section, channels: number): number {
   }
 }
 
-export function recordFields(section: Section, channels: number): Field[] {
+export function recordFields(section: Section, channels: number, dimensions: number): Field[] {
   switch (section) {
     case Section.Neurons:
       return [
@@ -32,11 +43,11 @@ export function recordFields(section: Section, channels: number): Field[] {
         { kind: FieldKind.Info, from: NODE_VERSION_BYTES, to: NODE_BYTES },
       ];
     case Section.Synapses: {
-      const toEnd = EDGE_VERSION_BYTES + EDGE_TO_BYTES;
+      const toEnd = EDGE_VERSION_BYTES + edgeToBytes(dimensions);
       return [
         { kind: FieldKind.Version, from: 0, to: EDGE_VERSION_BYTES },
         { kind: FieldKind.To, from: EDGE_VERSION_BYTES, to: toEnd },
-        { kind: FieldKind.Info, from: toEnd, to: EDGE_BYTES },
+        { kind: FieldKind.Info, from: toEnd, to: edgeBytes(dimensions) },
       ];
     }
     case Section.Inboxes: {
@@ -57,9 +68,9 @@ export function neuronFileOffset(index: number): number {
   return HEADER_BYTES + index * NODE_BYTES;
 }
 
-/** Offset of synapse `index` in a graph file with `nodes` neurons. */
-export function synapseFileOffset(nodes: number, index: number): number {
-  return HEADER_BYTES + nodes * NODE_BYTES + index * EDGE_BYTES;
+/** Offset of synapse `index` in a graph file with `nodes` neurons in `dimensions` dimensions. */
+export function synapseFileOffset(nodes: number, index: number, dimensions: number): number {
+  return HEADER_BYTES + nodes * NODE_BYTES + index * edgeBytes(dimensions);
 }
 
 /** The neuron a synapse leaves from: it follows from the synapse's index. */
@@ -70,7 +81,7 @@ export function synapseFrom(index: number, edgesPerNode: number): number {
 /** Cuts a byte range into records of `size` bytes; a trailing partial record is dropped. */
 export function splitRecords(bytes: number[], size: number): number[][] {
   const records: number[][] = [];
-  // A section without records (inboxes of a file, with 0 channels) has nothing to cut.
+  // A section without records (inboxes of a file that can't be read: 0 channels) has nothing to cut.
   if (size <= 0) return records;
   for (let at = 0; at + size <= bytes.length; at += size) records.push(bytes.slice(at, at + size));
   return records;

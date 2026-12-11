@@ -1,0 +1,378 @@
+import { Code, DataTable, H3, Note, P, Pre, Section, Soft } from '../../../components';
+import { title } from './nav';
+import { Ref } from './Ref';
+
+/** The sections under "The model" in the list on the left. */
+export function Model() {
+  return (
+    <>
+      <Section id="tick" title={title('tick')} tags={['built', 'model']}>
+        <P>
+          A <b>tick</b> is one step of the whole network. Everything spikke does while it runs is
+          ticks, one after the other, and every tick has the same four steps:
+        </P>
+        <ol>
+          <li>
+            <b>Read.</b> Every neuron reads its <b>inbox</b>: one <Code>i32</Code> for each of the
+            model's channels, holding the sum of what it was sent in the tick before.
+          </li>
+          <li>
+            <b>Compute.</b> The model's <Code>neuron</Code> function turns the neuron's 16 info
+            bytes and its inbox into new info bytes and an <b>output</b>, a <Code>u32</Code>. The
+            neuron's version byte goes up by one.
+          </li>
+          <li>
+            <b>Send.</b> If the output isn't 0, the model's <Code>synapse</Code> function is asked
+            for each of the neuron's synapses what it sends: a channel and an amount. The amount is
+            added to that channel of the <i>next</i> inbox of the neuron the synapse leads to.
+          </li>
+          <li>
+            <b>Swap.</b> When every neuron has run, the next inboxes become the inboxes, the new
+            next inboxes are zeros, and the network's tick count goes up by one.
+          </li>
+        </ol>
+        <DataTable
+          head={[<>Part of the network</>, <>What a tick does to it</>]}
+          rows={[
+            [
+              <>A neuron's info bytes</>,
+              <>
+                Replaced by what <Code>neuron</Code> returns.
+              </>,
+            ],
+            [<>A neuron's version byte</>, <>Plus one, wrapping from 255 to 0.</>],
+            [<>Synapses</>, <>Only read. Nothing in a run changes a synapse.</>],
+            [<>Inboxes</>, <>Replaced by the sums of what was sent in this tick.</>],
+            [<>The tick count in the header</>, <>Plus one for every tick of the run.</>],
+          ]}
+        />
+        <H3>Why there are two inboxes</H3>
+        <P>
+          A signal sent in tick <i>t</i> is read in tick <i>t</i> + 1, never in the tick it was sent
+          in. So within a tick nobody reads what anybody writes, and it doesn't matter in which
+          order the neurons run. That is what lets spikke run them thousands at a time on the GPU,
+          in chunks of any size, from RAM or from the file, in one file or split over machines, and
+          always get the <b>same bytes</b>.
+        </P>
+        <Pre>{`tick count 0 → 1   A reads its inbox (zeros in a new file) and fires;
+                   its synapse to B adds 5 to B's next inbox
+                   swap: B's inbox is now 5
+tick count 1 → 2   B reads 5`}</Pre>
+        <ul>
+          <li>
+            Amounts that reach the same neuron on the same channel are <b>added</b>, as 32-bit
+            integers that wrap around. A sum doesn't depend on the order of its parts.
+          </li>
+          <li>A signal with amount 0, or on a channel the model doesn't have, sends nothing.</li>
+          <li>
+            Nothing is delayed further than one tick and nothing is lost: a model that wants a
+            longer delay counts ticks in its info bytes.
+          </li>
+        </ul>
+        <Note tone="warning" title="The one rule a model must keep">
+          The same input must give the same output on every machine. A model's functions are pure
+          and use integers: floats round differently on different GPUs, and one different bit makes
+          two runs, or two replicas, disagree.
+        </Note>
+        <H3>The tick count</H3>
+        <P>
+          The header of a file holds how many ticks its network has been through (<Ref to="file" />
+          ); a new file is at 0. <Code>spikke PATH --ticks N</Code> runs <Code>N</Code> ticks and
+          leaves the file at the new count, with the inboxes of the last tick, so the next run goes
+          on exactly where this one stopped. A model sees the count as <Code>context.tick</Code>,
+          and an input file names the tick count at which a signal is read (<Ref to="feeds" />
+          ).
+        </P>
+        <H3>Where the inboxes are</H3>
+        <P>
+          In the file they are the last section: for every neuron, <Code>CHANNELS</Code> values of 4
+          bytes. During a run both inboxes of the <i>whole file</i> stay on the GPU while neurons
+          and synapses stream through in chunks, because a synapse of any chunk may lead to any
+          neuron (<Ref to="host" />
+          ). Each must fit one GPU buffer: <Code>4 · CHANNELS · neurons</Code> bytes. A network
+          whose inboxes don't fit is split into shards (<Ref to="shards" />
+          ).
+        </P>
+        <H3>Checking that two runs agree</H3>
+        <P>
+          <Code>spikke digest PATH…</Code> prints the tick a network is at and a SHA-256 of its
+          state: the space, the synapses per neuron, the network id, the model and the tick, then
+          every neuron record, synapse record and inbox in neuron order. Given all the parts of a
+          network it prints what the whole network in one file gives. It is the way to check that
+          two runs, two tiers or two machines agree, and it only reads.
+        </P>
+        <Pre>{`$ spikke digest net.0of2.bin net.1of2.bin
+network 0000000000000abc at tick 200: 5d0c…e1        (64 hex digits)`}</Pre>
+      </Section>
+      <Section id="model" title={title('model')} tags={['built', 'model']}>
+        <P>
+          A <b>model</b> says what a neuron and a synapse are. It is one WESL file (WGSL plus{' '}
+          <Code>import</Code>) with a constant and four functions. spikke has one built in;{' '}
+          <Code>--model FILE</Code> uses yours.
+        </P>
+        <Pre>{`const CHANNELS: u32 = 1u;                 // inbox values per neuron, 1 to 16
+
+fn initNeuron(context: NeuronContext) -> NeuronInfo
+fn initSynapse(context: SynapseContext) -> SynapseInit
+fn neuron(info: NeuronInfo, inbox: array<i32, CHANNELS>, context: NeuronContext) -> NeuronResult
+fn synapse(info: SynapseInfo, output: u32, context: SynapseContext) -> Signal`}</Pre>
+        <DataTable
+          head={[<>Function</>, <>Called</>, <>Returns</>]}
+          rows={[
+            [
+              <Code>initNeuron</Code>,
+              <>Once for every neuron, when the file is created.</>,
+              <>The neuron's 16 info bytes.</>,
+            ],
+            [
+              <Code>initSynapse</Code>,
+              <>Once for every synapse, when the file is created.</>,
+              <>The position of the neuron it leads to, and its 5 info bytes.</>,
+            ],
+            [
+              <Code>neuron</Code>,
+              <>In every tick, for every neuron, with its info and its inbox.</>,
+              <>The new info bytes and the output; 0 means "send nothing".</>,
+            ],
+            [
+              <Code>synapse</Code>,
+              <>In a tick, for each synapse of a neuron whose output isn't 0.</>,
+              <>The channel and the amount added to the receiving neuron's next inbox.</>,
+            ],
+          ]}
+        />
+        <H3>What a function is told</H3>
+        <DataTable
+          head={[<>Context field</>, <>Type</>, <>Holds</>]}
+          rows={[
+            [
+              <Code>NeuronContext.position</Code>,
+              <Code>Position</Code>,
+              <>Where the neuron is: 5 coordinates, dimension 0 first; unused ones are 0.</>,
+            ],
+            [
+              <Code>NeuronContext.seed</Code>,
+              <Code>u32</Code>,
+              <>
+                A number of this neuron's own, derived from the network id and its position. The
+                same in every tick and on every machine.
+              </>,
+            ],
+            [
+              <Code>NeuronContext.tick</Code>,
+              <Code>u32</Code>,
+              <>
+                The tick being run, counted from 0 (its low 32 bits); 0 in <Code>initNeuron</Code>.
+              </>,
+            ],
+            [
+              <Code>SynapseContext.source</Code>,
+              <Code>Position</Code>,
+              <>The neuron the synapse comes from.</>,
+            ],
+            [
+              <Code>SynapseContext.destination</Code>,
+              <Code>Position</Code>,
+              <>
+                The neuron it leads to; all zeros in <Code>initSynapse</Code>, which chooses it.
+              </>,
+            ],
+            [
+              <Code>SynapseContext.index</Code>,
+              <Code>u32</Code>,
+              <>Which of its neuron's synapses it is, from 0.</>,
+            ],
+            [
+              <Code>SynapseContext.seed</Code>,
+              <Code>u32</Code>,
+              <>A number of this synapse's own, like a neuron's.</>,
+            ],
+            [
+              <Code>SynapseContext.tick</Code>,
+              <Code>u32</Code>,
+              <>
+                The tick being run; 0 in <Code>initSynapse</Code>.
+              </>,
+            ],
+          ]}
+        />
+        <H3>The types</H3>
+        <DataTable
+          head={[<>Type</>, <>Is</>]}
+          rows={[
+            [
+              <Code>NeuronInfo</Code>,
+              <>
+                <Code>array&lt;u32, 16&gt;</Code>: the 16 info bytes of a neuron, one byte (0 to
+                255) per element.
+              </>,
+            ],
+            [
+              <Code>SynapseInfo</Code>,
+              <>
+                <Code>array&lt;u32, 5&gt;</Code>: the 5 info bytes of a synapse, one per element.
+              </>,
+            ],
+            [
+              <Code>Position</Code>,
+              <>
+                <Code>array&lt;u32, 5&gt;</Code>: one coordinate per dimension.
+              </>,
+            ],
+            [
+              <Code>NeuronResult</Code>,
+              <>
+                <Code>info: NeuronInfo</Code>, <Code>output: u32</Code>.
+              </>,
+            ],
+            [
+              <Code>Signal</Code>,
+              <>
+                <Code>channel: u32</Code>, <Code>amount: i32</Code>.
+              </>,
+            ],
+            [
+              <Code>SynapseInit</Code>,
+              <>
+                <Code>destination: Position</Code>, <Code>info: SynapseInfo</Code>.
+              </>,
+            ],
+          ]}
+        />
+        <H3>
+          What a model can call (<Code>shaders/api.wesl</Code>)
+        </H3>
+        <DataTable
+          head={[<>Function</>, <>Does</>]}
+          rows={[
+            [
+              <Code>random(seed, salt) -&gt; u32</Code>,
+              <>
+                A number that looks random and depends only on its arguments. Pass the context's
+                seed, and a different salt for each number a function needs.
+              </>,
+            ],
+            [
+              <Code>randomPosition(seed, salt) -&gt; Position</Code>,
+              <>A position anywhere in the space, picked the same way.</>,
+            ],
+            [
+              <Code>getDimensionSize(d) -&gt; u32</Code>,
+              <>The size of dimension d of the space.</>,
+            ],
+            [
+              <>
+                <Code>getNeuronI32(info, at)</Code>, <Code>setNeuronI32(&amp;info, at, value)</Code>
+              </>,
+              <>A little-endian 32-bit integer in info bytes at..at + 4 of a neuron.</>,
+            ],
+            [
+              <>
+                <Code>getNeuronU8(info, at)</Code>, <Code>setNeuronU8(&amp;info, at, value)</Code>
+              </>,
+              <>One info byte of a neuron; the setter keeps the low 8 bits.</>,
+            ],
+            [
+              <>
+                <Code>getSynapseI16(info, at)</Code>,{' '}
+                <Code>setSynapseI16(&amp;info, at, value)</Code>
+              </>,
+              <>A little-endian signed 16-bit integer in info bytes at..at + 2 of a synapse.</>,
+            ],
+            [
+              <>
+                <Code>getSynapseU8(info, at)</Code>, <Code>setSynapseU8(&amp;info, at, value)</Code>
+              </>,
+              <>One info byte of a synapse.</>,
+            ],
+            [
+              <Code>positionAfter(start, steps)</Code>,
+              <>
+                From <Code>navigate.wesl</Code>: the position <Code>steps</Code> neurons after{' '}
+                <Code>start</Code>, wrapping around the space (<Ref to="space" />
+                ).
+              </>,
+            ],
+          ]}
+        />
+        <H3>The rules</H3>
+        <ul>
+          <li>
+            <b>Pure, with integers.</b> The same arguments give the same result on every machine. No
+            floats, and nothing kept between calls except in the info bytes.
+          </li>
+          <li>
+            <b>
+              <Code>CHANNELS</Code> is a plain number
+            </b>{' '}
+            from 1 to 16, written as <Code>const CHANNELS: u32 = 2u;</Code>. The host reads it from
+            the source before the shader is compiled, because it sizes the inboxes.
+          </li>
+          <li>
+            <b>Compiled when a run starts</b>, together with spikke's own shader modules. A mistake
+            stops the run with the compiler's message.
+          </li>
+          <li>
+            <b>A file runs only with the model that created it.</b> The header keeps the channel
+            count and a hash (FNV-1a) of the model's source; a run with another model is refused
+            with both hashes. Changing a comment changes the hash.
+          </li>
+          <li>
+            <b>Synapses don't learn yet.</b> <Code>synapse</Code> reads a synapse's info and can't
+            change it (<Ref to="planned" />
+            ).
+          </li>
+        </ul>
+        <Pre>{`spikke 64x64x16 8 net.bin --model my.wesl      # create with your model
+spikke net.bin --ticks 1000 --model my.wesl    # run it; another model is refused`}</Pre>
+        <H3>The built-in model</H3>
+        <P>
+          <Code>shaders/model.wesl</Code> is a complete example: leaky integrate-and-fire neurons
+          wired at random, with one channel.
+        </P>
+        <DataTable
+          head={[<>Bytes</>, <>Holds</>, <>Set when created</>]}
+          rows={[
+            [
+              <>Neuron info 0..4</>,
+              <>
+                The potential, an <Code>i32</Code>.
+              </>,
+              <>A random 0 to 63, so that neurons don't all fire in the same tick.</>,
+            ],
+            [<>Neuron info 4..8</>, <>The threshold.</>, <>64.</>],
+            [
+              <>Neuron info 8..12</>,
+              <>The drive: what the neuron gains in every tick by itself.</>,
+              <>A random 0 to 23.</>,
+            ],
+            [
+              <>Synapse info 0..2</>,
+              <>
+                The weight, an <Code>i16</Code>.
+              </>,
+              <>A random −8 to 23: mostly exciting, sometimes inhibiting.</>,
+            ],
+            [
+              <>Synapse "to"</>,
+              <>The neuron it leads to.</>,
+              <>Anywhere in the space, at random.</>,
+            ],
+          ]}
+        />
+        <P>
+          In a tick a quarter of the potential leaks away, the drive and the inbox are added, and at
+          the threshold the neuron fires: its output is 1 and its potential starts again from 0. A
+          firing neuron sends each synapse's weight on channel 0. With a quarter leaking, the
+          potential settles at four times the drive, so about a third of the neurons fire without
+          being sent anything and keep the network active.
+        </P>
+        <Soft>
+          <Code>rust/tests/models/ring.wesl</Code> is a model whose results can be worked out by
+          hand (every neuron leads to the ones after it and sends in every tick), and{' '}
+          <Code>still.wesl</Code> one where nothing happens. The tests use both.
+        </Soft>
+      </Section>
+    </>
+  );
+}

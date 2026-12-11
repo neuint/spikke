@@ -1,0 +1,173 @@
+import { type Space, shardRange } from './space';
+
+export type HeaderField = { name: string; from: number; to: number; tone: number; about: string };
+
+/** The fields of the 104-byte header, as rust/src/format.rs lays them out. */
+export const HEADER_FIELDS: HeaderField[] = [
+  {
+    name: 'magic',
+    from: 0,
+    to: 8,
+    tone: 1,
+    about: 'The ASCII letters SPIKKEGR. A file that starts with anything else is refused.',
+  },
+  {
+    name: 'version',
+    from: 8,
+    to: 12,
+    tone: 2,
+    about:
+      'The format version, 5. Bumped on any change to the layout, so old files are refused, not misread.',
+  },
+  {
+    name: 'status',
+    from: 12,
+    to: 16,
+    tone: 5,
+    about:
+      '0 = complete, 1 = being written. Set to 1 and synced before the first data write; set to 0 after the last sync.',
+  },
+  {
+    name: 'node count',
+    from: 16,
+    to: 24,
+    tone: 3,
+    about:
+      "Neurons in this file: the shard's part of the space. Must equal what the shard fields imply.",
+  },
+  {
+    name: 'edges per node',
+    from: 24,
+    to: 32,
+    tone: 4,
+    about: 'Synapses of every neuron. The same for all of them.',
+  },
+  {
+    name: 'record sizes',
+    from: 32,
+    to: 40,
+    tone: 1,
+    about:
+      'Two u32: the neuron record size, 17, and the synapse record size, 6 + 2 for each dimension of the space (8 to 16). A file whose sizes differ is refused.',
+  },
+  {
+    name: 'dimensions',
+    from: 40,
+    to: 60,
+    tone: 2,
+    about: 'Five u32: the size of dimensions 0 to 4. Dimensions that were not given are 1.',
+  },
+  {
+    name: 'shard',
+    from: 60,
+    to: 68,
+    tone: 3,
+    about:
+      'Two u32: which part of the network this file is, from 0, and how many parts there are. 0 of 1 is the whole network.',
+  },
+  { name: 'reserved', from: 68, to: 72, tone: 0, about: 'Zeros.' },
+  {
+    name: 'network id',
+    from: 72,
+    to: 80,
+    tone: 4,
+    about:
+      'A u64, random for a new network and the same in every shard of it. It is how the monitor knows which files belong together.',
+  },
+  {
+    name: 'tick',
+    from: 80,
+    to: 88,
+    tone: 5,
+    about:
+      'A u64: how many ticks the network has been through. 0 in a new file; a run of N ticks adds N.',
+  },
+  {
+    name: 'channels',
+    from: 88,
+    to: 92,
+    tone: 3,
+    about:
+      "A u32, 1 to 16: the inbox values every neuron has, the model's CHANNELS. It sets the size of the inbox section.",
+  },
+  { name: 'reserved ', from: 92, to: 96, tone: 0, about: 'Zeros.' },
+  {
+    name: 'model',
+    from: 96,
+    to: 104,
+    tone: 1,
+    about: "A u64: a hash of the model's source. A file runs only with the model that created it.",
+  },
+];
+
+export type Header = {
+  space: Space;
+  edges: bigint;
+  k: number;
+  n: number;
+  first: bigint;
+  end: bigint;
+  nodes: bigint;
+  channels: number;
+  bytes: number[];
+};
+
+function put(bytes: number[], at: number, value: bigint | number, size: number) {
+  let rest = BigInt(value);
+  for (let i = 0; i < size; i++) {
+    bytes[at + i] = Number(rest & 255n);
+    rest >>= 8n;
+  }
+}
+
+/** The header of shard `k` of `n` of `space`, with the refusals spikke gives. */
+export function encodeHeader(
+  space: Space,
+  edges: bigint,
+  k: number,
+  n: number,
+  network: string,
+  status: number,
+  tick = 0n,
+  channels = 1,
+  model = '0',
+): Header {
+  if (edges === 0n) throw new Error('node count and edges per node must be at least 1');
+  if (n < 1 || k < 0 || k >= n) {
+    throw new Error(
+      `shard ${k} of ${n}: shards are numbered from 0, so the last of ${n} is ${Math.max(0, n - 1)}`,
+    );
+  }
+  const [first, end] = shardRange(space.total, k, n);
+  const nodes = end - first;
+  if (nodes === 0n) {
+    throw new Error(
+      `shard ${k}/${n} of a space of ${space.total} nodes would be empty: use at most one shard per node`,
+    );
+  }
+  if (!/^[0-9a-f]{1,16}$/i.test(network)) throw new Error('--network is up to 16 hex digits');
+  if (channels < 1 || channels > 16) {
+    throw new Error(`${channels} channels: a model has 1 to 16 inbox values per node`);
+  }
+  if (!/^[0-9a-f]{1,16}$/i.test(model)) throw new Error('a model hash is up to 16 hex digits');
+  const bytes: number[] = new Array(104).fill(0);
+  [...'SPIKKEGR'].forEach((letter, i) => {
+    bytes[i] = letter.charCodeAt(0);
+  });
+  put(bytes, 8, 5, 4);
+  put(bytes, 12, status, 4);
+  put(bytes, 16, nodes, 8);
+  put(bytes, 24, edges, 8);
+  put(bytes, 32, 17, 4);
+  put(bytes, 36, space.edge, 4);
+  space.sizes.forEach((size, dimension) => {
+    put(bytes, 40 + 4 * dimension, size, 4);
+  });
+  put(bytes, 60, k, 4);
+  put(bytes, 64, n, 4);
+  put(bytes, 72, BigInt(`0x${network}`), 8);
+  put(bytes, 80, tick, 8);
+  put(bytes, 88, channels, 4);
+  put(bytes, 96, BigInt(`0x${model}`), 8);
+  return { space, edges, k, n, first, end, nodes, channels, bytes };
+}

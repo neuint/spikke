@@ -3,7 +3,8 @@
 //! Both ends of a connection prove an Ed25519 key over TLS 1.3, and each accepts only the keys
 //! it was given in its peers file: there is no certificate authority and no trust in names or
 //! addresses. Over the connection goes one question and one answer, written as a small subset of
-//! HTTP/1.1 (`GET`, a status, a content type, a length).
+//! HTTP/1.1 (`GET`, or `POST` with a body; a status, a content type, a length). Monitors only
+//! ask (`GET`); replicas of a run also send each other votes (`POST`).
 //!
 //! No machine is special: every one has the same file of the others and can both ask and answer.
 
@@ -110,6 +111,17 @@ pub fn is_name(name: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
 }
 
+/// One question on the link, as the machine that is asked sees it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Question {
+    /// The path and query.
+    pub url: String,
+    /// What was sent with it: `None` for a `GET`.
+    pub body: Option<Vec<u8>>,
+    /// The key the asking machine proved.
+    pub from: Option<PublicKey>,
+}
+
 /// One answer on the link.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Answer {
@@ -177,6 +189,16 @@ impl Link {
     /// error says why no answer came: an unknown name, a machine that can't be reached, or one
     /// that didn't prove the listed key.
     pub fn ask(&self, name: &str, url: &str) -> Result<Answer, String> {
+        self.exchange(name, url, None)
+    }
+
+    /// Sends `body` to `url` of the peer named `name` and returns its answer; errors as
+    /// [`Link::ask`].
+    pub fn send(&self, name: &str, url: &str, body: &[u8]) -> Result<Answer, String> {
+        self.exchange(name, url, Some(body))
+    }
+
+    fn exchange(&self, name: &str, url: &str, body: Option<&[u8]>) -> Result<Answer, String> {
         let Some(linked) = self.peers.iter().find(|linked| linked.peer.name == name) else {
             return Err(format!("no machine named '{name}' is in the peers file"));
         };
@@ -187,6 +209,9 @@ impl Link {
         {
             return Err("a request path can't contain spaces".to_string());
         }
+        if body.is_some_and(|body| body.len() > MAX_BODY_BYTES) {
+            return Err("more bytes than one question may carry".to_string());
+        }
         let stream = connect(address).map_err(|e| format!("{address}: {e}"))?;
         // The name is not what is checked: the verifier accepts this peer's key and nothing
         // else, whatever the certificate calls itself.
@@ -195,10 +220,21 @@ impl Link {
             .map_err(|e| format!("{address}: {e}"))?;
         let mut stream = StreamOwned::new(connection, stream);
         let exchange = |stream: &mut StreamOwned<ClientConnection, TcpStream>| {
-            write!(
-                stream,
-                "GET {url} HTTP/1.1\r\nHost: spikke\r\nConnection: close\r\n\r\n"
-            )?;
+            match body {
+                None => write!(
+                    stream,
+                    "GET {url} HTTP/1.1\r\nHost: spikke\r\nConnection: close\r\n\r\n"
+                )?,
+                Some(body) => {
+                    write!(
+                        stream,
+                        "POST {url} HTTP/1.1\r\nHost: spikke\r\nContent-Length: {}\r\n\
+                         Connection: close\r\n\r\n",
+                        body.len()
+                    )?;
+                    stream.write_all(body)?;
+                }
+            }
             stream.flush()?;
             read_answer(stream)
         };
@@ -209,26 +245,56 @@ impl Link {
     }
 
     /// Serves one incoming connection: checks the caller's key, reads its question and sends
-    /// what `respond` answers to the path and query. Callers that prove no listed key never get
-    /// as far as `respond`.
+    /// what `respond` answers to the path and query. Only a `GET` is answered: this is the
+    /// monitor's side, which never takes anything in. Callers that prove no listed key never
+    /// get as far as `respond`.
     pub fn answer(
         &self,
         stream: TcpStream,
         respond: impl FnOnce(&str) -> Answer,
+    ) -> io::Result<()> {
+        self.answer_question(stream, |question| match question.body {
+            None => respond(&question.url),
+            Some(_) => only_get(),
+        })
+    }
+
+    /// Serves one incoming connection like [`Link::answer`], for a `GET` or a `POST` with its
+    /// body, and tells `respond` which key the caller proved.
+    pub fn answer_question(
+        &self,
+        stream: TcpStream,
+        respond: impl FnOnce(Question) -> Answer,
     ) -> io::Result<()> {
         stream.set_read_timeout(Some(IO_TIMEOUT))?;
         stream.set_write_timeout(Some(IO_TIMEOUT))?;
         let connection =
             ServerConnection::new(Arc::clone(&self.server)).map_err(io::Error::other)?;
         let mut stream = StreamOwned::new(connection, stream);
-        let head = read_head(&mut stream)?.0;
+        let (head, rest) = read_head(&mut stream)?;
+        let from = stream
+            .conn
+            .peer_certificates()
+            .and_then(|certificates| certificates.first())
+            .and_then(public_key_of);
         let answer = match question(&head) {
-            Some(url) => respond(url),
-            None => Answer {
-                status: 400,
-                content_type: "application/json".to_string(),
-                body: br#"{"error":"the link only takes GET"}"#.to_vec(),
-            },
+            Some((url, None)) => respond(Question {
+                url: url.to_string(),
+                body: None,
+                from,
+            }),
+            Some((url, Some(length))) if length <= MAX_BODY_BYTES && rest.len() <= length => {
+                let mut body = rest;
+                let read = body.len();
+                body.resize(length, 0);
+                stream.read_exact(&mut body[read..])?;
+                respond(Question {
+                    url: url.to_string(),
+                    body: Some(body),
+                    from,
+                })
+            }
+            _ => only_get(),
         };
         write!(
             stream,
@@ -241,6 +307,15 @@ impl Link {
         stream.write_all(&answer.body)?;
         stream.conn.send_close_notify();
         stream.flush()
+    }
+}
+
+/// What a question that isn't understood is answered.
+fn only_get() -> Answer {
+    Answer {
+        status: 400,
+        content_type: "application/json".to_string(),
+        body: br#"{"error":"the link only takes GET"}"#.to_vec(),
     }
 }
 
@@ -311,11 +386,24 @@ fn read_head(stream: &mut impl Read) -> io::Result<(String, Vec<u8>)> {
     }
 }
 
-/// The path and query of a `GET` question, if `head` is one.
-fn question(head: &str) -> Option<&str> {
-    let mut words = head.lines().next()?.split(' ');
-    match (words.next()?, words.next()?, words.next()?, words.next()) {
-        ("GET", url, "HTTP/1.1", None) if url.starts_with('/') => Some(url),
+/// The path and query of a question and, for a `POST`, the length of its body; `None` if
+/// `head` is neither a `GET` nor a `POST` with a length.
+fn question(head: &str) -> Option<(&str, Option<usize>)> {
+    let mut lines = head.lines();
+    let mut words = lines.next()?.split(' ');
+    let (method, url) = match (words.next()?, words.next()?, words.next()?, words.next()) {
+        (method, url, "HTTP/1.1", None) if url.starts_with('/') => (method, url),
+        _ => return None,
+    };
+    match method {
+        "GET" => Some((url, None)),
+        "POST" => {
+            let length: usize = lines
+                .find_map(|line| line.strip_prefix("Content-Length: "))?
+                .parse()
+                .ok()?;
+            Some((url, Some(length)))
+        }
         _ => None,
     }
 }
@@ -555,6 +643,49 @@ mod tests {
         })
         .expect("an answer");
         assert_eq!(answer, json(200, r#"{"asked":"/peer/replicas?x=1"}"#));
+    }
+
+    #[test]
+    fn a_question_can_carry_bytes_and_says_who_asked() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (a, b) = (identity(dir.path(), "a.key"), identity(dir.path(), "b.key"));
+        let server = Link::try_new(&b, vec![peer("a", "127.0.0.1:1", &a)]).expect("link");
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let address = listener.local_addr().expect("address").to_string();
+        let sent: Vec<u8> = (0..70_000u32).map(|k| (k % 251) as u8).collect();
+        let (seen, answer) = thread::scope(|scope| {
+            let serving = scope.spawn(|| {
+                let (stream, _) = listener.accept().expect("accept");
+                let mut seen: Option<Question> = None;
+                server
+                    .answer_question(stream, |question| {
+                        seen = Some(question);
+                        json(200, "{}")
+                    })
+                    .expect("answered");
+                seen.expect("a question")
+            });
+            let client = Link::try_new(&a, vec![peer("b", &address, &b)]).expect("link");
+            let answer = client.send("b", "/replica/vote", &sent).expect("an answer");
+            (serving.join().expect("served"), answer)
+        });
+        assert_eq!(answer.status, 200);
+        assert_eq!(seen.url, "/replica/vote");
+        assert_eq!(seen.body.as_deref(), Some(sent.as_slice()));
+        assert_eq!(seen.from, Some(a.public_key()));
+    }
+
+    #[test]
+    fn the_monitors_side_takes_nothing_in() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (a, b) = (identity(dir.path(), "a.key"), identity(dir.path(), "b.key"));
+        let server = Link::try_new(&b, vec![peer("a", "127.0.0.1:1", &a)]).expect("link");
+        let answer = exchange(&server, 1, |address| {
+            let client = Link::try_new(&a, vec![peer("b", address, &b)]).expect("link");
+            client.send("b", "/peer/replicas", b"x")
+        })
+        .expect("an answer");
+        assert_eq!(answer.status, 400);
     }
 
     #[test]

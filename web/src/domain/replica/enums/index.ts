@@ -1,8 +1,12 @@
+/** What a replica is doing, as `spikke monitor` names it (`page_state` in `rust/src/replica.rs`). */
 export enum ReplicaState {
+  Starting = 'starting',
   Computing = 'computing',
-  Voted = 'voted',
   WaitingForQuorum = 'waiting_for_quorum',
+  AtBarrier = 'at_barrier',
   CatchingUp = 'catching_up',
-  Lagging = 'lagging',
+  Holding = 'holding',
+  Writing = 'writing',
+  Finished = 'finished',
   NotRunning = 'not_running',
 }

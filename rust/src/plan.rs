@@ -7,7 +7,7 @@
 use std::fmt;
 use std::ops::Range;
 
-use crate::format::{EDGE_BYTES, NODE_BYTES, Shape};
+use crate::format::{NODE_BYTES, Shape, Shard};
 use crate::gpu;
 
 /// Largest storage binding the shaders can index with `u32` words: 4 GiB - 4.
@@ -119,6 +119,20 @@ impl Plan {
     }
 }
 
+/// GPU bytes of the outbox for one edge: a signal to another shard is 5 words (see
+/// `OUTBOX_RECORD_SIZE` in `shaders/constants.wesl`). A whole network has no outbox.
+const OUTBOX_BYTES_PER_EDGE: u64 = 20;
+
+/// Bytes of the outbox per node of a chunk: room for a signal from every edge, if the file is
+/// one shard of several.
+fn outbox_bytes_per_node(shape: Shape) -> u64 {
+    if shape.shard == Shard::WHOLE {
+        0
+    } else {
+        OUTBOX_BYTES_PER_EDGE.saturating_mul(shape.edges_per_node)
+    }
+}
+
 /// Which bound limits the chunk size.
 #[derive(Clone, Copy)]
 enum Bound {
@@ -134,14 +148,16 @@ fn chunk_capacity(
     budgets: &Budgets,
     host_bytes_per_node: u64,
 ) -> Result<u64, Bound> {
-    let edge_bytes = EDGE_BYTES.saturating_mul(shape.edges_per_node);
+    let edge_bytes = shape.edge_bytes().saturating_mul(shape.edges_per_node);
+    let outbox_bytes = outbox_bytes_per_node(shape);
     let per_node = NODE_BYTES.saturating_add(edge_bytes);
     let by_nodes = limits.binding_cap / NODE_BYTES;
+    // The outbox is a buffer too, and the larger of the two per node when there is one.
     let by_edges = limits
         .binding_cap
-        .checked_div(edge_bytes)
+        .checked_div(edge_bytes.max(outbox_bytes))
         .unwrap_or(u64::MAX);
-    let by_gpu = budgets.gpu_bytes / per_node;
+    let by_gpu = budgets.gpu_bytes / per_node.saturating_add(outbox_bytes);
     let by_ram = budgets.ram_bytes / host_bytes_per_node;
     if by_nodes == 0 || by_edges == 0 {
         return Err(Bound::Binding);
@@ -152,8 +168,8 @@ fn chunk_capacity(
     if by_ram == 0 {
         return Err(Bound::Ram);
     }
-    // Chunks of a multiple of 4 nodes start on a word boundary of both sections (17- and 16-byte
-    // records), so they never split a word. A single chunk has no inner boundaries, and a cap below
+    // Chunks of a multiple of 4 nodes start on a word boundary of both sections (17-byte nodes,
+    // edges of 8 to 16 bytes), so they never split a word. A single chunk has no inner boundaries, and a cap below
     // 4 can't be rounded down.
     let cap = by_nodes
         .min(by_edges)
@@ -169,7 +185,7 @@ fn chunk_capacity(
 
 /// Chooses the tier and chunk size for `shape`.
 pub fn plan(shape: Shape, limits: &GpuLimits, budgets: &Budgets) -> gpu::Result<Plan> {
-    let edge_bytes = EDGE_BYTES.saturating_mul(shape.edges_per_node);
+    let edge_bytes = shape.edge_bytes().saturating_mul(shape.edges_per_node);
     let per_node = NODE_BYTES.saturating_add(edge_bytes);
     let host_bytes = |tier: Tier| {
         let copies = 2 + u64::from(tier == Tier::File) + u64::from(limits.shared_memory);
@@ -210,7 +226,8 @@ pub fn plan(shape: Shape, limits: &GpuLimits, budgets: &Budgets) -> gpu::Result<
                     limits.binding_cap
                 ),
                 Bound::Gpu => format!(
-                    "one node needs {need} bytes, more than the GPU budget of {}",
+                    "one node needs {} bytes, more than the GPU budget of {}",
+                    need.saturating_add(outbox_bytes_per_node(shape)),
                     budgets.gpu_bytes
                 ),
                 Bound::Ram => format!(
@@ -238,6 +255,8 @@ mod tests {
 
     use crate::format::Dimensions;
 
+    /// Spaces of 5 dimensions have 16-byte edges, so with 3 edges a node takes 17 + 48 = 65
+    /// bytes; a line has 8-byte edges.
     fn shape(sizes: &[u32], edges: u64) -> Shape {
         Shape::try_new(Dimensions::try_new(sizes).unwrap(), edges).unwrap()
     }
@@ -247,6 +266,24 @@ mod tests {
             gpu_bytes,
             ram_bytes,
         }
+    }
+
+    #[test]
+    fn a_shard_leaves_room_for_its_outbox() {
+        use crate::format::Shard;
+        // 1000 nodes × 3 edges of 8 bytes: 41 bytes per node; a shard's outbox adds 3 × 20.
+        let dimensions = Dimensions::try_new(&[2000]).unwrap();
+        let half = Shape::try_new_shard(dimensions, 3, Shard::try_new(0, 2).unwrap(), 1).unwrap();
+        let whole = shape(&[1000], 3);
+        let tight = budgets(41 * 400, 8 * GIB);
+        assert_eq!(plan(whole, &radeon(), &tight).unwrap().chunk_nodes, 400);
+        // 41 × 400 / 101 = 162, rounded down to a multiple of 4.
+        assert_eq!(plan(half, &radeon(), &tight).unwrap().chunk_nodes, 160);
+        let err = plan(half, &radeon(), &budgets(100, 8 * GIB)).unwrap_err();
+        assert!(
+            err.to_string().contains("one node needs 101 bytes"),
+            "{err}"
+        );
     }
 
     #[test]
@@ -302,7 +339,7 @@ mod tests {
     fn ram_tier_rounds_chunk_down_to_multiple_of_4() {
         // 500 MiB / 65 bytes per node = 8_065_969 nodes, rounded down to 8_065_968.
         let got = plan(
-            shape(&[10_000, 10_000], 3),
+            shape(&[10_000, 5_000, 1, 1, 2], 3),
             &radeon(),
             &budgets(500 * MIB, 8 * GIB),
         )
@@ -319,7 +356,7 @@ mod tests {
 
     #[test]
     fn shared_memory_counts_gpu_buffers_against_ram() {
-        let space = shape(&[10_000, 11_000], 3);
+        let space = shape(&[10_000, 5_500, 1, 1, 2], 3);
         let got = plan(space, &radeon(), &budgets(512 * MIB, 8 * GIB)).unwrap();
         assert_eq!(got.tier, Tier::Ram);
         let limits = GpuLimits::new(3_221_225_472, 3_221_225_472, true);
@@ -337,7 +374,7 @@ mod tests {
     #[test]
     fn file_tier_when_data_exceeds_ram() {
         let got = plan(
-            shape(&[1000, 1000, 1000], 3),
+            shape(&[1000, 1000, 500, 1, 2], 3),
             &radeon(),
             &budgets(512 * MIB, 8 * GIB),
         )
@@ -355,7 +392,7 @@ mod tests {
     #[test]
     fn exact_multiple_of_chunk() {
         let got = plan(
-            shape(&[2000, 1000], 3),
+            shape(&[1000, 1000, 1, 1, 2], 3),
             &radeon(),
             &budgets(65_000_000, 8 * GIB),
         )
@@ -373,7 +410,7 @@ mod tests {
     #[test]
     fn single_node_chunks_when_only_one_fits() {
         let got = plan(
-            shape(&[5], 150_000_000),
+            shape(&[5], 300_000_000),
             &radeon(),
             &budgets(3 * GIB, 8 * GIB),
         )
@@ -390,7 +427,7 @@ mod tests {
 
     #[test]
     fn cap_below_alignment_is_kept() {
-        let got = plan(shape(&[10], 3), &radeon(), &budgets(3 * 65, 8 * GIB)).unwrap();
+        let got = plan(shape(&[10], 3), &radeon(), &budgets(3 * 41, 8 * GIB)).unwrap();
         assert_eq!(
             got,
             Plan {
@@ -404,7 +441,7 @@ mod tests {
     #[test]
     fn rejects_node_larger_than_per_buffer_limit() {
         let err = plan(
-            shape(&[1], 250_000_000),
+            shape(&[1], 500_000_000),
             &radeon(),
             &budgets(3 * GIB, 8 * GIB),
         )

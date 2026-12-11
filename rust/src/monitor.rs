@@ -11,17 +11,23 @@
 //! peers only about its own files (under `/peer/`), so a question never travels further than one
 //! machine and can't go in circles.
 //!
-//! Running replicas, their traffic, inboxes and outputs don't exist in spikke yet: files are
-//! listed as "not running", traffic is empty, and the inbox and output sections are "not found".
+//! A file that a replica on this machine holds is shown live: the replica answers for it over
+//! its local socket (`live.rs`) with its state, its traffic and its records as they were after
+//! its latest tick. Any other file is listed as "not running" with the tick its last run left it
+//! at and no traffic. The inboxes are what the nodes were sent in that tick; outputs aren't kept
+//! by a tick, so that section is "not found".
 
+use std::io;
+use std::ops::Range;
 use std::path::PathBuf;
 use std::thread;
 
 use serde_json::{Value, json};
 
-use crate::format::{EDGE_BYTES, NODE_BYTES, Shape};
+use crate::format::{INBOX_VALUE_BYTES, NODE_BYTES, Shape};
 use crate::graph_file::{GraphFile, Section};
 use crate::link::{Answer, Peer};
+use crate::live::{self, Reply};
 use crate::web_assets;
 
 /// The largest byte range one request may ask for (1 MiB), so a request can't make the monitor
@@ -271,7 +277,10 @@ impl Monitor {
             return Response::error(404, &format!("no file named '{name}' is monitored"));
         };
         match rest {
-            ["traffic"] => Response::json(200, &json!({ "samples": [], "peers": [] })),
+            ["traffic"] => match live::ask(&file.path, "traffic") {
+                Some(reply) => from_replica(reply),
+                None => Response::json(200, &json!({ "samples": [], "peers": [] })),
+            },
             ["bytes"] => bytes(file, query),
             _ => Response::error(404, "no such request"),
         }
@@ -380,12 +389,54 @@ impl Monitor {
     fn list(&self) -> Vec<Value> {
         self.files
             .iter()
-            .map(|file| match GraphFile::open_read_only(&file.path) {
-                Ok(graph) => entry(self.name(), file, Some(graph.shape()), None),
-                Err(err) => entry(self.name(), file, None, Some(err.to_string())),
+            .map(|file| {
+                if let Some(running) = running_entry(self.name(), file) {
+                    return running;
+                }
+                match GraphFile::open_read_only(&file.path) {
+                    Ok(graph) => {
+                        let shape = Some(graph.shape());
+                        entry(self.name(), file, shape, graph.tick(), None)
+                    }
+                    Err(err) => entry(self.name(), file, None, 0, Some(err.to_string())),
+                }
             })
             .collect()
     }
+}
+
+/// A replica's answer as the monitor's own.
+fn from_replica(reply: io::Result<Reply>) -> Response {
+    match reply {
+        Ok(reply) => {
+            let content_type = match reply.kind {
+                live::Kind::Json => JSON,
+                live::Kind::Bytes => BYTES,
+            };
+            Response::new(reply.status, content_type, reply.body)
+        }
+        Err(err) => Response::error(
+            503,
+            &format!("the replica that holds the file gave no answer: {err}"),
+        ),
+    }
+}
+
+/// The entry of a file that a replica on this machine holds, from what the replica says about
+/// itself; `None` when no replica answers for the file.
+fn running_entry(machine: &str, file: &MonitoredFile) -> Option<Value> {
+    let reply = live::ask(&file.path, "status")?.ok()?;
+    let mut status: Value = serde_json::from_slice(&reply.body).ok()?;
+    let fields = status.as_object_mut()?;
+    if reply.status != 200 || !fields.contains_key("sizes") {
+        return None;
+    }
+    fields.insert("name".to_string(), json!(file.name));
+    fields.insert("machine".to_string(), json!(machine));
+    fields.insert("file".to_string(), json!(file.path.display().to_string()));
+    fields.insert("running".to_string(), json!(true));
+    fields.insert("error".to_string(), Value::Null);
+    Some(status)
 }
 
 /// Asks every peer for `url` at the same time, so one that is slow or gone costs one timeout,
@@ -409,11 +460,13 @@ fn ask_all(peers: &dyn Peers, list: &[Peer], url: &str) -> Vec<Result<Answer, St
 
 /// One file in the shape the web application lists replicas in. `sizes` is the whole space of
 /// the network; the file holds `nodeCount` nodes of it from node `firstNode` on, as shard
-/// `shard` of `shardCount`. Files with the same `network` are parts of one network.
+/// `shard` of `shardCount`. Files with the same `network` are parts of one network. `tick` is
+/// how many ticks the file has been through.
 fn entry(
     machine: &str,
     file: &MonitoredFile,
     shape: Option<Shape>,
+    tick: u64,
     error: Option<String>,
 ) -> Value {
     let sizes: &[u32] = shape
@@ -430,13 +483,12 @@ fn entry(
         "file": file.path.display().to_string(),
         "tier": "",
         "adapter": "",
-        "tick": 0,
+        "tick": tick,
         "state": "not_running",
         "running": false,
         "sizes": sizes,
         "edgesPerNode": shape.map_or(0, |shape| shape.edges_per_node),
-        // A file has no inboxes; they come with the tick loop.
-        "channels": 0,
+        "channels": shape.map_or(0, |shape| shape.channels),
         "error": error,
     })
 }
@@ -455,13 +507,14 @@ fn bytes(file: &MonitoredFile, query: &str) -> Response {
             _ => {}
         }
     }
-    let (section, record_bytes) = match section {
-        Some("neurons") => (Section::Nodes, NODE_BYTES),
-        Some("synapses") => (Section::Edges, EDGE_BYTES),
-        Some(name @ ("inboxes" | "outputs")) => {
+    let section = match section {
+        Some("neurons") => Section::Nodes,
+        Some("synapses") => Section::Edges,
+        Some("inboxes") => Section::Inboxes,
+        Some("outputs") => {
             return Response::error(
                 404,
-                &format!("a graph file has no {name}: they exist only while a replica runs"),
+                "a graph file has no outputs: they exist only while a replica runs",
             );
         }
         _ => return Response::error(400, "section must be neurons, synapses, inboxes or outputs"),
@@ -470,32 +523,59 @@ fn bytes(file: &MonitoredFile, query: &str) -> Response {
     let (Some(first), Some(count)) = (number(first), number(count)) else {
         return Response::error(400, "first and count must be whole numbers");
     };
-    let max_records = MAX_BYTES_PER_REQUEST / record_bytes;
-    if count > max_records {
-        return Response::error(
-            400,
-            &format!("at most {max_records} records of this section per request, got {count}"),
-        );
-    }
 
+    // A replica that holds the file has its records, and the file's lock.
+    let name = match section {
+        Section::Nodes => "nodes",
+        Section::Edges => "edges",
+        Section::Inboxes => "inboxes",
+    };
+    if let Some(reply) = live::ask(&file.path, &format!("bytes {name} {first} {count}")) {
+        return from_replica(reply);
+    }
     let graph = match GraphFile::open_read_only(&file.path) {
         Ok(graph) => graph,
         Err(err) => return Response::error(409, &err.to_string()),
     };
-    let shape = graph.shape();
-    let records = match section {
-        Section::Nodes => shape.nodes,
-        Section::Edges => shape.nodes * shape.edges_per_node,
+    let range = match byte_range(graph.shape(), section, first, count) {
+        Ok(range) => range,
+        Err(reason) => return Response::error(400, &reason),
     };
-    let count = count.min(records.saturating_sub(first));
-    let len = usize::try_from(count * record_bytes).expect("at most MAX_BYTES_PER_REQUEST");
+    let len = usize::try_from(range.end - range.start).expect("at most MAX_BYTES_PER_REQUEST");
     let mut body = vec![0u8; len];
     if len > 0
-        && let Err(err) = graph.read_at(section, first * record_bytes, &mut body)
+        && let Err(err) = graph.read_at(section, range.start, &mut body)
     {
         return Response::error(500, &err.to_string());
     }
     Response::new(200, BYTES, body)
+}
+
+/// The bytes of `section` that `count` whole records from record `first` on take, in a file of
+/// `shape`. Records past the end of the section are left out; more than
+/// `MAX_BYTES_PER_REQUEST` is refused with the reason.
+pub fn byte_range(
+    shape: Shape,
+    section: Section,
+    first: u64,
+    count: u64,
+) -> Result<Range<u64>, String> {
+    // A synapse record's size follows from the file's dimensions.
+    let (records, record_bytes) = match section {
+        Section::Nodes => (shape.nodes, NODE_BYTES),
+        Section::Edges => (shape.nodes * shape.edges_per_node, shape.edge_bytes()),
+        // One record is one node's inbox: a value for each channel.
+        Section::Inboxes => (shape.nodes, u64::from(shape.channels) * INBOX_VALUE_BYTES),
+    };
+    let max_records = MAX_BYTES_PER_REQUEST / record_bytes;
+    if count > max_records {
+        return Err(format!(
+            "at most {max_records} records of this section per request, got {count}"
+        ));
+    }
+    let first = first.min(records);
+    let count = count.min(records - first);
+    Ok(first * record_bytes..(first + count) * record_bytes)
 }
 
 /// The decoded value of `name` in a query string, if it is there.
@@ -563,7 +643,7 @@ mod tests {
         let shape = Shape::try_new(dimensions, 2).expect("a valid shape");
         let mut file = GraphFile::create_new(&path, shape).expect("create");
         let nodes: Vec<u8> = (0..6 * 17).map(|k| k as u8).collect();
-        let edges: Vec<u8> = (0..12 * 16).map(|k| (200 - k) as u8).collect();
+        let edges: Vec<u8> = (0..12 * 10).map(|k| (200 - k) as u8).collect();
         file.write_at(Section::Nodes, 0, &nodes).expect("nodes");
         file.write_at(Section::Edges, 0, &edges).expect("edges");
         file.set_status(Status::Complete).expect("status");
@@ -660,7 +740,7 @@ mod tests {
         let synapses = monitor.respond(&get(
             "/api/replicas/g.bin/bytes?section=synapses&first=11&count=1",
         ));
-        let expected: Vec<u8> = (11 * 16..12 * 16).map(|k| (200 - k) as u8).collect();
+        let expected: Vec<u8> = (11 * 10..12 * 10).map(|k| (200 - k) as u8).collect();
         assert_eq!(synapses.body, expected);
     }
 
@@ -710,7 +790,7 @@ mod tests {
         );
         assert_eq!(
             status("/api/replicas/g.bin/bytes?section=inboxes&first=0&count=1"),
-            404
+            200
         );
         assert_eq!(
             status("/api/replicas/g.bin/bytes?section=outputs&first=0&count=1"),
@@ -1055,7 +1135,7 @@ mod tests {
         let url = "/peer/replicas/own.bin/bytes?section=synapses&first=0&count=1";
         assert_eq!(
             monitor.respond_peer(url).body,
-            (185..=200).rev().collect::<Vec<u8>>()
+            (191..=200).rev().collect::<Vec<u8>>()
         );
         // A peer can't reach further through this machine, nor into the browser's side.
         let url = "/peer/replicas/theirs.bin/bytes?machine=there&section=neurons&first=0&count=1";

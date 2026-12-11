@@ -9,6 +9,7 @@ use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
 use std::path::Path;
 use std::str::FromStr;
 
+use aws_lc_rs::signature::{ED25519, Ed25519KeyPair, UnparsedPublicKey};
 use rcgen::{CertificateParams, KeyPair, PKCS_ED25519};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 
@@ -16,6 +17,9 @@ use crate::gpu;
 
 /// Size of an Ed25519 public key in bytes.
 pub const PUBLIC_KEY_BYTES: usize = 32;
+
+/// Size of an Ed25519 signature in bytes.
+pub const SIGNATURE_BYTES: usize = 64;
 
 /// How a public key starts when written out.
 const PREFIX: &str = "ed25519:";
@@ -29,6 +33,20 @@ impl PublicKey {
     #[must_use]
     pub fn from_bytes(bytes: [u8; PUBLIC_KEY_BYTES]) -> PublicKey {
         PublicKey(bytes)
+    }
+
+    /// The key's bytes.
+    #[must_use]
+    pub fn as_bytes(&self) -> &[u8; PUBLIC_KEY_BYTES] {
+        &self.0
+    }
+
+    /// Whether `signature` is what the holder of this key's private half signed `message` with.
+    #[must_use]
+    pub fn verifies(&self, message: &[u8], signature: &[u8]) -> bool {
+        UnparsedPublicKey::new(&ED25519, &self.0)
+            .verify(message, signature)
+            .is_ok()
     }
 }
 
@@ -122,6 +140,19 @@ impl Identity {
         PublicKey(bytes)
     }
 
+    /// Signs `message`: anyone with the public key can check it came from this identity,
+    /// whoever passes it on.
+    pub fn sign(&self, message: &[u8]) -> gpu::Result<[u8; SIGNATURE_BYTES]> {
+        let pair = Ed25519KeyPair::from_pkcs8_maybe_unchecked(&self.key_pair.serialize_der())
+            .map_err(|e| format!("reading the key to sign with: {e}"))?;
+        let signature: [u8; SIGNATURE_BYTES] = pair
+            .sign(message)
+            .as_ref()
+            .try_into()
+            .map_err(|_| "an Ed25519 signature is 64 bytes")?;
+        Ok(signature)
+    }
+
     /// A self-signed certificate carrying the public key, and the private key, in the forms TLS
     /// takes. The certificate is only a container: peers look at the key in it, nothing else.
     pub fn certificate(&self) -> gpu::Result<(CertificateDer<'static>, PrivateKeyDer<'static>)> {
@@ -150,6 +181,18 @@ mod tests {
         assert_eq!(loaded.public_key(), created.public_key());
         let other = Identity::create(&dir.path().join("b.key")).expect("create");
         assert_ne!(other.public_key(), created.public_key());
+    }
+
+    #[test]
+    fn a_signature_is_checked_with_the_public_key() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let identity = Identity::create(&dir.path().join("a.key")).expect("a key");
+        let other = Identity::create(&dir.path().join("b.key")).expect("a key");
+        let signature = identity.sign(b"tick 7").expect("signature");
+        assert!(identity.public_key().verifies(b"tick 7", &signature));
+        assert!(!identity.public_key().verifies(b"tick 8", &signature));
+        assert!(!other.public_key().verifies(b"tick 7", &signature));
+        assert!(!identity.public_key().verifies(b"tick 7", &signature[..63]));
     }
 
     #[test]

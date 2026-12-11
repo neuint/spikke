@@ -1,0 +1,100 @@
+// What a model is written with: the byte helpers for info, and deterministic random numbers.
+//
+// A model is one module, `model.wesl`, that declares:
+//
+//   const CHANNELS: u32 = 1u;                  // inbox values per neuron, 1 to 16
+//   fn initNeuron(context: NeuronContext) -> NeuronInfo
+//   fn initSynapse(context: SynapseContext) -> SynapseInit
+//   fn neuron(info: NeuronInfo, inbox: array<i32, CHANNELS>, context: NeuronContext) -> NeuronResult
+//   fn synapse(info: SynapseInfo, output: u32, context: SynapseContext) -> Signal
+//
+// `initNeuron` and `initSynapse` run once, when the network is created. In every tick `neuron`
+// runs for every neuron, with what it was sent in the tick before; then `synapse` runs for each
+// synapse of the neurons whose output isn't 0. The four functions must be pure: the same
+// arguments give the same result, on every machine. Use integers; floats differ between GPUs.
+
+import package::constants::DIMENSIONS_COUNT;
+import package::structs::{NeuronInfo, Position, SynapseInfo};
+import package::bindings::dimensions;
+
+// Mixes `b` into `a`: every bit of either changes about half the bits of the result.
+fn mix(a: u32, b: u32) -> u32 {
+    var h = a ^ (b * 0x9E3779B9u + 0x7F4A7C15u);
+    h ^= h >> 16u;
+    h *= 0x85EBCA6Bu;
+    h ^= h >> 13u;
+    h *= 0xC2B2AE35u;
+    h ^= h >> 16u;
+    return h;
+}
+
+// A number that looks random and depends only on `seed` (a context's) and `salt`: use a
+// different salt for each number a function needs.
+fn random(seed: u32, salt: u32) -> u32 {
+    return mix(mix(seed, 0x5BD1E995u), salt);
+}
+
+// A position of the space picked by `random`.
+fn randomPosition(seed: u32, salt: u32) -> Position {
+    var position: Position;
+    for (var d = 0u; d < DIMENSIONS_COUNT; d++) {
+        position[d] = random(seed, salt * DIMENSIONS_COUNT + d) % dimensions[d];
+    }
+    return position;
+}
+
+// Size of dimension `d` of the space.
+fn getDimensionSize(d: u32) -> u32 {
+    return dimensions[d];
+}
+
+// Little-endian i32 in bytes `at..at + 4` of a neuron's info.
+fn getNeuronI32(info: NeuronInfo, at: u32) -> i32 {
+    var bytes = info;
+    return bitcast<i32>(bytes[at] | (bytes[at + 1u] << 8u) | (bytes[at + 2u] << 16u) | (bytes[at + 3u] << 24u));
+}
+
+// Writes `value` as a little-endian i32 into bytes `at..at + 4` of a neuron's info.
+fn setNeuronI32(info: ptr<function, NeuronInfo>, at: u32, value: i32) {
+    let bits = bitcast<u32>(value);
+    for (var k = 0u; k < 4u; k++) {
+        (*info)[at + k] = (bits >> (8u * k)) & 0xFFu;
+    }
+}
+
+// Byte `at` of a neuron's info.
+fn getNeuronU8(info: NeuronInfo, at: u32) -> u32 {
+    var bytes = info;
+    return bytes[at];
+}
+
+// Sets byte `at` of a neuron's info to the low 8 bits of `value`.
+fn setNeuronU8(info: ptr<function, NeuronInfo>, at: u32, value: u32) {
+    (*info)[at] = value & 0xFFu;
+}
+
+// Little-endian i16 in bytes `at..at + 2` of a synapse's info.
+fn getSynapseI16(info: SynapseInfo, at: u32) -> i32 {
+    var bytes = info;
+    let bits = bytes[at] | (bytes[at + 1u] << 8u);
+    // Sign-extends the 16 bits.
+    return bitcast<i32>(bits << 16u) >> 16u;
+}
+
+// Writes `value` as a little-endian i16 into bytes `at..at + 2` of a synapse's info.
+fn setSynapseI16(info: ptr<function, SynapseInfo>, at: u32, value: i32) {
+    let bits = bitcast<u32>(value);
+    (*info)[at] = bits & 0xFFu;
+    (*info)[at + 1u] = (bits >> 8u) & 0xFFu;
+}
+
+// Byte `at` of a synapse's info.
+fn getSynapseU8(info: SynapseInfo, at: u32) -> u32 {
+    var bytes = info;
+    return bytes[at];
+}
+
+// Sets byte `at` of a synapse's info to the low 8 bits of `value`.
+fn setSynapseU8(info: ptr<function, SynapseInfo>, at: u32, value: u32) {
+    (*info)[at] = value & 0xFFu;
+}

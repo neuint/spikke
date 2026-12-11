@@ -2,11 +2,14 @@ import { ReplicaState } from '../enums';
 import type { Replica } from '../types';
 
 const LABELS: Record<ReplicaState, string> = {
+  [ReplicaState.Starting]: 'waiting for the others',
   [ReplicaState.Computing]: 'computing',
-  [ReplicaState.Voted]: 'voted',
   [ReplicaState.WaitingForQuorum]: 'waiting for a quorum',
-  [ReplicaState.CatchingUp]: 'stopped · catching up',
-  [ReplicaState.Lagging]: 'lagging',
+  [ReplicaState.AtBarrier]: 'at the barrier',
+  [ReplicaState.CatchingUp]: 'catching up',
+  [ReplicaState.Holding]: 'holding',
+  [ReplicaState.Writing]: 'writing its file',
+  [ReplicaState.Finished]: 'finished',
   [ReplicaState.NotRunning]: 'not running',
 };
 

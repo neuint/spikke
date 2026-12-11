@@ -3,7 +3,8 @@ import type { BaseQueryFn } from '@reduxjs/toolkit/query';
 // Stands in for `spikke monitor`: the same requests, answered with generated data.
 // Core must not import from other layers, so the few record sizes it needs are repeated here.
 const NODE_BYTES = 17;
-const EDGE_BYTES = 16;
+// A synapse: version byte, a u16 of its target for each dimension of the space, 5 info bytes.
+const EDGE_INFO_BYTES = 5;
 
 type MockReplica = {
   name: string;
@@ -86,7 +87,7 @@ const REPLICAS: MockReplica[] = [
     firstNode: 450,
     file: 'net.1of2.bin',
     tier: 'file',
-    state: 'voted',
+    state: 'at_barrier',
   },
   {
     ...STORED,
@@ -164,13 +165,12 @@ function recordBytes(replica: MockReplica, section: string, record: number): num
   if (section === 'synapses') {
     let to = hash(index, 99) % nodeCount(replica);
     const bytes = [1];
-    for (let d = 0; d < 5; d++) {
-      const size = replica.sizes[d] ?? 1;
+    for (const size of replica.sizes) {
       const coordinate = to % size;
       to = Math.floor(to / size);
       bytes.push(coordinate & 255, coordinate >> 8);
     }
-    while (bytes.length < EDGE_BYTES) bytes.push(hash(index, bytes.length) & 255);
+    for (let i = 0; i < EDGE_INFO_BYTES; i++) bytes.push(hash(index, bytes.length) & 255);
     return bytes;
   }
   if (section === 'inboxes') {

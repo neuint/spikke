@@ -4,41 +4,84 @@ Guidance for Claude Code (and humans) working in this repository.
 
 ## Layout
 
-Two applications in one repository:
+Three applications in one repository:
 
 - `rust/`: the `spikke` binary (Cargo project). Everything from "Project" to "Rust style guide"
   below is about it; run every `cargo` command from `rust/`.
 - `web/`: the monitor's web page (React, TypeScript, Rsbuild). See "Web application" at the end.
-- `docs/architecture/`: the proposals (HTML). `architecture-overview.html` joins them.
-- `docs/guide.html`: the interactive guide to everything that is built, from the space down to
-  the shader. Its calculators repeat the rules of `format.rs`, `plan.rs` and `gpu.rs` in
-  JavaScript: change them together.
+- `site/`: the documentation site (React, TypeScript, Rsbuild): the front page and the
+  interactive guide to everything that is built, from the space down to the shader. See
+  "Documentation site" at the end.
+- `docs/`: what GitHub Pages serves (branch `main`, folder `/docs`). All of it is the build of
+  `site/`: `index.html`, `guide.html`, the four pages of `architecture/` (the overview and the
+  three proposals) and `static/`. Never edit it, and commit it with the change that made it.
 
 ## Project
 
-`spikke` creates and processes node/edge graphs larger than GPU memory and RAM, on WebGPU from
+`spikke` creates node/edge graphs (networks of neurons) larger than GPU memory and RAM and runs
+ticks of a neuron model over them, on WebGPU from
 Rust through the [`wgpu`](https://crates.io/crates/wgpu) crate, with a WGSL compute shader. It
 is application code, not a library: API-design rules below are strong recommendations, and
 simplicity beats generality. macOS and Linux only (`std::os::unix::fs::FileExt`).
 
 A graph's nodes live in a space of up to 5 dimensions (sizes up to 65 536, `SPACE` like
 `64x64x16`), one node per point, numbered in mixed radix with dimension 0 the least significant.
-A node record is 17 bytes (version byte + 16 info bytes) and an edge record 16 bytes (version
-byte + "to", the target's position as 5 × u16, + 5 info bytes), `EDGES` per node. Positions and
+A node record is 17 bytes (version byte + 16 info bytes) and an edge record 8 to 16 bytes
+(version byte + "to", the target's position as a u16 for each dimension the space uses, + 5 info
+bytes: `6 + 2·D`, so never use a constant for it: `Shape::edge_bytes`, `getSynapseSize()` in the
+shader, `edgeBytes(dimensions)` on the page), `EDGES` per node. Positions and
 an edge's "from" aren't stored: they follow from the record's index. All in one binary graph file
-(format v3: 80-byte header with the dimension sizes, the shard and the network id, then the node
-and edge sections; see README). A file holds one shard of a network: a run of consecutive nodes,
+(format v5: 104-byte header with the dimension sizes, the shard, the network id, the tick count,
+the model's channels and hash, then the node, edge and inbox sections; see the guide's "file"
+section). A file holds one shard of a network: a run of consecutive nodes,
 `Shape::first_node` on; record `r` of the file is node `first_node + r`.
-`spikke SPACE EDGES [OUT]` creates a graph file; `spikke PATH` processes one in place. Chunks of
-consecutive nodes are streamed through the GPU from RAM (`gpu`/`ram` tiers) or from the file
-(`file` tier), as planned from the GPU limits and the RAM and GPU budgets.
+`spikke SPACE EDGES [OUT]` creates a graph file; `spikke PATH [--ticks N]` runs ticks of one in
+place. Chunks of consecutive nodes are streamed through the GPU from RAM (`gpu`/`ram` tiers) or
+from the file (`file` tier), as planned from the GPU limits and the RAM and GPU budgets.
 
-- `rust/shaders/graph.wesl`: the compute shader, in WESL (WGSL plus `import package::module::item;`).
-  `build.rs` compiles it and the modules it imports into `$OUT_DIR/graph.wgsl` with the `wesl`
-  crate; `chunk_processor.rs` embeds that with `include_str!`. Shader files are `.wesl`, and
+A model (`shaders/model.wesl`, or `--model FILE` in its place) says what a new node and edge
+hold, what a node does in a tick (`neuron`: info and inbox in, info and output out) and what an
+edge sends (`synapse`). In a tick the nodes read `inbox` and edges add to `nextInbox`
+(atomically); the host swaps the two after every tick (`ChunkProcessor::end_tick`), so a signal
+sent in tick `t` is read in `t + 1` and every tier gives the same bytes. Keep that: a model's
+functions are pure and use integers, and nothing in a tick may depend on the order of chunks or
+invocations. Both inbox buffers hold the whole file and stay on the GPU for the run. A node's
+version byte counts its ticks; edges are only read by a tick.
+
+`spikke A.bin B.bin … --ticks N` runs all the shards of one network together (`run_shards`):
+what an edge sends to a node of another shard goes to the `outbox` (room for every edge of a
+chunk, drained by the host after every dispatch), and at the barrier (every part has run the
+tick) `route` sums it per node and channel in a fixed order and each part's `deliver` adds it to
+its `nextInbox`; only then does every part end the tick. The parts together must give the same
+bytes as the whole network in one file: a test holds that. A shard run alone drops what it
+sends. `spikke digest PATH…` (`run.rs`) hashes a network's state, the same for a whole file and
+for its parts; change `DIGEST_LABEL` with what it covers.
+
+`spikke PATH --manifest M --identity K` runs one shard as one replica of a run of several
+processes (`replica.rs`): every replica of a shard computes every tick, signs a vote for the
+digest of its result (`vote.rs`: the batches to the other shards by SHA-256, and the GPU's
+digest words of the node records and of what the shard's own edges sent), and a tick of a shard
+is committed when its quorum (`manifest.rs`) of replicas voted the same. Replicas talk only
+over the link, and nothing in `replica.rs` trusts an answer: votes are signed, and batches and
+results taken from others are compared with the committed votes before use. Keep that. The
+digest words (`digest` buffer, `tick` and `seal`) must stay sums that don't depend on chunks or
+invocation order, and `digest.rs` must compute the same words on the host: a test holds both.
+A replica writes its file only at a barrier (end of run, checkpoints, the tick a Ctrl-C stopped
+everyone at), status flag first.
+
+- `rust/shaders/graph.wesl`: the compute shader (entry points `create`, `tick`, `deliver` and `seal`), in WESL (WGSL
+  plus `import package::module::item;`). `model.rs` compiles it, the modules it imports and the
+  model into one WGSL module with the `wesl` crate when a run starts; `build.rs` compiles it too
+  (`$OUT_DIR/graph.wgsl`), so a mistake stops the build. Shader files are `.wesl`, and
   `wesl.toml` is the project file wgsl-analyzer needs to resolve the imports in the editor.
   `navigate.wesl` holds the record and space helpers, `bindings.wesl` the buffers (declared once,
-  imported elsewhere), `constants.wesl` the record layout (must match `format.rs`).
+  imported elsewhere), `constants.wesl` the record layout (must match `format.rs`), `api.wesl`
+  what a model is written with, `model.wesl` the built-in model. A new framework module must be
+  added to `MODULES` in `model.rs`.
+- `rust/src/model.rs`: compiles a model with the shaders; its `CHANNELS` and the hash of its
+  source that a file keeps.
+- `rust/tests/models/`: `still.wesl` (nothing happens: the end-to-end tests use it to tell what
+  a run wrote) and `ring.wesl` (results with a closed form).
 - `rust/shaders/navigate_test.wesl`: test entry points for the helpers, compiled by `build.rs` to
   `$OUT_DIR/navigate_test.wgsl` and run by `src/shader_tests.rs`.
 - `rust/src/main.rs`: entry point (parse, run, print errors).
@@ -51,9 +94,21 @@ consecutive nodes are streamed through the GPU from RAM (`gpu`/`ram` tiers) or f
   positions.
 - `rust/src/graph_file.rs`: positioned section reads and writes, status flag, fsync, and the advisory
   lock (`flock`) that keeps two runs off one file.
-- `rust/src/chunk_processor.rs`: GPU step for one chunk (upload, dispatch, read back, check).
+- `rust/src/chunk_processor.rs`: GPU steps for one chunk (`create`; upload, `tick`, read back,
+  check) and the two inbox buffers of the whole file, swapped at the end of a tick.
 - `rust/src/gpu.rs`: shared host code (adapter and device pick, pipeline build with
   shader diagnostics, buffer helpers, timed dispatch).
+- `rust/src/digest.rs`: the digest words of a tick computed on the host (must match
+  `graph.wesl`), and SHA-256.
+- `rust/src/manifest.rs`: the manifest of a run: replicas, shards, quorums, checkpoints.
+- `rust/src/vote.rs`: signed votes, the commit rule and evidence (pure, like `plan.rs`).
+- `rust/src/replica.rs`: one replica of a run, and `spikke sync`: the questions replicas ask
+  each other (`/replica/…`), the tick with its barrier, taking a result from the group, stop.
+- `rust/src/traffic.rs`: counters of what a replica exchanged, per peer and kind, and the bytes
+  of each of the last seconds in the shape the page reads.
+- `rust/src/live.rs`: the Unix socket a running replica answers the monitor of its machine on
+  (status, traffic, records between two ticks), and the monitor's side of it. Read-only: never
+  add a request that changes a run.
 - `rust/src/monitor.rs`: what `spikke monitor` answers, as a function from request to
   response: the embedded page, the file list, byte ranges; the token, `Host` and `Origin` checks;
   the peers' files and requests passed on to them (through the `Peers` trait, faked in tests).
@@ -61,7 +116,9 @@ consecutive nodes are streamed through the GPU from RAM (`gpu`/`ram` tiers) or f
   with `--identity`, the socket peers connect to (a thread per connection).
 - `rust/src/identity.rs`: a machine's Ed25519 key pair (`spikke key new`) and public keys.
 - `rust/src/link.rs`: the encrypted link between machines: TLS 1.3 (`rustls`) where each side
-  accepts only the keys of its peers file, carrying one `GET` and its answer per connection.
+  accepts only the keys it was given (a peers file, or a run's manifest), carrying one question
+  (`GET`, or `POST` with a body) and its answer per connection. The monitor's side takes only
+  `GET` (`Link::answer`); replicas use `Link::answer_question`.
 - `rust/src/web_assets.rs`: the web build embedded by `build.rs` from `web/build`, and the page
   served without one.
 - `rust/src/shader_tests.rs`: GPU tests of the `navigate.wesl` helpers, each through one entry point
@@ -69,6 +126,11 @@ consecutive nodes are streamed through the GPU from RAM (`gpu`/`ram` tiers) or f
 - `rust/src/system.rs`: total RAM and free disk space.
 - `rust/src/interrupt.rs`: Ctrl-C: the stop flag checked between steps, and the file state a second
   Ctrl-C cleans up or reports before it quits.
+- `rust/src/inputs.rs`: `--input`, signals from outside by the tick count that reads them. An
+  input is never written to a file: `Feeds::deliver_next` in `run.rs` adds it just before the
+  tick that reads it and not after the last tick of a run, so a run in pieces reads each once.
+- `rust/src/recorder.rs`: `--record`, the node records of a range after every tick (its own
+  file layout, with its own `VERSION`).
 - `rust/src/progress.rs`: progress bars on stderr and byte formatting.
 - `rust/tests/cli.rs`: end-to-end tests of the binary.
 
@@ -80,6 +142,11 @@ synced before the first data write, and cleared only after the final sync. Keep 
 Status changes go through `Interrupt` (`create_file`, `start_overwrite`, `complete_file`), so a
 second Ctrl-C reports or removes the file according to the status it really has.
 
+A Ctrl-C while ticks run never stops inside a tick: the run finishes the tick, then writes
+what it reached (`tick_in_ram` and `run_shards` take the stop with `Interrupt::take_stop`; the
+file tier reads and writes its chunks with a flag nobody sets and ends after the tick). Keep
+that: in the file tier the file is whole only between two ticks.
+
 ## Commands
 
 ```bash
@@ -87,9 +154,14 @@ cd rust
 cargo build --release
 cargo run --release -- info             # list WebGPU adapters
 cargo run --release -- 64x64x16 3 g.bin # new graph: a 64 × 64 × 16 space, 3 edges per node
-cargo run --release -- g.bin            # process g.bin in place
+cargo run --release -- g.bin --ticks 100   # run 100 ticks of g.bin in place
+cargo run --release -- p0.bin p1.bin --ticks 100   # every shard of a network, together
+cargo run --release -- 64x64x16 3 m.bin --model my.wesl   # with your own model
 cargo run --release -- g.bin --adapter intel   # on the adapter whose info line contains "intel"
 cargo run --release -- 64x64x16 3 part.bin --shard 0/2   # only the first half of that network
+cargo run --release -- p0.bin --ticks 100 --manifest run.manifest --identity 0a.key   # a replica
+cargo run --release -- sync p0.bin --manifest run.manifest --identity 0a.key   # catch a file up
+cargo run --release -- digest g.bin     # the tick and a SHA-256 of the network's state; only reads
 cargo run --release -- monitor g.bin    # web page over graph files; needs web/build to show the page
 cargo run --release -- key new a.key    # a key pair, to link monitors on different machines
 cargo test --release                    # needs a GPU adapter
@@ -108,6 +180,9 @@ Test-only environment hooks (for the integration tests; never set them in real r
   each chunk once when processed and once when written, so `k = 2n` lands after the last write.
 - `SPIKKE_TEST_QUIT_AFTER_CHUNKS=<k>` acts as two Ctrl-Cs (a forced quit) right after chunk step
   `k`, counted the same way.
+- `SPIKKE_TEST_REPLICA_DELAY_MS=<n>` makes a replica wait before it computes each tick;
+  `SPIKKE_TEST_REPLICA_LIE_FROM_TICK=<t>` makes it vote for a result it didn't compute;
+  `SPIKKE_TEST_START_GRACE_MS` and `SPIKKE_TEST_GIVE_UP_MS` shorten a replica's waits.
 
 ## Commit messages
 
@@ -139,8 +214,12 @@ with a scope: `<type>(<scope>): <message>`.
 - Storage arrays are `u32` words, but the 17-byte node records aren't
   word-aligned: neighbouring nodes share a word. Writes to a shared word from
   different invocations race; use atomics or give each invocation whole words
-  (`process` takes 4 nodes = 17 words, plus their 16-byte edges, per
-  invocation).
+  (`create` and `tick` take 4 nodes = 17 words, plus their edges, per invocation: edges
+  of 10 and 14 bytes share words too, but the edges of 4 nodes are always
+  whole words).
+- An entry point's pipeline has only the bindings it uses: `Gpu::dispatch_bindings` takes each
+  buffer with its binding number (`create` 0 to 4, `tick` 0 to 8 and 10, `deliver` 2, 6 and 9,
+  `seal` 2, 6 and 10).
 - Declare bindings once, in `bindings.wesl`, and import them. naga's Metal
   backend can't pass a storage array where a function expects a value array
   (`Position`): copy it element by element (`getFirstPosition`).
@@ -271,7 +350,10 @@ asks that monitor, which must be started with `--dev-origin`. The request paths 
 of `mockBaseQuery.ts` and `rust/src/monitor.rs` must stay the same.
 
 The monitor only reads, and must stay that way: no request may change a file or a run. It never
-holds a file lock between requests.
+holds a file lock between requests. A file that a replica holds is answered for by the
+replica (`live.rs`, `Shared::live` in `replica.rs`), which copies its records for the monitor
+only between two ticks (`keep_view`) and only while the monitor asks. The states the page names
+(`domain/replica/enums`) are those of `page_state` in `replica.rs`.
 
 The browser's side of the monitor stays on `127.0.0.1` behind the token. Machines reach each
 other only over the link (`link.rs`): never add a second way in, and never let a peer's answer
@@ -315,3 +397,43 @@ design tokens only, for layout and what the library doesn't cover) and props in 
 goes into the store unprocessed and is shaped in selectors, hooks or domain utilities; tests sit
 in a `tests/` folder next to what they test; imports use the aliases (`@core`, `@domain/*`,
 `@features/*`, `@ds`, `@shared/*`, `@pages/*`, `@testing`).
+
+## Documentation site
+
+`site/` builds into `docs/` (`npm run build` removes `docs/static` and writes the two pages and
+their assets again; every page is written again). Every component comes from
+`@neuint/system-ui`, re-exported by `src/ds.ts`: import from there, never from the package, and
+add a component of our own only when the library has none. `src/site.css` holds the layout and
+the drawings the library has no part for (byte rows, bars, lanes), in the library's colours.
+
+- `src/model/`: the rules the guide's calculators repeat, pure and tested: `space.ts` and
+  `header.ts` (`rust/src/format.rs`), `plan.ts` (`rust/src/plan.rs`), `dispatch.ts`
+  (`rust/src/gpu.rs`), `stitch.ts` (`web/src/domain/network`). Change them with the code they
+  repeat.
+- `src/components/`: the page layout and the parts every section uses (`Section`, `Lab`, `Field`,
+  `Out`, `DataTable`, …).
+- `src/pages/Home/`: the front page. `src/pages/Guide/`: `sections/` is the text, `labs/` the
+  interactive blocks, one component each.
+  The guide is the one detailed description of what is built: the READMEs are entry points
+  that link into it, so a detail goes into the guide, once, and other places point at it.
+  `sections/nav.ts` (`GROUPS`) is the only list of sections and their order: numbers come from
+  it, so write `title('id')` for a section's title and `<Ref to="id" />` for a pointer to it,
+  never a number. Change the guide with the code it describes.
+- `src/pages/Architecture/<Page>/`: the overview and the three proposals. `Content.tsx` is the
+  text and the drawings (SVG, styled by the classes at the end of `site.css`), `figures.tsx` the
+  drawings a stepper lights up, `sims/` the interactive parts. The two animations of the
+  framework page (`network.ts`, `byteView.ts`) change their SVG directly, sixty times a second;
+  everything else is React. A new page needs an entry in `rsbuild.config.ts`.
+
+```bash
+cd site
+npm install
+npm start            # dev server
+npm run build        # into ../docs
+npm test             # vitest, the model
+npm run check        # biome: lint and format check
+npm run typecheck
+```
+
+Before calling documentation work done: `npm run check`, `npm run typecheck` and `npm test`
+clean, then `npm run build`, and look at both pages in a browser.

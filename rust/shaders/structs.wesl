@@ -6,6 +6,21 @@ struct Params {
     nodeCount: u32,
     // Synapses per neuron.
     edgesPerNode: u32,
+    // Dimensions the space uses, 1 to `DIMENSIONS_COUNT`: a synapse stores a coordinate for each.
+    dimensionCount: u32,
+    // Index within the file (the shard) of the chunk's first neuron.
+    firstNode: u32,
+    // Neurons in the file: the inboxes hold `CHANNELS` values for each.
+    shardNodes: u32,
+    // The tick being run, counted from 0 since the network was created (its low 32 bits).
+    tick: u32,
+    // The network's id, which seeds `random`: low and high half.
+    networkLow: u32,
+    networkHigh: u32,
+    // Signals the outbox has room for; 0 when the file is the whole network and needs none.
+    outboxCapacity: u32,
+    // Records of `incoming` that `deliver` adds to the inboxes.
+    incomingCount: u32,
 }
 
 // A point of the space: one coordinate per dimension, dimension 0 first.
@@ -16,3 +31,50 @@ alias NeuronInfo = array<u32, NEURON_INFO_SIZE>;
 
 // A synapse's info bytes, one per element (0..=255).
 alias SynapseInfo = array<u32, SYNAPSE_INFO_SIZE>;
+
+// What `neuron` and `initNeuron` are told about the neuron they are called for.
+struct NeuronContext {
+    // Where the neuron is in the space.
+    position: Position,
+    // A number of this neuron's own, the same in every tick and on every machine: pass it to
+    // `random`.
+    seed: u32,
+    // The tick being run, counted from 0; 0 in `initNeuron`.
+    tick: u32,
+}
+
+// What `neuron` returns.
+struct NeuronResult {
+    // The neuron's info bytes after this tick.
+    info: NeuronInfo,
+    // What the neuron sends along its synapses in this tick; 0 sends nothing.
+    output: u32,
+}
+
+// What `synapse` and `initSynapse` are told about the synapse they are called for.
+struct SynapseContext {
+    // The neuron the synapse comes from.
+    source: Position,
+    // The neuron it leads to; all zero in `initSynapse`, which chooses it.
+    destination: Position,
+    // Which of its neuron's synapses it is, from 0.
+    index: u32,
+    // A number of this synapse's own, like `NeuronContext.seed`.
+    seed: u32,
+    // The tick being run, counted from 0; 0 in `initSynapse`.
+    tick: u32,
+}
+
+// What `synapse` returns: `amount` is added to inbox value `channel` of the neuron the synapse
+// leads to, where the neuron finds it in the next tick. An amount of 0, or a channel the model
+// doesn't have, sends nothing.
+struct Signal {
+    channel: u32,
+    amount: i32,
+}
+
+// What `initSynapse` returns: the neuron the new synapse leads to and its info bytes.
+struct SynapseInit {
+    destination: Position,
+    info: SynapseInfo,
+}

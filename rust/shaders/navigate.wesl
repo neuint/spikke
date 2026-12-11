@@ -6,14 +6,18 @@
 // position and a synapse's source neuron ("from") follow from their indices.
 //
 // Neuron records (17 bytes) aren't word-aligned, so neighbouring neurons share words: a write
-// must only touch words its invocation owns. Synapse records (16 bytes) are 4 whole words.
+// must only touch words its invocation owns. A synapse record is 8 to 16 bytes, by the number of
+// dimensions (`getSynapseSize`); those of 10 and 14 bytes share words with their neighbours too.
+// The synapses of four consecutive neurons always fill whole words.
 
-import package::constants::{COORDINATE_SIZE, DIMENSIONS_COUNT, NEURON_INFO_SIZE, NEURON_SIZE, NEURON_VERSION_SIZE, SYNAPSE_INFO_SIZE, SYNAPSE_SIZE, SYNAPSE_TO_SIZE, SYNAPSE_VERSION_SIZE};
+import package::constants::{COORDINATE_SIZE, DIMENSIONS_COUNT, NEURON_INFO_SIZE, NEURON_SIZE, NEURON_VERSION_SIZE, SYNAPSE_INFO_SIZE, SYNAPSE_VERSION_SIZE};
 import package::structs::{NeuronInfo, Position, SynapseInfo};
-import package::bindings::{dimensions, edges, firstPosition, nodes, params};
+import package::bindings::{dimensions, edges, firstPosition, nodes, params, shardBounds};
 
 // What `getLocalNeuronIndex` returns for a position outside the chunk.
 const NOT_IN_CHUNK: u32 = 0xFFFFFFFFu;
+// What `getShardNeuronIndex` returns for a position outside the file.
+const NOT_IN_SHARD: u32 = 0xFFFFFFFFu;
 
 // Byte `index` of `nodes` (when `isNodes`) or `edges`, shifted left by `leftShift` bits.
 fn getByte(index: u32, isNodes: bool, leftShift: u32) -> u32 {
@@ -121,22 +125,34 @@ fn getSynapseFrom(s: u32) -> Position {
     return getNeuronPosition(getSynapseNeuron(s));
 }
 
+// Bytes of a synapse's "to": a coordinate for each dimension the space uses.
+fn getSynapseToSize() -> u32 {
+    return params.dimensionCount * COORDINATE_SIZE;
+}
+
+// Bytes of one synapse record: version, "to" and info.
+fn getSynapseSize() -> u32 {
+    return SYNAPSE_VERSION_SIZE + getSynapseToSize() + SYNAPSE_INFO_SIZE;
+}
+
 // Version counter of synapse `s`.
 fn getSynapseVersion(s: u32) -> u32 {
-    return getEdgesByte(s * SYNAPSE_SIZE);
+    return getEdgesByte(s * getSynapseSize());
 }
 
-// Sets the version counter of synapse `s` (low 8 bits of `version`). Synapse records are whole
-// words, so the invocation must own synapse `s`.
+// Sets the version counter of synapse `s` (low 8 bits of `version`). The invocation must own
+// the word it is in (see `setEdgesByte`): it does when it owns four consecutive neurons, counted
+// from a multiple of four, and `s` belongs to one of them.
 fn setSynapseVersion(s: u32, version: u32) {
-    setEdgesByte(s * SYNAPSE_SIZE, version);
+    setEdgesByte(s * getSynapseSize(), version);
 }
 
-// Position of the neuron synapse `s` leads to ("to").
+// Position of the neuron synapse `s` leads to ("to"). The coordinates of the dimensions the
+// space doesn't use aren't stored: they are 0.
 fn getSynapseTo(s: u32) -> Position {
-    let start = s * SYNAPSE_SIZE + SYNAPSE_VERSION_SIZE;
+    let start = s * getSynapseSize() + SYNAPSE_VERSION_SIZE;
     var position: Position;
-    for (var d = 0u; d < DIMENSIONS_COUNT; d++) {
+    for (var d = 0u; d < params.dimensionCount; d++) {
         position[d] = getEdgesU16(start + d * COORDINATE_SIZE);
     }
     return position;
@@ -144,7 +160,7 @@ fn getSynapseTo(s: u32) -> Position {
 
 // Info bytes of synapse `s`.
 fn getSynapseInfo(s: u32) -> SynapseInfo {
-    let start = s * SYNAPSE_SIZE + SYNAPSE_VERSION_SIZE + SYNAPSE_TO_SIZE;
+    let start = s * getSynapseSize() + SYNAPSE_VERSION_SIZE + getSynapseToSize();
     var info: SynapseInfo;
     for (var k = 0u; k < SYNAPSE_INFO_SIZE; k++) {
         info[k] = getEdgesByte(start + k);
@@ -205,5 +221,56 @@ fn getLocalNeuronIndex(position: Position) -> u32 {
         return NOT_IN_CHUNK;
     }
     // In the chunk, so the true difference is below `nodeCount` and the u32 one is exact.
+    return getNeuronIndex(position) - getNeuronIndex(first);
+}
+
+// Sets the info bytes of chunk-local neuron `n`. The invocation must own the words they are in
+// (see `setNodesByte`).
+fn setNeuronInfo(n: u32, info: NeuronInfo) {
+    let start = n * NEURON_SIZE + NEURON_VERSION_SIZE;
+    var bytes = info;
+    for (var k = 0u; k < NEURON_INFO_SIZE; k++) {
+        setNodesByte(start + k, bytes[k]);
+    }
+}
+
+// Sets the position of the neuron synapse `s` leads to. Only the coordinates of the dimensions
+// the space uses are stored. The invocation must own the words they are in (see
+// `setSynapseVersion`).
+fn setSynapseTo(s: u32, position: Position) {
+    let start = s * getSynapseSize() + SYNAPSE_VERSION_SIZE;
+    var coordinates = position;
+    for (var d = 0u; d < params.dimensionCount; d++) {
+        setEdgesByte(start + d * COORDINATE_SIZE, coordinates[d]);
+        setEdgesByte(start + d * COORDINATE_SIZE + 1u, coordinates[d] >> 8u);
+    }
+}
+
+// Sets the info bytes of synapse `s`; the same rule as `setSynapseTo`.
+fn setSynapseInfo(s: u32, info: SynapseInfo) {
+    let start = s * getSynapseSize() + SYNAPSE_VERSION_SIZE + getSynapseToSize();
+    var bytes = info;
+    for (var k = 0u; k < SYNAPSE_INFO_SIZE; k++) {
+        setEdgesByte(start + k, bytes[k]);
+    }
+}
+
+// Index within the file (the shard) of the neuron at `position`: where its inbox values are.
+// `NOT_IN_SHARD` when the file doesn't hold it, or when `position` isn't in the space.
+fn getShardNeuronIndex(position: Position) -> u32 {
+    var first: Position;
+    var last: Position;
+    var wanted = position;
+    for (var d = 0u; d < DIMENSIONS_COUNT; d++) {
+        first[d] = shardBounds[d];
+        last[d] = shardBounds[DIMENSIONS_COUNT + d];
+        if (wanted[d] >= dimensions[d]) {
+            return NOT_IN_SHARD;
+        }
+    }
+    if (!isAtOrBefore(first, position) || !isAtOrBefore(position, last)) {
+        return NOT_IN_SHARD;
+    }
+    // In the shard, so the true difference is below `shardNodes` and the u32 one is exact.
     return getNeuronIndex(position) - getNeuronIndex(first);
 }

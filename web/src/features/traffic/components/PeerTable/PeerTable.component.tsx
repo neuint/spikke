@@ -20,7 +20,8 @@ const COLUMNS: TableColumn<PeerTraffic>[] = [
     key: 'lastHeard',
     title: 'Last heard',
     align: 'right',
-    render: peer => `${(peer.lastHeardMs / 1000).toFixed(2)} s ago`,
+    render: peer =>
+      peer.lastHeardMs === null ? 'never' : `${(peer.lastHeardMs / 1000).toFixed(2)} s ago`,
   },
 ];
 

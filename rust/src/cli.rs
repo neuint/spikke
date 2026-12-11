@@ -1,10 +1,13 @@
 //! Command-line parsing: turns the argument list into a [`Command`], without touching the disk.
 
+use std::ops::Range;
 use std::path::PathBuf;
 
 use crate::format::{Dimensions, Shape, Shard};
 use crate::gpu;
 use crate::link;
+use crate::recorder;
+use crate::replica::ReplicaOptions;
 
 /// Output file used by the `SPACE EDGES` form when no path is given.
 const DEFAULT_OUT: &str = "graph.bin";
@@ -21,7 +24,18 @@ pub struct Options {
     /// Part of the adapter line `spikke info` prints, to pick that adapter
     /// (`--adapter`); `None` picks the high-performance adapter.
     pub adapter: Option<String>,
+    /// The model's WESL file (`--model`); `None` is the built-in model.
+    pub model: Option<PathBuf>,
+    /// Signals from outside, added while ticks run (`--input`).
+    pub input: Option<PathBuf>,
+    /// Where the node records after every tick are appended (`--record`).
+    pub record: Option<PathBuf>,
+    /// The nodes that are recorded (`--record-nodes`); `None` is every node of the run.
+    pub record_nodes: Option<Range<u64>>,
 }
+
+const FEEDS_ONLY_WITH_TICKS: &str = "--input, --record and --record-nodes only apply when one \
+    process runs ticks of existing files, not to a new file or a replica (try --help)";
 
 /// What the user asked for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,7 +44,7 @@ pub enum Command {
     Help,
     /// List the WebGPU adapters.
     Info,
-    /// Create a new graph file of the given shape and process it.
+    /// Create a new graph file of the given shape, filled in by the model.
     New {
         /// Space of the nodes, edges per node, and the shard to create (`--shard`). Its network
         /// id is 0 until the run fills it in.
@@ -42,10 +56,13 @@ pub enum Command {
         /// Budgets.
         options: Options,
     },
-    /// Process an existing graph file in place.
+    /// Run ticks of an existing graph file, in place; or of several files, the shards of one
+    /// network, together.
     Process {
-        /// File to overwrite.
-        path: PathBuf,
+        /// Files to overwrite: at least one.
+        paths: Vec<PathBuf>,
+        /// Ticks to run (`--ticks`).
+        ticks: u64,
         /// Budgets and disk-space override.
         options: Options,
     },
@@ -60,6 +77,29 @@ pub enum Command {
         dev_origin: Option<String>,
         /// This machine among its peers; `None` shows this machine's files only.
         link: Option<LinkOptions>,
+    },
+    /// Run ticks of one shard file as a replica of a run of several processes.
+    Replica {
+        /// The shard file to overwrite.
+        path: PathBuf,
+        /// Ticks to run (`--ticks`).
+        ticks: u64,
+        /// Budgets and disk-space override.
+        options: Options,
+        /// The run this process is a replica in.
+        replica: ReplicaOptions,
+    },
+    /// Bring a shard file to where the running replicas of its shard are.
+    Sync {
+        /// The shard file to overwrite.
+        path: PathBuf,
+        /// The run whose replicas are asked.
+        replica: ReplicaOptions,
+    },
+    /// Print the digest of a network's state.
+    Digest {
+        /// The whole network in one file, or every part of it.
+        paths: Vec<PathBuf>,
     },
     /// Make or show a key pair.
     Key {
@@ -105,6 +145,8 @@ pub fn parse(args: &[String]) -> gpu::Result<Command> {
     let mut listen: Option<String> = None;
     let mut peers: Option<PathBuf> = None;
     let mut name: Option<String> = None;
+    let mut ticks: Option<u64> = None;
+    let mut manifest: Option<PathBuf> = None;
     let mut positionals: Vec<&str> = Vec::new();
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
@@ -134,6 +176,27 @@ pub fn parse(args: &[String]) -> gpu::Result<Command> {
                     .filter(|name| !name.trim().is_empty())
                     .ok_or("--adapter needs a NAME (try --help)")?;
                 options.adapter = Some(name.clone());
+            }
+            "--model" => {
+                let value = once(arg, options.model.is_some(), iter.next(), "FILE")?;
+                options.model = Some(PathBuf::from(value));
+            }
+            "--input" => {
+                let value = once(arg, options.input.is_some(), iter.next(), "FILE")?;
+                options.input = Some(PathBuf::from(value));
+            }
+            "--record" => {
+                let value = once(arg, options.record.is_some(), iter.next(), "FILE")?;
+                options.record = Some(PathBuf::from(value));
+            }
+            "--record-nodes" => {
+                let given = options.record_nodes.is_some();
+                let value = once(arg, given, iter.next(), "FIRST..END")?;
+                options.record_nodes = Some(recorder::parse_range(value)?);
+            }
+            "--ticks" => {
+                let value = once(arg, ticks.is_some(), iter.next(), "NUMBER")?;
+                ticks = Some(parse_count("--ticks", value)?);
             }
             "--port" => {
                 if port.is_some() {
@@ -168,6 +231,10 @@ pub fn parse(args: &[String]) -> gpu::Result<Command> {
                         "--network is up to 16 hex digits, as printed at creation, got '{value}'"
                     )
                 })?);
+            }
+            "--manifest" => {
+                let value = once(arg, manifest.is_some(), iter.next(), "FILE")?;
+                manifest = Some(PathBuf::from(value));
             }
             "--identity" => {
                 let value = once(arg, identity.is_some(), iter.next(), "FILE")?;
@@ -212,7 +279,8 @@ pub fn parse(args: &[String]) -> gpu::Result<Command> {
         }
     }
 
-    let job_options_given = options != Options::default() || shard.is_some() || network.is_some();
+    let job_options_given =
+        options != Options::default() || shard.is_some() || network.is_some() || ticks.is_some();
     let link_options_given =
         identity.is_some() || listen.is_some() || peers.is_some() || name.is_some();
     if let ["monitor", paths @ ..] = positionals.as_slice() {
@@ -246,12 +314,69 @@ pub fn parse(args: &[String]) -> gpu::Result<Command> {
             link,
         });
     }
+    if let Some(manifest) = manifest {
+        if port.is_some() || dev_origin.is_some() || peers.is_some() || name.is_some() {
+            return Err(
+                "--port, --dev-origin, --peers and --name only apply to monitor (try --help)"
+                    .into(),
+            );
+        }
+        let identity = identity.ok_or(
+            "--manifest needs --identity FILE: the key this replica proves to the others and \
+             signs its votes with (make one with spikke key new FILE)",
+        )?;
+        let replica = ReplicaOptions {
+            manifest,
+            identity,
+            listen,
+        };
+        return match positionals.as_slice() {
+            ["sync", path] if job_options_given => {
+                let _ = path;
+                Err("sync takes only --manifest and --identity (try --help)".into())
+            }
+            ["sync", path] => Ok(Command::Sync {
+                path: PathBuf::from(path),
+                replica,
+            }),
+            [_] if options.input.is_some() || options.record.is_some() => {
+                Err(FEEDS_ONLY_WITH_TICKS.into())
+            }
+            [path] if shard.is_none() && network.is_none() && *path != "sync" => {
+                Ok(Command::Replica {
+                    path: PathBuf::from(path),
+                    ticks: ticks.unwrap_or(1),
+                    options,
+                    replica,
+                })
+            }
+            _ => Err(
+                "with --manifest, name the one shard file this replica runs, or sync FILE \
+                 (try --help)"
+                    .into(),
+            ),
+        };
+    }
+    if let ["sync", ..] = positionals.as_slice() {
+        return Err("sync needs --manifest FILE and --identity FILE (try --help)".into());
+    }
     if port.is_some() || dev_origin.is_some() || link_options_given {
         return Err(
-            "--port, --dev-origin, --identity, --listen, --peers and --name only apply \
-                    to monitor (try --help)"
+            "--port, --dev-origin, --peers and --name only apply to monitor, --identity and \
+             --listen to monitor and to a replica (--manifest) (try --help)"
                 .into(),
         );
+    }
+    if let ["digest", paths @ ..] = positionals.as_slice() {
+        if job_options_given {
+            return Err("digest takes no options (try --help)".into());
+        }
+        if paths.is_empty() {
+            return Err("digest needs the file of a network, or all its parts (try --help)".into());
+        }
+        return Ok(Command::Digest {
+            paths: paths.iter().map(PathBuf::from).collect(),
+        });
     }
     if let ["key", action, path] = positionals.as_slice() {
         let action = match *action {
@@ -267,9 +392,29 @@ pub fn parse(args: &[String]) -> gpu::Result<Command> {
             path: PathBuf::from(path),
         });
     }
-    let creates = matches!(positionals.len(), 2 | 3);
+    // `SPACE EDGES [OUT]` creates; anything else names files to run. A space is digits and
+    // 'x', and EDGES a number, so file names are told apart from them.
+    let space_like =
+        |text: &str| !text.is_empty() && text.chars().all(|c| matches!(c, '0'..='9' | 'x' | 'X'));
+    let number_like = |text: &str| !text.is_empty() && text.chars().all(|c| c.is_ascii_digit());
+    let creates = match positionals.as_slice() {
+        [] | [_] => false,
+        [first, second, rest @ ..] => space_like(first) || (rest.len() <= 1 && number_like(second)),
+    };
     if (shard.is_some() || network.is_some()) && !creates {
         return Err("--shard and --network only apply when creating a file (try --help)".into());
+    }
+
+    let feeds =
+        options.input.is_some() || options.record.is_some() || options.record_nodes.is_some();
+    if feeds && (creates || matches!(positionals.as_slice(), [] | ["info"])) {
+        return Err(FEEDS_ONLY_WITH_TICKS.into());
+    }
+    if options.record_nodes.is_some() && options.record.is_none() {
+        return Err("--record-nodes needs --record FILE (try --help)".into());
+    }
+    if ticks.is_some() && (creates || positionals.is_empty()) {
+        return Err("--ticks only applies when running an existing file (try --help)".into());
     }
 
     match positionals.as_slice() {
@@ -277,9 +422,13 @@ pub fn parse(args: &[String]) -> gpu::Result<Command> {
         ["info"] if options.adapter.is_some() => {
             Err("--adapter only applies when running a job, not to info".into())
         }
+        ["info"] if ticks.is_some() || options.model.is_some() => {
+            Err("--ticks and --model only apply when running a job, not to info".into())
+        }
         ["info"] => Ok(Command::Info),
-        [path] => Ok(Command::Process {
-            path: PathBuf::from(path),
+        paths if !creates => Ok(Command::Process {
+            paths: paths.iter().map(PathBuf::from).collect(),
+            ticks: ticks.unwrap_or(1),
             options,
         }),
         [space, edges] | [space, edges, _] => {
@@ -304,7 +453,7 @@ pub fn parse(args: &[String]) -> gpu::Result<Command> {
                 options,
             })
         }
-        _ => Err("expected SPACE EDGES [OUT], FILE, info, key, or monitor (try --help)".into()),
+        _ => Err("expected SPACE EDGES [OUT], FILE…, info, key, or monitor (try --help)".into()),
     }
 }
 
@@ -536,13 +685,210 @@ mod tests {
         assert_eq!(
             parse(&args(&["g.bin", "--allow-low-disk"])).unwrap(),
             Command::Process {
-                path: PathBuf::from("g.bin"),
+                paths: vec![PathBuf::from("g.bin")],
+                ticks: 1,
                 options: Options {
                     allow_low_disk: true,
                     ..Options::default()
                 },
             }
         );
+    }
+
+    #[test]
+    fn parses_ticks_and_model() {
+        assert_eq!(
+            parse(&args(&["g.bin", "--ticks", "250", "--model", "m.wesl"])).unwrap(),
+            Command::Process {
+                paths: vec![PathBuf::from("g.bin")],
+                ticks: 250,
+                options: Options {
+                    model: Some(PathBuf::from("m.wesl")),
+                    ..Options::default()
+                },
+            }
+        );
+        assert_eq!(
+            parse(&args(&["--model", "m.wesl", "10x10", "2"])).unwrap(),
+            Command::New {
+                shape: shape(&[10, 10], 2),
+                network: None,
+                out: PathBuf::from("graph.bin"),
+                options: Options {
+                    model: Some(PathBuf::from("m.wesl")),
+                    ..Options::default()
+                },
+            }
+        );
+        assert_eq!(
+            parse(&args(&["a.bin", "b.bin", "c.bin", "--ticks", "7"])).unwrap(),
+            Command::Process {
+                paths: vec![
+                    PathBuf::from("a.bin"),
+                    PathBuf::from("b.bin"),
+                    PathBuf::from("c.bin")
+                ],
+                ticks: 7,
+                options: Options::default(),
+            }
+        );
+        // Two names that aren't a space and a number are two files.
+        assert!(matches!(
+            parse(&args(&["net.0of2.bin", "net.1of2.bin"])).unwrap(),
+            Command::Process { paths, .. } if paths.len() == 2
+        ));
+        for bad in [
+            &["g.bin", "--ticks", "0"][..],
+            &["g.bin", "--ticks"],
+            &["g.bin", "--ticks", "many"],
+            &["g.bin", "--ticks", "1", "--ticks", "2"],
+            &["10", "2", "--ticks", "3"],
+            &["info", "--ticks", "3"],
+            &["info", "--model", "m.wesl"],
+            &["monitor", "--ticks", "3"],
+            &["monitor", "--model", "m.wesl"],
+            &["g.bin", "--model"],
+        ] {
+            assert!(parse(&args(bad)).is_err(), "{bad:?} should fail");
+        }
+    }
+
+    #[test]
+    fn parses_replicas_and_sync() {
+        let replica = ReplicaOptions {
+            manifest: PathBuf::from("run.manifest"),
+            identity: PathBuf::from("0a.key"),
+            listen: None,
+        };
+        let run = [
+            "p0.bin",
+            "--manifest",
+            "run.manifest",
+            "--identity",
+            "0a.key",
+        ];
+        assert_eq!(
+            parse(&args(&run)).expect("replica"),
+            Command::Replica {
+                path: PathBuf::from("p0.bin"),
+                ticks: 1,
+                options: Options::default(),
+                replica: replica.clone(),
+            }
+        );
+        let mut with = run.to_vec();
+        with.extend([
+            "--ticks",
+            "50",
+            "--listen",
+            "0.0.0.0:7000",
+            "--model",
+            "m.wesl",
+        ]);
+        assert_eq!(
+            parse(&args(&with)).expect("replica"),
+            Command::Replica {
+                path: PathBuf::from("p0.bin"),
+                ticks: 50,
+                options: Options {
+                    model: Some(PathBuf::from("m.wesl")),
+                    ..Options::default()
+                },
+                replica: ReplicaOptions {
+                    listen: Some("0.0.0.0:7000".to_string()),
+                    ..replica.clone()
+                },
+            }
+        );
+        let sync = [
+            "sync",
+            "p0.bin",
+            "--manifest",
+            "run.manifest",
+            "--identity",
+            "0a.key",
+        ];
+        assert_eq!(
+            parse(&args(&sync)).expect("sync"),
+            Command::Sync {
+                path: PathBuf::from("p0.bin"),
+                replica,
+            }
+        );
+
+        let error = |list: &[&str]| parse(&args(list)).unwrap_err().to_string();
+        assert!(error(&["p0.bin", "--manifest", "m"]).contains("needs --identity"));
+        assert!(error(&["sync", "p0.bin"]).contains("sync needs --manifest"));
+        let two = ["a.bin", "b.bin", "--manifest", "m", "--identity", "k"];
+        assert!(error(&two).contains("the one shard file"));
+        let ticks = [
+            "sync",
+            "a.bin",
+            "--manifest",
+            "m",
+            "--identity",
+            "k",
+            "--ticks",
+            "2",
+        ];
+        assert!(error(&ticks).contains("sync takes only"));
+        let named = ["a.bin", "--manifest", "m", "--identity", "k", "--name", "x"];
+        assert!(error(&named).contains("only apply to monitor"));
+        assert!(error(&["a.bin", "--identity", "k"]).contains("to a replica"));
+    }
+
+    #[test]
+    fn parses_inputs_and_recordings() {
+        let command = parse(&args(&[
+            "g.bin",
+            "--input",
+            "in.txt",
+            "--record",
+            "r.rec",
+            "--record-nodes",
+            "5..9",
+        ]))
+        .unwrap();
+        let Command::Process { options, .. } = command else {
+            panic!("not a run: {command:?}");
+        };
+        assert_eq!(options.input, Some(PathBuf::from("in.txt")));
+        assert_eq!(options.record, Some(PathBuf::from("r.rec")));
+        assert_eq!(options.record_nodes, Some(5..9));
+
+        let error = |list: &[&str]| parse(&args(list)).unwrap_err().to_string();
+        assert!(error(&["10", "2", "--input", "in.txt"]).contains("only apply when one process"));
+        assert!(error(&["info", "--record", "r.rec"]).contains("only apply when one process"));
+        assert!(error(&["g.bin", "--record-nodes", "0..4"]).contains("needs --record FILE"));
+        assert!(error(&["g.bin", "--record", "r", "--record-nodes", "4"]).contains("FIRST..END"));
+        let replica = [
+            "g.bin",
+            "--manifest",
+            "m",
+            "--identity",
+            "k",
+            "--input",
+            "i",
+        ];
+        assert!(error(&replica).contains("not to a new file or a replica"));
+    }
+
+    #[test]
+    fn parses_digest() {
+        assert_eq!(
+            parse(&args(&["digest", "a.bin", "b.bin"])).unwrap(),
+            Command::Digest {
+                paths: vec![PathBuf::from("a.bin"), PathBuf::from("b.bin")],
+            }
+        );
+        for bad in [
+            &["digest"][..],
+            &["digest", "a.bin", "--ticks", "2"],
+            &["digest", "a.bin", "--ram-budget", "1G"],
+            &["digest", "a.bin", "--port", "1"],
+        ] {
+            assert!(parse(&args(bad)).is_err(), "{bad:?} should fail");
+        }
     }
 
     #[test]
@@ -614,7 +960,8 @@ mod tests {
         assert_eq!(
             parse(&args(&["g.bin", "--adapter", "AMD Radeon"])).unwrap(),
             Command::Process {
-                path: PathBuf::from("g.bin"),
+                paths: vec![PathBuf::from("g.bin")],
+                ticks: 1,
                 options: Options {
                     adapter: Some("AMD Radeon".to_string()),
                     ..Options::default()

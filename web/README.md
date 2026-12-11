@@ -5,10 +5,10 @@ files make up, the replicas with their traffic, a whole network drawn in its spa
 dimensions projected into 3) whichever machines hold its shards, and any range of neurons,
 synapses, inboxes and outputs as bytes. Design: `../docs/architecture/web-monitor-proposal.html`.
 
-The production build is embedded in the `spikke` binary and served by `spikke monitor PATH…`,
-which answers its requests from graph files. Running replicas, traffic, inboxes and outputs are
-not built in spikke yet, so with a real monitor those parts are empty; the example data shows
-what they will look like.
+The production build is embedded in the `spikke` binary and served by `spikke monitor PATH…`.
+What the monitor answers, how a running replica is shown and how the page puts the shards of a
+network together is in [the guide](https://neuint.github.io/spikke/guide.html#monitor); this
+file is about working on the page.
 
 ```bash
 npm install

@@ -8,20 +8,29 @@
 
 mod chunk_processor;
 mod cli;
+mod digest;
 mod format;
 mod gpu;
 mod graph_file;
 mod identity;
+mod inputs;
 mod interrupt;
 mod link;
+mod live;
+mod manifest;
+mod model;
 mod monitor;
 mod monitor_server;
 mod plan;
 mod progress;
+mod recorder;
+mod replica;
 mod run;
 #[cfg(test)]
 mod shader_tests;
 mod system;
+mod traffic;
+mod vote;
 mod web_assets;
 
 use std::process::ExitCode;

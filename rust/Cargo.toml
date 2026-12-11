@@ -33,11 +33,17 @@ rustls = { version = "0.23", default-features = false, features = ["std", "aws_l
 rustls-webpki = { version = "0.103", default-features = false, features = ["std", "aws-lc-rs"] }
 # Makes key pairs (`spikke key new`) and the self-signed certificate that carries one.
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
+# SHA-256 for `spikke digest`; the crypto library rustls already uses.
+aws-lc-rs = "1"
+# Compiles the WESL shaders (WGSL plus `import`) with the model, built in or from `--model FILE`,
+# into one WGSL module when a run starts. 0.4: later versions need a newer Rust than the
+# toolchain in use.
+wesl = "0.4"
 
 [dev-dependencies]
 tempfile = "3"
 
 [build-dependencies]
-# Compiles the WESL shaders (WGSL plus `import`) to one WGSL module; see build.rs. 0.4: later
-# versions need a newer Rust than the toolchain in use.
+# Compiles the shaders at build time too, so a mistake in them stops the build, and makes the
+# test entry points; see build.rs.
 wesl = "0.4"

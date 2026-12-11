@@ -4,8 +4,30 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
 
-/// Runs the binary with `args` and extra environment variables, capturing its output.
+/// A model in which nothing happens: new records are zero and a tick only adds one to every
+/// node's version, so the tests can tell what a run wrote from the bytes alone.
+const STILL_MODEL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/models/still.wesl");
+/// A model whose results have a closed form; the file says what it does.
+const RING_MODEL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/models/ring.wesl");
+
+/// Runs the binary with `args` and extra environment variables, capturing its output. A job
+/// (creating a file or running one) that names no model gets [`STILL_MODEL`]; pass
+/// `--model built-in` for the built-in one.
 fn spikke(args: &[&str], env: &[(&str, &str)]) -> Output {
+    let mut args: Vec<&str> = args.to_vec();
+    let job = !matches!(
+        args.first(),
+        None | Some(&("info" | "monitor" | "key" | "digest" | "sync" | "--help" | "-h"))
+    );
+    match args.iter().position(|&arg| arg == "--model") {
+        // The built-in model is the one used when no model is named.
+        Some(at) if args.get(at + 1) == Some(&"built-in") => {
+            args.drain(at..at + 2);
+        }
+        Some(_) => {}
+        None if job => args.extend(["--model", STILL_MODEL]),
+        None => {}
+    }
     let mut command = Command::new(env!("CARGO_BIN_EXE_spikke"));
     command.args(args);
     for (key, value) in env {
@@ -16,32 +38,43 @@ fn spikke(args: &[&str], env: &[(&str, &str)]) -> Output {
 
 /// Bytes of a node record: a version byte, then 16 info bytes.
 const NODE_BYTES: usize = 17;
-/// Bytes of an edge record: a version byte, the target's position (5 × u16), then 5 info bytes.
-const EDGE_BYTES: usize = 16;
+/// Bytes of an edge record of a `SPACE` graph: a version byte, the target's position (a u16 for
+/// each of the 3 dimensions), then 5 info bytes.
+const EDGE_BYTES: usize = 12;
 /// The space most tests use: 7 × 11 × 13 = 1001 nodes.
 const SPACE: &str = "7x11x13";
 const SPACE_NODES: usize = 1001;
 /// Offset of the edge section of a `SPACE` graph file.
 /// Size of the file header.
-const HEADER: usize = 80;
+const HEADER: usize = 104;
 const EDGE_OFFSET: usize = HEADER + NODE_BYTES * SPACE_NODES;
-/// Length of a `SPACE` graph file with 3 edges per node.
-const SPACE_FILE_LEN: usize = EDGE_OFFSET + SPACE_NODES * 3 * EDGE_BYTES;
+/// Offset of the inbox section of a `SPACE` graph file with 3 edges per node.
+const INBOX_OFFSET: usize = EDGE_OFFSET + SPACE_NODES * 3 * EDGE_BYTES;
+/// Length of a `SPACE` graph file with 3 edges per node and one inbox value per node.
+const SPACE_FILE_LEN: usize = INBOX_OFFSET + SPACE_NODES * 4;
 
 /// Version byte of node `node`, read from a whole graph file.
 fn node_version(file: &[u8], node: usize) -> u8 {
     file[HEADER + NODE_BYTES * node]
 }
 
-/// Asserts that every node and edge record of a graph file of `nodes` nodes and
-/// `edges_per_node` edges per node has version `version` and zeros elsewhere, as after `version`
-/// runs over a new file.
+/// Asserts that every node record of a graph file of `nodes` nodes and `edges_per_node` edges
+/// per node has version `version`, and that every other byte of the sections is zero, as after
+/// `version` ticks of [`STILL_MODEL`] over a new file.
 fn assert_versions(file: &[u8], nodes: usize, edges_per_node: usize, version: u8, label: &str) {
     let edge_offset = HEADER + NODE_BYTES * nodes;
+    // The edge record size is in the header: it follows from the number of dimensions.
+    let edge_bytes = u32::from_le_bytes(file[36..40].try_into().expect("4 bytes")) as usize;
+    let channels = u32::from_le_bytes(file[88..92].try_into().expect("4 bytes")) as usize;
+    let inbox_offset = edge_offset + nodes * edges_per_node * edge_bytes;
     assert_eq!(
         file.len(),
-        edge_offset + nodes * edges_per_node * EDGE_BYTES,
+        inbox_offset + nodes * channels * 4,
         "{label}: file length"
+    );
+    assert!(
+        file[inbox_offset..].iter().all(|&b| b == 0),
+        "{label}: inboxes"
     );
     for (node, record) in file[HEADER..edge_offset]
         .chunks_exact(NODE_BYTES)
@@ -53,13 +86,10 @@ fn assert_versions(file: &[u8], nodes: usize, edges_per_node: usize, version: u8
             "{label}: info of node {node}"
         );
     }
-    for (edge, record) in file[edge_offset..].chunks_exact(EDGE_BYTES).enumerate() {
-        assert_eq!(record[0], version, "{label}: version of edge {edge}");
-        assert!(
-            record[1..].iter().all(|&b| b == 0),
-            "{label}: to and info of edge {edge}"
-        );
-    }
+    assert!(
+        file[edge_offset..inbox_offset].iter().all(|&b| b == 0),
+        "{label}: edges"
+    );
 }
 
 fn text(bytes: &[u8]) -> String {
@@ -99,7 +129,7 @@ fn assert_failure_with(output: &Output, expected: &str) {
     );
 }
 
-const FILE_TIER: [&str; 4] = ["--gpu-budget", "4K", "--ram-budget", "16K"];
+const FILE_TIER: [&str; 4] = ["--gpu-budget", "3200", "--ram-budget", "16K"];
 
 #[test]
 fn all_tiers_write_identical_files() {
@@ -111,7 +141,7 @@ fn all_tiers_write_identical_files() {
     let output = spikke(&[SPACE, "3", path_str(&a)], &[]);
     assert_success_with(&output, "tier: gpu");
     assert_success_with(&output, "1001 nodes (7x11x13 space) × 3 edges per node");
-    let output = spikke(&[SPACE, "3", path_str(&b), "--gpu-budget", "4K"], &[]);
+    let output = spikke(&[SPACE, "3", path_str(&b), "--gpu-budget", "3200"], &[]);
     assert_success_with(&output, "tier: ram");
     let mut args = vec![SPACE, "3", path_str(&c)];
     args.extend(FILE_TIER);
@@ -138,8 +168,8 @@ fn all_tiers_write_identical_files() {
         "two new networks share an id"
     );
     assert_eq!(bytes_a[12..16], [0, 0, 0, 0], "status must be complete");
-    assert_success_with(&output, "nodes processed (GPU time ");
-    assert_versions(&bytes_a, SPACE_NODES, 3, 1, "new file");
+    assert_success_with(&output, "nodes created (GPU time ");
+    assert_versions(&bytes_a, SPACE_NODES, 3, 0, "new file");
 }
 
 #[test]
@@ -147,7 +177,7 @@ fn five_dimensional_space_in_ram_and_file_tiers() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mut files = Vec::new();
     for (name, options) in [
-        ("r.bin", &["--gpu-budget", "4K"][..]),
+        ("r.bin", &["--gpu-budget", "3200"][..]),
         ("f.bin", &FILE_TIER),
     ] {
         let out = dir.path().join(name);
@@ -161,7 +191,7 @@ fn five_dimensional_space_in_ram_and_file_tiers() {
         &files[0][40..60],
         &[2, 0, 0, 0, 3, 0, 0, 0, 5, 0, 0, 0, 7, 0, 0, 0, 11, 0, 0, 0]
     );
-    assert_versions(&files[0], 2310, 2, 1, "5-D file");
+    assert_versions(&files[0], 2310, 2, 0, "5-D file");
 }
 
 #[test]
@@ -287,7 +317,8 @@ fn processing_in_place_counts_runs_across_tiers() {
     assert!(text(&output.stdout).contains("tier: file"));
 
     let bytes = fs::read(&g).expect("read");
-    assert_versions(&bytes, SPACE_NODES, 3, 3, "after two runs in place");
+    assert_versions(&bytes, SPACE_NODES, 3, 2, "after two runs in place");
+    assert_eq!(bytes[80..88], 2u64.to_le_bytes(), "tick count");
     assert_eq!(bytes[12..16], [0, 0, 0, 0], "status must be complete");
 }
 
@@ -305,8 +336,9 @@ fn fill_with_pattern(bytes: &mut [u8]) {
     }
 }
 
-/// Asserts that one run over a [`fill_with_pattern`] file incremented the version of every node
-/// and edge and kept every other byte (info and edge targets).
+/// Asserts that one tick over a [`fill_with_pattern`] file incremented the version of every node
+/// and kept every other byte of the nodes and the edges. The inboxes were read, and hold what
+/// was sent in the tick: nothing.
 fn assert_pattern_processed_once(bytes: &[u8], label: &str) {
     assert_eq!(
         bytes[12..16],
@@ -314,13 +346,10 @@ fn assert_pattern_processed_once(bytes: &[u8], label: &str) {
         "{label}: status must be complete"
     );
     let mut expected: Vec<u8> = (0..bytes.len() - HEADER).map(pattern_byte).collect();
-    let (nodes, edges) = expected.split_at_mut(EDGE_OFFSET - HEADER);
-    for record in nodes.chunks_exact_mut(NODE_BYTES) {
+    for record in expected[..EDGE_OFFSET - HEADER].chunks_exact_mut(NODE_BYTES) {
         record[0] = record[0].wrapping_add(1);
     }
-    for record in edges.chunks_exact_mut(EDGE_BYTES) {
-        record[0] = record[0].wrapping_add(1);
-    }
+    expected[INBOX_OFFSET - HEADER..].fill(0);
     for (k, (&got, &want)) in bytes[HEADER..].iter().zip(&expected).enumerate() {
         assert_eq!(got, want, "{label}: byte {k} of the sections");
     }
@@ -335,7 +364,7 @@ fn processing_in_place_counts_versions_and_keeps_data_in_every_tier() {
 
     let tiers: [(&str, &[&str]); 5] = [
         ("tier: gpu", &[]),
-        ("tier: ram", &["--gpu-budget", "4K"]),
+        ("tier: ram", &["--gpu-budget", "3200"]),
         ("tier: file", &FILE_TIER),
         // One node per chunk: every chunk's 17 node bytes are padded on upload.
         ("tier: ram", &["--gpu-budget", "65"]),
@@ -430,47 +459,59 @@ fn refuses_read_only_file() {
 }
 
 #[test]
-fn interrupt_during_overwrite_marks_file_corrupted() {
+fn ctrl_c_ends_a_run_at_the_end_of_the_tick_it_came_in() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let g = dir.path().join("g.bin");
-    create_graph(&g);
-    let mut args = vec![path_str(&g)];
-    args.extend(FILE_TIER);
-
-    let output = spikke(&args, &[("SPIKKE_TEST_INTERRUPT_AFTER_CHUNKS", "3")]);
-    assert_failure_with(&output, "is corrupted (3 of 17 chunks done)");
-    let bytes = fs::read(&g).expect("read");
-    assert_eq!(bytes[12], 1, "status must stay 1");
-    // Chunks hold 60 nodes: the first three were processed again, the rest not.
-    for (node, runs) in [(0, 2), (179, 2), (180, 1), (1000, 1)] {
-        assert_eq!(node_version(&bytes, node), runs, "version of node {node}");
+    // The file tier counts 17 chunk steps a tick: step 20 is inside the second tick, where the
+    // file is partly a tick ahead. The ram tier's step 1 is inside the first.
+    for (tier, options, step, reached) in [
+        ("file", &FILE_TIER[..], "20", 2u8),
+        ("ram", &RAM_TIER[..], "1", 1u8),
+    ] {
+        let g = dir.path().join(format!("{tier}.bin"));
+        create_graph(&g);
+        let mut args = vec![path_str(&g), "--ticks", "3"];
+        args.extend(options);
+        let output = spikke(&args, &[("SPIKKE_TEST_INTERRUPT_AFTER_CHUNKS", step)]);
+        assert_success_with(&output, &format!("tier: {tier}"));
+        assert_success_with(
+            &output,
+            &format!("stopped by Ctrl-C after {reached} of 3 ticks"),
+        );
+        assert_success_with(&output, &format!("now at tick {reached},"));
+        let bytes = fs::read(&g).expect("read");
+        assert_complete_after_runs(&bytes, reached);
+        assert_eq!(
+            bytes[80..88],
+            u64::from(reached).to_le_bytes(),
+            "tick count"
+        );
+        // The file runs on from there.
+        assert_success_with(&spikke(&[path_str(&g)], &[]), "done:");
     }
-
-    assert_failure_with(
-        &spikke(&[path_str(&g)], &[]),
-        "interrupted while writing this file",
-    );
 }
 
 #[test]
-fn interrupt_before_overwrite_leaves_file_unchanged() {
+fn ctrl_c_ends_shards_run_together_at_the_same_tick() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let g = dir.path().join("g.bin");
-    let before = create_graph(&g);
-
-    let output = spikke(
-        &[path_str(&g), "--gpu-budget", "4K"],
-        &[("SPIKKE_TEST_INTERRUPT_AFTER_CHUNKS", "1")],
+    let (whole, parts) = create_whole_and_parts(dir.path(), RING_MODEL, "c9");
+    let mut args: Vec<&str> = parts.iter().map(String::as_str).collect();
+    args.extend(["--ticks", "5", "--model", RING_MODEL]);
+    // Each of the three parts is one chunk: step 4 is the first part's second tick.
+    let output = spikke(&args, &[("SPIKKE_TEST_INTERRUPT_AFTER_CHUNKS", "4")]);
+    assert_success_with(&output, "stopped by Ctrl-C after 2 of 5 ticks");
+    let run = [&whole[..], "--ticks", "2", "--model", RING_MODEL];
+    assert_success_with(&spikke(&run, &[]), "done:");
+    let whole_bytes = fs::read(&whole).expect("read whole");
+    assert!(
+        stitch(&parts, 2) == whole_bytes[HEADER..],
+        "the parts differ from the whole network after 2 ticks"
     );
-    assert_failure_with(&output, "unchanged");
-    assert!(text(&output.stdout).contains("tier: ram"));
-    assert!(fs::read(&g).expect("read") == before, "file changed");
 }
 
-const RAM_TIER: [&str; 2] = ["--gpu-budget", "4K"];
+const RAM_TIER: [&str; 2] = ["--gpu-budget", "3200"];
 
 /// Asserts that `bytes` is a complete `SPACE` graph with 3 edges per node whose nodes have all
-/// been processed `runs` times.
+/// been through `runs` ticks.
 fn assert_complete_after_runs(bytes: &[u8], runs: u8) {
     assert_eq!(bytes[12..16], [0, 0, 0, 0], "status must be complete");
     assert_versions(bytes, SPACE_NODES, 3, runs, "complete file");
@@ -490,7 +531,7 @@ fn interrupt_after_last_chunk_keeps_new_file() {
         let output = spikke(&args, &[("SPIKKE_TEST_INTERRUPT_AFTER_CHUNKS", steps)]);
         assert_success_with(&output, &format!("tier: {tier}"));
         assert_success_with(&output, "done:");
-        assert_complete_after_runs(&fs::read(&out).expect("read"), 1);
+        assert_complete_after_runs(&fs::read(&out).expect("read"), 0);
     }
 }
 
@@ -505,7 +546,7 @@ fn interrupt_after_last_chunk_keeps_overwritten_file() {
         let output = spikke(&args, &[("SPIKKE_TEST_INTERRUPT_AFTER_CHUNKS", steps)]);
         assert_overwrote(&output);
         assert!(text(&output.stdout).contains(&format!("tier: {tier}")));
-        assert_complete_after_runs(&fs::read(&g).expect("read"), 2);
+        assert_complete_after_runs(&fs::read(&g).expect("read"), 1);
     }
 }
 
@@ -523,7 +564,7 @@ fn interrupt_while_writing_ram_tier_overwrite_marks_file_corrupted() {
     let bytes = fs::read(&g).expect("read");
     assert_eq!(bytes[12], 1, "status must stay 1");
     // Chunks hold 60 nodes: the first two are written with the new version, the rest not.
-    for (node, runs) in [(0, 2), (119, 2), (120, 1), (1000, 1)] {
+    for (node, runs) in [(0, 1), (119, 1), (120, 0), (1000, 0)] {
         assert_eq!(node_version(&bytes, node), runs, "version of node {node}");
     }
 }
@@ -790,7 +831,7 @@ fn monitor_does_not_keep_a_run_off_the_file() {
         token,
     );
     assert_eq!(status, 200);
-    assert_eq!(neuron[0], 2, "the monitor reads what the run wrote");
+    assert_eq!(neuron[0], 1, "the monitor reads what the run wrote");
 }
 
 #[test]
@@ -801,10 +842,20 @@ fn monitor_refuses_a_port_in_use() {
     assert_failure_with(&output, &format!("listening on 127.0.0.1:{port}"));
 }
 
-/// A loopback address nothing listens on right now.
+/// A loopback address nothing listens on right now, and that no other test of this run was
+/// given: tests run at the same time, and a port the system hands out once it may hand out
+/// again as soon as it is free.
 fn free_address() -> String {
-    let socket = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
-    socket.local_addr().expect("address").to_string()
+    use std::sync::atomic::{AtomicU16, Ordering};
+    static NEXT: AtomicU16 = AtomicU16::new(0);
+    // Below the ports the system picks from by itself, and apart for runs at the same time.
+    let base = 20_000 + (std::process::id() % 200) as u16 * 100;
+    loop {
+        let port = base + NEXT.fetch_add(1, Ordering::SeqCst) % 100;
+        if std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return format!("127.0.0.1:{port}");
+        }
+    }
 }
 
 /// Makes a key pair in `path` and returns its public key.
@@ -832,6 +883,7 @@ fn shards_are_parts_of_one_network() {
     // 1001 nodes in 3 shards: 333, 334 and 334.
     let mut nodes: Vec<u8> = Vec::new();
     let mut edges: Vec<u8> = Vec::new();
+    let mut inboxes: Vec<u8> = Vec::new();
     for (shard, range) in [(0, "0..333"), (1, "333..667"), (2, "667..1001")] {
         let path = dir.path().join(format!("part{shard}.bin"));
         let shard = format!("{shard}/3");
@@ -865,16 +917,18 @@ fn shards_are_parts_of_one_network() {
         let count = u64::from_le_bytes(bytes[16..24].try_into().expect("8 bytes")) as usize;
         let edge_offset = HEADER + count * NODE_BYTES;
         nodes.extend_from_slice(&bytes[HEADER..edge_offset]);
-        edges.extend_from_slice(&bytes[edge_offset..]);
+        let inbox_offset = edge_offset + count * 3 * EDGE_BYTES;
+        edges.extend_from_slice(&bytes[edge_offset..inbox_offset]);
+        inboxes.extend_from_slice(&bytes[inbox_offset..]);
     }
-    // Together the parts are the whole network, one run ahead of the whole file.
-    let stitched = [&whole[..HEADER], &nodes[..], &edges[..]].concat();
+    // Together the parts are the whole network, one tick ahead of the whole file.
+    let stitched = [&whole[..HEADER], &nodes[..], &edges[..], &inboxes[..]].concat();
     assert_eq!(
         stitched.len(),
         whole.len(),
         "the parts cover the space exactly"
     );
-    assert_versions(&stitched, SPACE_NODES, 3, 2, "stitched parts");
+    assert_versions(&stitched, SPACE_NODES, 3, 1, "stitched parts");
 
     assert_failure_with(
         &spikke(
@@ -1080,4 +1134,998 @@ fn monitor_refuses_bad_link_setups() {
     let missing = dir.path().join("missing.key");
     let args = ["monitor", "--identity", path_str(&missing)];
     assert_failure_with(&spikke(&args, &[]), "missing.key");
+}
+
+#[test]
+fn an_edge_takes_two_bytes_for_each_dimension_of_the_space() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    // (space, nodes, edge record size): version byte, a u16 per dimension, 5 info bytes.
+    let spaces = [
+        ("30", 30, 8),
+        ("5x6", 30, 10),
+        ("2x3x5", 30, 12),
+        ("2x3x5x2", 60, 14),
+        ("2x3x5x2x2", 120, 16),
+        // A trailing dimension of size 1 isn't a dimension: this is a 5 × 6 sheet.
+        ("5x6x1", 30, 10),
+    ];
+    for (space, nodes, edge_bytes) in spaces {
+        let out = dir.path().join(format!("{space}.bin"));
+        assert_success_with(&spikke(&[space, "2", path_str(&out)], &[]), "done:");
+        let file = fs::read(&out).expect("read graph");
+        assert_eq!(
+            u32::from_le_bytes(file[36..40].try_into().expect("4 bytes")),
+            edge_bytes as u32,
+            "{space}: edge record size in the header"
+        );
+        assert_eq!(
+            file.len(),
+            HEADER + nodes * NODE_BYTES + nodes * 2 * edge_bytes + nodes * 4,
+            "{space}: file length"
+        );
+        assert_versions(&file, nodes, 2, 0, space);
+        // A tick in place keeps the size and counts every node once.
+        assert_success_with(&spikke(&[path_str(&out)], &[]), "done:");
+        assert_versions(&fs::read(&out).expect("read graph"), nodes, 2, 1, space);
+    }
+}
+
+/// Little-endian `i32` at `at`.
+fn i32_at(bytes: &[u8], at: usize) -> i32 {
+    i32::from_le_bytes(bytes[at..at + 4].try_into().expect("4 bytes"))
+}
+
+#[test]
+fn ticks_of_a_model_give_its_closed_form_in_every_tier() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut files: Vec<Vec<u8>> = Vec::new();
+    for (tier, options) in [
+        ("gpu", &[][..]),
+        ("ram", &RAM_TIER[..]),
+        ("file", &FILE_TIER[..]),
+    ] {
+        let g = dir.path().join(format!("{tier}.bin"));
+        let mut create = vec![SPACE, "3", path_str(&g), "--model", RING_MODEL];
+        create.extend(["--network", "c0ffee"]);
+        create.extend(options);
+        let output = spikke(&create, &[]);
+        assert_success_with(&output, &format!("tier: {tier}"));
+        assert_success_with(&output, "2 inbox values per node");
+        // Three ticks in one run, then two more: five in all.
+        for ticks in ["3", "2"] {
+            let mut run = vec![path_str(&g), "--model", RING_MODEL, "--ticks", ticks];
+            run.extend(options);
+            let output = spikke(&run, &[]);
+            assert_overwrote(&output);
+            assert_success_with(&output, &format!("{ticks} ticks, now at tick"));
+        }
+        files.push(fs::read(&g).expect("read"));
+    }
+    let file = &files[0];
+    assert!(files[1] == *file, "ram tier differs from gpu tier");
+    assert!(files[2] == *file, "file tier differs from gpu tier");
+
+    assert_eq!(file[80..88], 5u64.to_le_bytes(), "tick count");
+    assert_eq!(file[88..92], 2u32.to_le_bytes(), "channels");
+    assert_eq!(file.len(), INBOX_OFFSET + SPACE_NODES * 8);
+    // Every node has one incoming edge of each index: edges 0 and 2 send 1 and 3 on channel 0,
+    // edge 1 sends 2 on channel 1, in every tick; what was sent in tick 0 was read in tick 1.
+    for (node, record) in file[HEADER..EDGE_OFFSET]
+        .chunks_exact(NODE_BYTES)
+        .enumerate()
+    {
+        assert_eq!(record[0], 5, "version of node {node}");
+        let info = &record[1..];
+        assert_eq!(i32_at(info, 0), 4, "channel 0 of node {node}");
+        assert_eq!(i32_at(info, 4), 2, "channel 1 of node {node}");
+        assert_eq!(i32_at(info, 8), 16, "sum of node {node}");
+        assert_eq!(i32_at(info, 12), 4, "last tick of node {node}");
+    }
+    // What was sent in the last tick waits in the file.
+    for (node, inbox) in file[INBOX_OFFSET..].chunks_exact(8).enumerate() {
+        assert_eq!((i32_at(inbox, 0), i32_at(inbox, 4)), (4, 2), "inbox {node}");
+    }
+}
+
+#[test]
+fn the_built_in_model_runs_the_same_in_every_tier() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut files: Vec<Vec<u8>> = Vec::new();
+    for (tier, options) in [
+        ("gpu", &[][..]),
+        ("ram", &RAM_TIER[..]),
+        ("file", &FILE_TIER[..]),
+    ] {
+        let g = dir.path().join(format!("{tier}.bin"));
+        let mut create = vec![SPACE, "3", path_str(&g), "--model", "built-in"];
+        create.extend(["--network", "5eed"]);
+        create.extend(options);
+        assert_success_with(&spikke(&create, &[]), "model: built-in");
+        let mut run = vec![path_str(&g), "--model", "built-in", "--ticks", "20"];
+        run.extend(options);
+        assert_success_with(&spikke(&run, &[]), "now at tick 20");
+        files.push(fs::read(&g).expect("read"));
+    }
+    assert!(files[1] == files[0], "ram tier differs from gpu tier");
+    assert!(files[2] == files[0], "file tier differs from gpu tier");
+    assert!(
+        files[0][INBOX_OFFSET..].iter().any(|&b| b != 0),
+        "no neuron fired in the last tick"
+    );
+
+    // Another network id wires another network.
+    let other = dir.path().join("other.bin");
+    let create = [SPACE, "3", path_str(&other), "--model", "built-in"];
+    assert_success_with(&spikke(&create, &[]), "done:");
+    let other = fs::read(&other).expect("read");
+    assert!(
+        other[EDGE_OFFSET..INBOX_OFFSET] != files[0][EDGE_OFFSET..INBOX_OFFSET],
+        "two networks are wired the same"
+    );
+}
+
+#[test]
+fn a_file_runs_only_with_the_model_that_created_it() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let g = dir.path().join("g.bin");
+    let before = create_graph(&g);
+
+    let output = spikke(&[path_str(&g), "--model", RING_MODEL], &[]);
+    assert_failure_with(&output, "was created with the model");
+    let output = spikke(&[path_str(&g), "--model", "built-in"], &[]);
+    assert_failure_with(&output, "pass its file with --model");
+    assert!(fs::read(&g).expect("read") == before, "file changed");
+}
+
+#[test]
+fn refuses_models_that_cannot_run() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let out = dir.path().join("g.bin");
+    let missing = dir.path().join("missing.wesl");
+    let output = spikke(
+        &["10", "2", path_str(&out), "--model", path_str(&missing)],
+        &[],
+    );
+    assert_failure_with(&output, "reading model");
+
+    let broken = dir.path().join("broken.wesl");
+    fs::write(&broken, "const CHANNELS: u32 = 1u;\nfn neuron() {}\n").expect("write");
+    let output = spikke(
+        &["10", "2", path_str(&out), "--model", path_str(&broken)],
+        &[],
+    );
+    assert_failure_with(&output, "doesn't compile");
+
+    let wide = dir.path().join("wide.wesl");
+    let source = fs::read_to_string(STILL_MODEL)
+        .expect("read")
+        .replace("CHANNELS: u32 = 1u", "CHANNELS: u32 = 17u");
+    fs::write(&wide, source).expect("write");
+    let output = spikke(
+        &["10", "2", path_str(&out), "--model", path_str(&wide)],
+        &[],
+    );
+    assert_failure_with(&output, "CHANNELS is 17");
+    assert!(!out.exists(), "a refused run created a file");
+}
+
+/// Creates the whole `SPACE` network `id` with `model` and its three parts, in `dir`; returns
+/// the path of the whole and the paths of the parts.
+fn create_whole_and_parts(dir: &Path, model: &str, id: &str) -> (String, Vec<String>) {
+    let whole = path_str(&dir.join(format!("{id}.whole.bin"))).to_string();
+    let create = [SPACE, "3", &whole, "--model", model, "--network", id];
+    assert_success_with(&spikke(&create, &[]), "done:");
+    let mut parts = Vec::new();
+    for shard in ["0/3", "1/3", "2/3"] {
+        let part = dir.join(format!("{id}.part{}.bin", &shard[..1]));
+        let part = path_str(&part).to_string();
+        let create = [SPACE, "3", &part, "--model", model, "--network", id];
+        let create = [&create[..], &["--shard", shard]].concat();
+        assert_success_with(&spikke(&create, &[]), "done:");
+        parts.push(part);
+    }
+    (whole, parts)
+}
+
+/// The node, edge and inbox sections of the files `parts` of a `SPACE` network with 3 edges per
+/// node and `channels` inbox values, put together as the sections of one file.
+fn stitch(parts: &[String], channels: usize) -> Vec<u8> {
+    let mut sections = [Vec::new(), Vec::new(), Vec::new()];
+    for part in parts {
+        let bytes = fs::read(part).expect("read part");
+        let count = u64::from_le_bytes(bytes[16..24].try_into().expect("8 bytes")) as usize;
+        let edge_offset = HEADER + count * NODE_BYTES;
+        let inbox_offset = edge_offset + count * 3 * EDGE_BYTES;
+        assert_eq!(bytes.len(), inbox_offset + count * channels * 4);
+        sections[0].extend_from_slice(&bytes[HEADER..edge_offset]);
+        sections[1].extend_from_slice(&bytes[edge_offset..inbox_offset]);
+        sections[2].extend_from_slice(&bytes[inbox_offset..]);
+    }
+    sections.concat()
+}
+
+#[test]
+fn parts_run_together_give_the_same_bytes_as_the_whole_network() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut digests: Vec<String> = Vec::new();
+    for (model, channels, id) in [(RING_MODEL, 2, "a1"), ("built-in", 1, "b2")] {
+        let (whole, parts) = create_whole_and_parts(dir.path(), model, id);
+        // New parts are the whole network, cut in three.
+        let created = fs::read(&whole).expect("read whole");
+        assert!(
+            stitch(&parts, channels) == created[HEADER..],
+            "{id}: new parts"
+        );
+
+        let run = [&whole[..], "--model", model, "--ticks", "6"];
+        assert_success_with(&spikke(&run, &[]), "now at tick 6");
+        // The parts: four ticks on the GPU alone, then two streamed through it in chunks.
+        for (ticks, options) in [("4", &[][..]), ("2", &["--gpu-budget", "12000"][..])] {
+            let mut run: Vec<&str> = parts.iter().map(String::as_str).collect();
+            run.extend(["--model", model, "--ticks", ticks]);
+            run.extend(options);
+            let output = spikke(&run, &[]);
+            assert_success_with(&output, "done: 3 parts overwritten");
+            let tier = if options.is_empty() {
+                "tier: gpu"
+            } else {
+                "tier: ram"
+            };
+            assert_success_with(&output, tier);
+            assert!(
+                !text(&output.stdout).contains(" 0 signals between parts"),
+                "{id}: nothing was exchanged"
+            );
+        }
+        // The digest of the parts is the digest of the whole network, and reading changes
+        // neither.
+        let before = fs::read(&parts[0]).expect("read part");
+        let of_whole = spikke(&["digest", &whole], &[]);
+        assert_success_with(
+            &of_whole,
+            &format!("network 00000000000000{id} at tick 6: "),
+        );
+        let mut together: Vec<&str> = vec!["digest"];
+        together.extend(parts.iter().rev().map(String::as_str));
+        let of_parts = spikke(&together, &[]);
+        assert_eq!(
+            text(&of_parts.stdout),
+            text(&of_whole.stdout),
+            "{id}: digests"
+        );
+        assert_eq!(
+            text(&of_whole.stdout).trim().len(),
+            "network  at tick 6: ".len() + 16 + 64
+        );
+        assert_failure_with(&spikke(&["digest", &parts[0]], &[]), "missing: part 1, 2");
+        assert!(
+            fs::read(&parts[0]).expect("read part") == before,
+            "digest wrote"
+        );
+        digests.push(text(&of_whole.stdout));
+
+        let whole_path = whole.clone();
+        let whole = fs::read(&whole).expect("read whole");
+        assert!(
+            stitch(&parts, channels) == whole[HEADER..],
+            "{id}: the parts differ from the whole network"
+        );
+        for part in &parts {
+            let bytes = fs::read(part).expect("read part");
+            assert_eq!(bytes[80..88], 6u64.to_le_bytes(), "tick count of {part}");
+            assert_eq!(bytes[12..16], [0; 4], "status of {part}");
+        }
+        // One more tick is another state.
+        let run = [&whole_path[..], "--model", model];
+        assert_success_with(&spikke(&run, &[]), "now at tick 7");
+        let later = spikke(&["digest", &whole_path], &[]);
+        assert_success_with(&later, "at tick 7: ");
+        let (now, then) = (text(&later.stdout), digests.last().expect("a digest"));
+        assert_ne!(
+            now[now.len() - 65..],
+            then[then.len() - 65..],
+            "{id}: digest"
+        );
+    }
+}
+
+#[test]
+fn a_part_run_alone_loses_what_it_sends_and_falls_out_of_step() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (whole, parts) = create_whole_and_parts(dir.path(), RING_MODEL, "c3");
+
+    let output = spikke(&[&parts[0], "--model", RING_MODEL], &[]);
+    assert_success_with(&output, "now at tick 1");
+    assert!(
+        text(&output.stderr).contains("runs alone: what it sends to the other parts is lost"),
+        "no warning in:\n{}",
+        text(&output.stderr)
+    );
+    let before: Vec<Vec<u8>> = parts.iter().map(|p| fs::read(p).expect("read")).collect();
+
+    let together: Vec<&str> = parts.iter().map(String::as_str).collect();
+    let run = [&together[..], &["--model", RING_MODEL]].concat();
+    assert_failure_with(&spikke(&run, &[]), "run together from the same tick");
+    let run = [&together[1..], &["--model", RING_MODEL]].concat();
+    assert_failure_with(&spikke(&run, &[]), "missing: part 0");
+    let run = [&together[1..], &[&parts[1][..], "--model", RING_MODEL]].concat();
+    assert_failure_with(&spikke(&run, &[]), "is named twice");
+    let copy = path_str(&dir.path().join("copy.bin")).to_string();
+    fs::copy(&parts[1], &copy).expect("copy");
+    let run = [&together[1..], &[&copy[..], "--model", RING_MODEL]].concat();
+    assert_failure_with(&spikke(&run, &[]), "are the same part");
+    let run = [&together[1..], &[&whole[..], "--model", RING_MODEL]].concat();
+    assert_failure_with(&spikke(&run, &[]), "aren't parts of one network");
+
+    let other = path_str(&dir.path().join("other.bin")).to_string();
+    let create = [SPACE, "3", &other, "--model", RING_MODEL, "--shard", "0/3"];
+    assert_success_with(&spikke(&create, &[]), "done:");
+    let run = [&together[1..], &[&other[..], "--model", RING_MODEL]].concat();
+    assert_failure_with(&spikke(&run, &[]), "parts of different networks");
+
+    for (part, before) in parts.iter().zip(&before) {
+        assert!(fs::read(part).expect("read") == *before, "{part} changed");
+    }
+}
+
+/// Starts the binary with `args` and extra environment variables, with its output captured;
+/// the caller waits for it.
+fn start_spikke(args: &[&str], env: &[(&str, &str)]) -> std::process::Child {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_spikke"));
+    command.args(args);
+    for (key, value) in env {
+        command.env(key, value);
+    }
+    command
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("spikke binary starts")
+}
+
+/// One replica of a test run: its name, its shard file and its key file.
+struct TestReplica {
+    name: String,
+    file: String,
+    key: String,
+}
+
+/// A run of replicas of the three shards of a `SPACE` network.
+struct TestRun {
+    /// The whole network in one file, to compare with.
+    whole: String,
+    manifest: String,
+    model: String,
+    replicas: Vec<TestReplica>,
+}
+
+impl TestRun {
+    /// Creates network `id` with `model`, whole and as three shards, with `groups[k]` replicas
+    /// of shard `k` (named `0a`, `0b`, …, each with a copy of the shard file and a key), and
+    /// the manifest, to which `settings` is added.
+    fn new(dir: &Path, model: &str, id: &str, groups: [usize; 3], settings: &str) -> TestRun {
+        let (whole, parts) = create_whole_and_parts(dir, model, id);
+        let mut manifest = format!("network {id}\n{settings}\n");
+        let mut replicas = Vec::new();
+        for (shard, (part, &size)) in parts.iter().zip(&groups).enumerate() {
+            for letter in ["a", "b", "c"].iter().take(size) {
+                let name = format!("{shard}{letter}");
+                let file = path_str(&dir.join(format!("{id}.{name}.bin"))).to_string();
+                fs::copy(part, &file).expect("copy the shard");
+                let key = path_str(&dir.join(format!("{id}.{name}.key"))).to_string();
+                let public = new_key(Path::new(&key));
+                manifest.push_str(&format!(
+                    "replica {name} {shard} {} {public}\n",
+                    free_address()
+                ));
+                replicas.push(TestReplica { name, file, key });
+            }
+        }
+        let path = path_str(&dir.join(format!("{id}.manifest"))).to_string();
+        fs::write(&path, manifest).expect("write the manifest");
+        TestRun {
+            whole,
+            manifest: path,
+            model: model.to_string(),
+            replicas,
+        }
+    }
+
+    fn replica(&self, name: &str) -> &TestReplica {
+        self.replicas
+            .iter()
+            .find(|replica| replica.name == name)
+            .expect("a replica of the run")
+    }
+
+    /// Starts replica `name` for `ticks` ticks.
+    fn start(&self, name: &str, ticks: &str, env: &[(&str, &str)]) -> std::process::Child {
+        let replica = self.replica(name);
+        let mut args = vec![&replica.file[..], "--ticks", ticks];
+        args.extend(["--manifest", &self.manifest, "--identity", &replica.key]);
+        if self.model != "built-in" {
+            args.extend(["--model", &self.model]);
+        }
+        start_spikke(&args, env)
+    }
+
+    /// Runs the whole network in its one file for `ticks` ticks.
+    fn run_whole(&self, ticks: u64) {
+        let ticks = ticks.to_string();
+        let run = [&self.whole[..], "--model", &self.model, "--ticks", &ticks];
+        assert_success_with(&spikke(&run, &[]), "done:");
+    }
+
+    /// Asserts that every replica's file is its shard of the whole network's file, at tick
+    /// `tick`.
+    fn assert_equal_to_whole(&self, tick: u64, channels: usize) {
+        let whole = fs::read(&self.whole).expect("read whole");
+        for letter in ["a", "b", "c"] {
+            let files: Vec<String> = (0..3)
+                .map(|shard| {
+                    let name = format!("{shard}{letter}");
+                    let found = self.replicas.iter().find(|replica| replica.name == name);
+                    found
+                        .unwrap_or(self.replica(&format!("{shard}a")))
+                        .file
+                        .clone()
+                })
+                .collect();
+            assert!(
+                stitch(&files, channels) == whole[HEADER..],
+                "replicas '{letter}' differ from the whole network"
+            );
+            for file in &files {
+                let bytes = fs::read(file).expect("read shard");
+                assert_eq!(bytes[80..88], tick.to_le_bytes(), "tick count of {file}");
+                assert_eq!(bytes[12..16], [0; 4], "status of {file}");
+            }
+        }
+    }
+}
+
+/// Waits for every started replica and returns their outputs in the same order. If they take
+/// longer than two minutes they are stopped, and the test fails with what they printed: a
+/// replica that waits for one that never came up would wait for good.
+fn finish(mut children: Vec<std::process::Child>) -> Vec<Output> {
+    let started = std::time::Instant::now();
+    let mut late = false;
+    while !children
+        .iter_mut()
+        .all(|child| child.try_wait().expect("wait").is_some())
+    {
+        if started.elapsed().as_secs() > 120 {
+            late = true;
+            for child in &mut children {
+                let _ = child.kill();
+            }
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let outputs: Vec<Output> = children
+        .into_iter()
+        .map(|child| child.wait_with_output().expect("the replica ends"))
+        .collect();
+    if late {
+        let all: Vec<String> = outputs
+            .iter()
+            .map(|output| format!("{}\n{}", text(&output.stdout), text(&output.stderr)))
+            .collect();
+        panic!("the replicas didn't end:\n{}", all.join("\n----\n"));
+    }
+    outputs
+}
+
+#[test]
+fn shards_in_processes_of_their_own_give_the_same_bytes_as_the_whole_network() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    for (model, channels, id) in [(RING_MODEL, 2, "d1"), ("built-in", 1, "d2")] {
+        let run = TestRun::new(dir.path(), model, id, [1, 1, 1], "");
+        let children = ["0a", "1a", "2a"].map(|name| run.start(name, "6", &[]));
+        for output in finish(children.into()) {
+            assert_success_with(&output, "now at tick 6, 6 tick(s) from tick 0");
+            assert_success_with(&output, "quorum 1 of 1 replica(s)");
+            assert!(
+                !text(&output.stdout).contains(" 0 signals sent"),
+                "{id}: nothing was sent in:\n{}",
+                text(&output.stdout)
+            );
+        }
+        run.run_whole(6);
+        run.assert_equal_to_whole(6, channels);
+    }
+}
+
+#[test]
+fn the_first_result_wins_and_a_slow_replica_takes_it() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let run = TestRun::new(dir.path(), "built-in", "e1", [2, 1, 1], "");
+    let slow = [("SPIKKE_TEST_REPLICA_DELAY_MS", "150")];
+    let children = vec![
+        run.start("0a", "8", &[]),
+        run.start("0b", "8", &slow),
+        run.start("1a", "8", &[]),
+        run.start("2a", "8", &[]),
+    ];
+    let outputs = finish(children);
+    for output in &outputs {
+        assert_success_with(output, "now at tick 8");
+    }
+    assert_success_with(&outputs[0], " 0 result(s) taken from other replicas");
+    assert!(
+        !text(&outputs[1].stdout).contains(" 0 result(s) taken"),
+        "the slow replica computed everything itself:\n{}",
+        text(&outputs[1].stdout)
+    );
+    run.run_whole(8);
+    run.assert_equal_to_whole(8, 1);
+}
+
+#[test]
+fn a_quorum_outvotes_a_replica_that_lies() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let run = TestRun::new(dir.path(), "built-in", "e2", [3, 1, 1], "shard 0 quorum 2");
+    let lies = [("SPIKKE_TEST_REPLICA_LIE_FROM_TICK", "2")];
+    // The honest replicas are the slow ones, so the lie is always told before they agree.
+    let slow = [("SPIKKE_TEST_REPLICA_DELAY_MS", "300")];
+    let children = vec![
+        run.start("0a", "6", &slow),
+        run.start("0b", "6", &slow),
+        run.start("0c", "6", &lies),
+        run.start("1a", "6", &[]),
+        run.start("2a", "6", &[]),
+    ];
+    let outputs = finish(children);
+    for output in &outputs {
+        assert_success_with(output, "now at tick 6");
+    }
+    assert_success_with(&outputs[0], "quorum 2 of 3 replica(s)");
+    let stderr = text(&outputs[2].stderr);
+    assert!(
+        stderr.contains("result of tick 2 is not the committed one"),
+        "the lying replica wasn't told:\n{stderr}"
+    );
+    assert!(
+        !text(&outputs[0].stderr).contains("not the committed one"),
+        "an honest replica was outvoted"
+    );
+    run.run_whole(6);
+    run.assert_equal_to_whole(6, 1);
+}
+
+#[test]
+fn without_a_quorum_nothing_is_committed_or_written() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let run = TestRun::new(
+        dir.path(),
+        "built-in",
+        "e3",
+        [2, 1, 1],
+        "quorum 1\nshard 0 quorum 2",
+    );
+    let before: Vec<Vec<u8>> = run
+        .replicas
+        .iter()
+        .map(|replica| fs::read(&replica.file).expect("read"))
+        .collect();
+    let lies = [("SPIKKE_TEST_REPLICA_LIE_FROM_TICK", "1")];
+    let children = vec![
+        run.start("0a", "5", &[]),
+        run.start("0b", "5", &lies),
+        run.start("1a", "5", &[]),
+        run.start("2a", "5", &[]),
+    ];
+    for output in finish(children) {
+        let stderr = text(&output.stderr);
+        assert!(!output.status.success(), "a replica went on:\n{stderr}");
+        assert!(
+            stderr.contains("tick 1 of shard 0 can't be committed"),
+            "no reason in:\n{stderr}"
+        );
+        assert!(stderr.contains("is at tick 0, as last written"), "{stderr}");
+    }
+    for (replica, before) in run.replicas.iter().zip(&before) {
+        assert!(
+            fs::read(&replica.file).expect("read") == *before,
+            "{} changed",
+            replica.file
+        );
+    }
+}
+
+/// The tick count in the header of the graph file `path`.
+fn tick_of(path: &str) -> u64 {
+    let bytes = fs::read(path).expect("read");
+    u64::from_le_bytes(bytes[80..88].try_into().expect("8 bytes"))
+}
+
+#[test]
+fn ctrl_c_on_one_replica_stops_all_at_the_same_tick() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let run = TestRun::new(dir.path(), "built-in", "e4", [1, 1, 1], "checkpoint 5");
+    let slow = [("SPIKKE_TEST_REPLICA_DELAY_MS", "50")];
+    let children: Vec<std::process::Child> = ["0a", "1a", "2a"]
+        .iter()
+        .map(|name| run.start(name, "100000", &slow))
+        .collect();
+    // Far enough in for a checkpoint: every 5 ticks, at a tick they all share.
+    let started = std::time::Instant::now();
+    while tick_of(&run.replica("1a").file) < 5 {
+        assert!(
+            started.elapsed().as_secs() < 60,
+            "no checkpoint was written"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let interrupt = Command::new("kill")
+        .args(["-INT", &children[1].id().to_string()])
+        .status()
+        .expect("kill runs");
+    assert!(interrupt.success());
+    for output in finish(children) {
+        assert_success_with(&output, "(stopped by Ctrl-C on a replica)");
+    }
+    let tick = tick_of(&run.replica("0a").file);
+    assert!((5..100_000).contains(&tick), "stopped at tick {tick}");
+    run.run_whole(tick);
+    run.assert_equal_to_whole(tick, 1);
+}
+
+#[test]
+fn sync_repairs_a_file_and_a_late_replica_joins_the_run() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let run = TestRun::new(dir.path(), "built-in", "e5", [2, 1, 1], "");
+    let late = run.replica("0b");
+    let sync = [
+        "sync",
+        &late.file,
+        "--manifest",
+        &run.manifest,
+        "--identity",
+        &late.key,
+    ];
+    // Nobody runs yet.
+    let slow = [
+        ("SPIKKE_TEST_REPLICA_DELAY_MS", "100"),
+        ("SPIKKE_TEST_START_GRACE_MS", "0"),
+    ];
+    let mut children: Vec<std::process::Child> = ["0a", "1a", "2a"]
+        .iter()
+        .map(|name| run.start(name, "40", &slow))
+        .collect();
+    // The late replica's file was left "being written" by a run that died: no run takes it.
+    let mut broken = fs::read(&late.file).expect("read");
+    broken[12..16].copy_from_slice(&1u32.to_le_bytes());
+    broken[HEADER..HEADER + 64].fill(0xEE);
+    fs::write(&late.file, &broken).expect("write");
+    let refused = run.start("0b", "40", &[]).wait_with_output().expect("ends");
+    assert_failure_with(&refused, "an earlier run was interrupted");
+
+    let synced = spikke(&sync, &[]);
+    assert_success_with(&synced, "as 1 replica(s) of its shard voted");
+    let at = tick_of(&late.file);
+    assert!((1..40).contains(&at), "synced at tick {at}");
+    assert_eq!(
+        fs::read(&late.file).expect("read")[12..16],
+        [0; 4],
+        "status"
+    );
+
+    children.push(run.start("0b", "40", &slow));
+    let outputs = finish(children);
+    for output in &outputs {
+        assert_success_with(output, "now at tick 40");
+    }
+    assert_success_with(
+        &outputs[3],
+        "joining a run that is under way, until tick 40",
+    );
+    run.run_whole(40);
+    run.assert_equal_to_whole(40, 1);
+}
+
+#[test]
+fn a_replica_is_refused_what_is_not_its_shard_or_its_run() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let run = TestRun::new(dir.path(), "built-in", "e6", [1, 1, 1], "");
+    let (first, second) = (run.replica("0a"), run.replica("1a"));
+    let with = |file: &str, key: &str| {
+        spikke(
+            &[
+                file,
+                "--manifest",
+                &run.manifest,
+                "--identity",
+                key,
+                "--model",
+                "built-in",
+            ],
+            &[],
+        )
+    };
+    assert_failure_with(&with(&second.file, &first.key), "a replica of shard 0/3");
+    assert_failure_with(&with(&run.whole, &first.key), "a replica of shard 0/3");
+    let stranger = path_str(&dir.path().join("stranger.key")).to_string();
+    new_key(Path::new(&stranger));
+    assert_failure_with(
+        &with(&first.file, &stranger),
+        "lists no replica with the key",
+    );
+    let other = TestRun::new(dir.path(), "built-in", "e7", [1, 1, 1], "");
+    assert_failure_with(
+        &with(&other.replica("0a").file, &first.key),
+        "is of network",
+    );
+    let sync = [
+        "sync",
+        &first.file,
+        "--manifest",
+        &run.manifest,
+        "--identity",
+        &first.key,
+    ];
+    let before = fs::read(&first.file).expect("read");
+    assert_failure_with(
+        &spikke(&sync, &[("SPIKKE_TEST_GIVE_UP_MS", "300")]),
+        "A sync needs a run of the shard's replicas under way",
+    );
+    assert!(fs::read(&first.file).expect("read") == before, "sync wrote");
+}
+
+#[test]
+fn the_monitor_shows_a_replica_while_it_runs() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let run = TestRun::new(dir.path(), "built-in", "f7", [1, 1, 1], "");
+    let file = run.replica("0a").file.clone();
+    let before = fs::read(&file).expect("read the shard");
+    let nodes = (before.len() - HEADER) / (NODE_BYTES + 3 * EDGE_BYTES + 4);
+    let name = "f7.0a.bin";
+    let monitor = RunningMonitor::start(&[&file, &run.replica("1a").file]);
+    let token = Some(monitor.token.as_str());
+    let list = text(&monitor.get("/api/replicas", token).1);
+    assert!(list.contains("\"running\":false"), "list: {list}");
+    assert!(!list.contains("\"running\":true"), "list: {list}");
+
+    let slow = [("SPIKKE_TEST_REPLICA_DELAY_MS", "150")];
+    let children = ["0a", "1a", "2a"].map(|name| run.start(name, "40", &slow));
+
+    // Both monitored files are held by replicas, some ticks into the run.
+    let started = std::time::Instant::now();
+    let list = loop {
+        let list = text(&monitor.get("/api/replicas", token).1);
+        let live = list.matches("\"running\":true").count() == 2;
+        if live && !list.contains("\"tick\":0,") {
+            break list;
+        }
+        assert!(
+            started.elapsed().as_secs() < 60,
+            "the replicas never showed as running: {list}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
+    assert!(list.contains("\"name\":\"f7.0a.bin\""), "list: {list}");
+    assert!(list.contains("\"sizes\":[7,11,13]"), "list: {list}");
+    assert!(list.contains("\"tier\":\"gpu\""), "list: {list}");
+    assert!(list.contains("\"replica\":\"0a\""), "list: {list}");
+    assert!(!list.contains("held by"), "list: {list}");
+
+    let (status, traffic) = monitor.get(&format!("/api/replicas/{name}/traffic"), token);
+    let traffic = text(&traffic);
+    assert_eq!(status, 200, "traffic: {traffic}");
+    assert_eq!(traffic.matches("\"second\":").count(), 30, "{traffic}");
+    assert!(traffic.contains("\"name\":\"1a\""), "traffic: {traffic}");
+    assert!(traffic.contains("\"name\":\"2a\""), "traffic: {traffic}");
+    assert!(!traffic.contains("\"name\":\"0a\""), "traffic: {traffic}");
+
+    // Records between two ticks: every node has been through the same number of ticks.
+    let bytes = format!("/api/replicas/{name}/bytes");
+    let (status, neurons) = monitor.get(&format!("{bytes}?section=neurons&first=0&count=3"), token);
+    assert_eq!(status, 200, "neurons: {}", text(&neurons));
+    assert_eq!(neurons.len(), 3 * NODE_BYTES);
+    assert!(neurons[0] > 0, "no tick in the node records");
+    assert_eq!(neurons[0], neurons[NODE_BYTES]);
+    assert_eq!(neurons[0], neurons[2 * NODE_BYTES]);
+    let (status, synapses) =
+        monitor.get(&format!("{bytes}?section=synapses&first=7&count=2"), token);
+    assert_eq!(status, 200);
+    let from = HEADER + nodes * NODE_BYTES + 7 * EDGE_BYTES;
+    assert_eq!(synapses, before[from..from + 2 * EDGE_BYTES]);
+    let last = nodes - 1;
+    let (status, inboxes) = monitor.get(
+        &format!("{bytes}?section=inboxes&first={last}&count=5"),
+        token,
+    );
+    assert_eq!(status, 200);
+    assert_eq!(inboxes.len(), 4, "one inbox value of the last node");
+    let (status, _) = monitor.get(
+        &format!("{bytes}?section=neurons&first=0&count=99999999"),
+        token,
+    );
+    assert_eq!(status, 400);
+
+    for output in finish(children.into()) {
+        assert_success_with(&output, "now at tick 40");
+    }
+    let list = text(&monitor.get("/api/replicas", token).1);
+    assert!(!list.contains("\"running\":true"), "list: {list}");
+    assert!(list.contains("\"tick\":40"), "list: {list}");
+    run.run_whole(40);
+    run.assert_equal_to_whole(40, 1);
+}
+
+/// What node `node` last read on channel 0 with the ring model, from a whole graph file.
+fn ring_read(file: &[u8], node: usize) -> i32 {
+    let at = HEADER + node * NODE_BYTES + 1;
+    i32::from_le_bytes(file[at..at + 4].try_into().expect("4 bytes"))
+}
+
+#[test]
+fn inputs_are_read_at_their_tick_in_every_tier_and_split() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let input = dir.path().join("in.txt");
+    // Node 5 is in the first shard, node 700 in the last.
+    let signals =
+        "# tick node channel amount\n0 5 0 100\n2 700 0 -9\n2 700 0 50\n5 5 0 7\n9 5 0 1\n";
+    fs::write(&input, signals).expect("write the input");
+    let input = path_str(&input);
+    let (whole, parts) = create_whole_and_parts(dir.path(), RING_MODEL, "a7");
+    let copy = |name: &str| {
+        let path = path_str(&dir.path().join(name)).to_string();
+        fs::copy(&whole, &path).expect("copy the network");
+        path
+    };
+    let (in_file, in_steps, without, one_tick) = (
+        copy("file.bin"),
+        copy("steps.bin"),
+        copy("without.bin"),
+        copy("one.bin"),
+    );
+    let ring = ["--model", RING_MODEL];
+
+    // After the first tick node 5 has read the input and nothing else: nothing was sent yet.
+    let run = [&[&one_tick[..], "--input", input][..], &ring].concat();
+    assert_success_with(
+        &spikke(&run, &[]),
+        "input: 1 signal(s) for the ticks of this run",
+    );
+    let after_one = fs::read(&one_tick).expect("read");
+    assert_eq!(ring_read(&after_one, 5), 100);
+    assert_eq!(ring_read(&after_one, 6), 0);
+
+    // Six ticks: the last one reads tick count 5, where every node gets 1 + 3 on channel 0.
+    let run = [&[&whole[..], "--ticks", "6", "--input", input][..], &ring].concat();
+    assert_success_with(&spikke(&run, &[]), "input: 4 signal(s)");
+    let expected = fs::read(&whole).expect("read");
+    assert_eq!(ring_read(&expected, 5), 4 + 7);
+    assert_eq!(ring_read(&expected, 700), 4);
+    // The sum of everything node 700 read on channel 0: five ticks of 4, and the inputs.
+    let at = HEADER + 700 * NODE_BYTES + 9;
+    let sum = i32::from_le_bytes(expected[at..at + 4].try_into().expect("4 bytes"));
+    assert_eq!(sum, 5 * 4 - 9 + 50);
+
+    let run = [
+        &[&in_file[..], "--ticks", "6", "--input", input][..],
+        &ring,
+        &FILE_TIER,
+    ]
+    .concat();
+    assert_success_with(&spikke(&run, &[]), "tier: file");
+    assert!(
+        fs::read(&in_file).expect("read") == expected,
+        "the file tier differs"
+    );
+
+    // Stopped and run on: every signal is read once.
+    for ticks in ["2", "1", "3"] {
+        let run = [
+            &[&in_steps[..], "--ticks", ticks, "--input", input][..],
+            &ring,
+        ]
+        .concat();
+        assert_success_with(&spikke(&run, &[]), "done:");
+    }
+    assert!(
+        fs::read(&in_steps).expect("read") == expected,
+        "three runs differ from one"
+    );
+
+    let mut run: Vec<&str> = parts.iter().map(String::as_str).collect();
+    run.extend(["--ticks", "6", "--input", input]);
+    run.extend(ring);
+    assert_success_with(&spikke(&run, &[]), "done:");
+    assert!(
+        stitch(&parts, 2) == expected[HEADER..],
+        "the parts differ from the whole"
+    );
+
+    let run = [&[&without[..], "--ticks", "6"][..], &ring].concat();
+    assert_success_with(&spikke(&run, &[]), "done:");
+    assert!(
+        fs::read(&without).expect("read") != expected,
+        "the inputs changed nothing"
+    );
+
+    // What isn't a signal of this network is refused before anything runs.
+    let bad = dir.path().join("bad.txt");
+    fs::write(&bad, "0 5 0 1\n0 1001 0 1\n").expect("write");
+    let run = [&[&without[..], "--input", path_str(&bad)][..], &ring].concat();
+    let before = fs::read(&without).expect("read");
+    assert_failure_with(
+        &spikke(&run, &[]),
+        "line 2: node 1001 is not in a network of 1001",
+    );
+    assert!(fs::read(&without).expect("read") == before, "file changed");
+    assert_failure_with(
+        &spikke(&[SPACE, "3", "new.bin", "--input", input], &[]),
+        "only apply when one process runs ticks",
+    );
+}
+
+#[test]
+fn a_recording_holds_the_nodes_after_every_tick() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (whole, parts) = create_whole_and_parts(dir.path(), RING_MODEL, "a8");
+    let in_file = path_str(&dir.path().join("file.bin")).to_string();
+    fs::copy(&whole, &in_file).expect("copy the network");
+    let record = |name: &str| path_str(&dir.path().join(name)).to_string();
+    let (gpu, file, split) = (record("gpu.rec"), record("file.rec"), record("split.rec"));
+    let options = |rec: &'static str| -> Vec<&'static str> {
+        let mut options = vec!["--ticks", "3", "--model", RING_MODEL];
+        options.extend(["--record", rec, "--record-nodes", "330..340"]);
+        options
+    };
+    // Nodes 330..340 lie across the first two of the three parts: the second starts at 333.
+    let leak = |text: &String| -> &'static str { Box::leak(text.clone().into_boxed_str()) };
+    let (gpu_rec, file_rec, split_rec) = (leak(&gpu), leak(&file), leak(&split));
+
+    let run = [&[&whole[..]][..], &options(gpu_rec)].concat();
+    let output = spikke(&run, &[]);
+    assert_success_with(&output, "recording nodes 330..340 after every tick");
+    assert_success_with(&output, "recorded 3 tick(s)");
+    let recording = fs::read(&gpu).expect("read the recording");
+    let frame = 10 * NODE_BYTES;
+    assert_eq!(recording.len(), 48 + 3 * frame);
+    assert_eq!(&recording[0..8], b"spikkrec");
+    assert_eq!(recording[24..32], 330u64.to_le_bytes(), "first node");
+    assert_eq!(recording[32..40], 10u64.to_le_bytes(), "nodes");
+    assert_eq!(
+        recording[40..48],
+        1u64.to_le_bytes(),
+        "tick of the first frame"
+    );
+    // Frame k is after tick k + 1: the version byte says so, and the last is what the file holds.
+    for tick in 0..3 {
+        assert_eq!(recording[48 + tick * frame], tick as u8 + 1, "frame {tick}");
+    }
+    let after = fs::read(&whole).expect("read");
+    let nodes = HEADER + 330 * NODE_BYTES..HEADER + 340 * NODE_BYTES;
+    assert_eq!(recording[48 + 2 * frame..], after[nodes]);
+
+    let run = [&[&in_file[..]][..], &options(file_rec), &FILE_TIER].concat();
+    assert_success_with(&spikke(&run, &[]), "tier: file");
+    assert!(
+        fs::read(&file).expect("read") == recording,
+        "the file tier recorded other bytes"
+    );
+
+    let mut run: Vec<&str> = parts.iter().map(String::as_str).collect();
+    run.extend(options(split_rec));
+    assert_success_with(&spikke(&run, &[]), "recorded 3 tick(s)");
+    assert!(
+        fs::read(&split).expect("read") == recording,
+        "the parts recorded other bytes"
+    );
+
+    // A recording is never replaced, and only nodes of the run can be recorded.
+    let run = [&[&whole[..]][..], &options(gpu_rec)].concat();
+    assert_failure_with(&spikke(&run, &[]), "creating the recording");
+    let other = record("other.rec");
+    let run = [&parts[2][..], "--model", RING_MODEL, "--record", &other];
+    let run = [&run[..], &["--record-nodes", "0..10"]].concat();
+    assert_failure_with(&spikke(&run, &[]), "this run holds nodes 667..1001");
+    assert_failure_with(
+        &spikke(&[&whole, "--record-nodes", "0..10"], &[]),
+        "--record-nodes needs --record FILE",
+    );
 }

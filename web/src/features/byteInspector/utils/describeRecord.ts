@@ -74,7 +74,10 @@ export function describeRecord(
         ...shardRows,
         neuronRow(`From (index ÷ ${edgesPerNode})`, firstNode + synapseFrom(index, edgesPerNode)),
         { label: 'Number within the neuron', value: String(index % edgesPerNode) },
-        { label: 'File offset', value: String(synapseFileOffset(replica.nodeCount, index)) },
+        {
+          label: 'File offset',
+          value: String(synapseFileOffset(replica.nodeCount, index, sizes.length)),
+        },
         { label: 'Version', value: String(synapse.version) },
       );
       rows.push(

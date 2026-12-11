@@ -28,7 +28,7 @@ export type Replica = {
   /** The whole space of the network, not only this part's. */
   sizes: Sizes;
   edgesPerNode: number;
-  /** Inbox channels per neuron; 0 for a file, which has no inboxes. */
+  /** Inbox channels per neuron, the model's; 0 for a file that can't be read. */
   channels: number;
   /** Why the file can't be read (missing, interrupted, held by a run), or null. */
   error: string | null;
