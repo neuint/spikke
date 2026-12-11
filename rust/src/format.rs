@@ -1,6 +1,6 @@
-//! On-disk graph file format, version 2.
+//! On-disk graph file format, version 3.
 //!
-//! A file is a 64-byte header followed by the node section and the edge section, back to back
+//! A file is an 80-byte header followed by the node section and the edge section, back to back
 //! with no padding. All integers are little-endian.
 //!
 //! Header layout:
@@ -8,19 +8,27 @@
 //! | Bytes   | Field                                     |
 //! |---------|-------------------------------------------|
 //! | 0..8    | magic `SPIKKEGR`                          |
-//! | 8..12   | version (`2`)                             |
+//! | 8..12   | version (`3`)                             |
 //! | 12..16  | status (`0` complete, `1` being written)  |
-//! | 16..24  | node count                                |
+//! | 16..24  | node count of this file                   |
 //! | 24..32  | edges per node                            |
 //! | 32..36  | node record size (17)                     |
 //! | 36..40  | edge record size (16)                     |
 //! | 40..60  | size of each of the 5 dimensions, `u32`   |
-//! | 60..64  | zero                                      |
+//! | 60..64  | shard index                               |
+//! | 64..68  | shard count                               |
+//! | 68..72  | zero                                      |
+//! | 72..80  | network id                                |
+//!
+//! A file holds one part (shard) of a network: shard `k` of `n` holds the nodes
+//! `total · k / n .. total · (k + 1) / n` of the space, where `total` is the product of the
+//! dimension sizes. A whole network in one file is shard 0 of 1. Files with the same network id
+//! are parts of the same network.
 //!
 //! Nodes live in a space of [`DIMENSIONS`] dimensions: node `i` is at the position whose
 //! coordinates are the digits of `i` in mixed radix, dimension 0 the least significant (see
-//! [`Dimensions::position`]). Edge `j` of node `i` is edge `i · edges_per_node + j` of the edge
-//! section. Neither record stores where it is: a node's position and an edge's source node
+//! [`Dimensions::position`]). The file's record `r` is node `first + r`, `first` being the shard's
+//! first node, and edge `j` of that node is record `r · edges_per_node + j` of the edge section. Neither record stores where it is: a node's position and an edge's source node
 //! ("from") follow from their indices.
 //!
 //! | Record | Bytes  | Field                                                       |
@@ -33,12 +41,13 @@
 
 use std::error::Error;
 use std::fmt;
+use std::ops::Range;
 use std::str::FromStr;
 
 use crate::gpu;
 
 /// Size of the file header in bytes.
-pub const HEADER_BYTES: u64 = 64;
+pub const HEADER_BYTES: u64 = 80;
 /// Number of dimensions of the space the nodes live in.
 pub const DIMENSIONS: usize = 5;
 /// Largest size of one dimension: coordinates are stored as `u16`.
@@ -63,11 +72,16 @@ pub const EDGE_INFO_BYTES: u64 = 5;
 pub const EDGE_BYTES: u64 = EDGE_VERSION_BYTES + EDGE_TO_BYTES + EDGE_INFO_BYTES;
 
 const MAGIC: &[u8; 8] = b"SPIKKEGR";
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
+const HEADER_LEN: usize = HEADER_BYTES as usize;
 const STATUS_COMPLETE: u32 = 0;
 const STATUS_WRITING: u32 = 1;
 /// Offset of the dimension sizes in the header.
 const DIMENSIONS_OFFSET: usize = 40;
+/// Offset of the shard index in the header; the shard count follows it.
+const SHARD_OFFSET: usize = 60;
+/// Offset of the network id in the header.
+const NETWORK_OFFSET: usize = 72;
 
 /// A point of the space: one coordinate per dimension, dimension 0 first.
 pub type Position = [u32; DIMENSIONS];
@@ -115,6 +129,18 @@ impl Dimensions {
     #[must_use]
     pub fn sizes(&self) -> [u32; DIMENSIONS] {
         self.sizes
+    }
+
+    /// The sizes without trailing dimensions of size 1: what the user gave as `SPACE`. At least
+    /// one size.
+    #[must_use]
+    pub fn used_sizes(&self) -> &[u32] {
+        let used = self
+            .sizes
+            .iter()
+            .rposition(|&size| size != 1)
+            .map_or(1, |last| last + 1);
+        &self.sizes[..used]
     }
 
     /// Number of nodes in the space: the product of the sizes.
@@ -167,12 +193,7 @@ impl FromStr for Dimensions {
 /// Formats as the sizes joined by `x`, without trailing dimensions of size 1: `64x64x16`.
 impl fmt::Display for Dimensions {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let shown = self
-            .sizes
-            .iter()
-            .rposition(|&size| size != 1)
-            .map_or(1, |last| last + 1);
-        for (k, size) in self.sizes[..shown].iter().enumerate() {
+        for (k, size) in self.used_sizes().iter().enumerate() {
             if k > 0 {
                 write!(f, "x")?;
             }
@@ -220,6 +241,80 @@ pub fn encode_position(position: &Position, bytes: &mut [u8]) {
     }
 }
 
+/// Which part of a network a file holds: shard `index` of `count` equal parts, each a run of
+/// consecutive nodes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shard {
+    index: u32,
+    count: u32,
+}
+
+impl Shard {
+    /// The whole network in one file: shard 0 of 1.
+    pub const WHOLE: Shard = Shard { index: 0, count: 1 };
+
+    /// Shard `index` of `count`; `index` must be below `count`.
+    pub fn try_new(index: u32, count: u32) -> gpu::Result<Shard> {
+        if index >= count {
+            return Err(format!(
+                "shard {index} of {count}: shards are numbered from 0, so the last of {count} is \
+                 {}",
+                count.saturating_sub(1)
+            )
+            .into());
+        }
+        Ok(Shard { index, count })
+    }
+
+    /// This shard's number, from 0.
+    #[must_use]
+    pub fn index(&self) -> u32 {
+        self.index
+    }
+
+    /// How many shards the network is split into.
+    #[must_use]
+    pub fn count(&self) -> u32 {
+        self.count
+    }
+
+    /// The nodes this shard holds, out of the `total` nodes of the space. The shards of a
+    /// network cover the space without gaps or overlap, and differ in size by at most one node.
+    #[must_use]
+    pub fn nodes(&self, total: u64) -> Range<u64> {
+        let boundary = |k: u32| -> u64 {
+            let nodes = u128::from(total) * u128::from(k) / u128::from(self.count);
+            u64::try_from(nodes).expect("at most `total`, which fits in u64")
+        };
+        boundary(self.index)..boundary(self.index + 1)
+    }
+}
+
+/// Parses `K/N`: shard `K` of `N`, numbered from 0.
+impl FromStr for Shard {
+    type Err = Box<dyn Error>;
+
+    fn from_str(text: &str) -> gpu::Result<Shard> {
+        let parts: Option<(u32, u32)> = text
+            .split_once('/')
+            .and_then(|(index, count)| Some((index.parse().ok()?, count.parse().ok()?)));
+        let Some((index, count)) = parts else {
+            return Err(format!(
+                "a shard is K/N, part K of N numbered from 0, like 0/2 and 1/2, got '{text}'"
+            )
+            .into());
+        };
+        Shard::try_new(index, count)
+    }
+}
+
+/// Formats as `K/N`.
+impl fmt::Display for Shard {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}/{}", self.index, self.count)
+    }
+}
+
 /// The space of a graph's nodes, its edge count, and the file layout they imply.
 ///
 /// Construction checks that the whole file length fits in `u64`, so the size methods use plain
@@ -228,19 +323,46 @@ pub fn encode_position(position: &Position, bytes: &mut [u8]) {
 pub struct Shape {
     /// Size of each dimension of the space the nodes live in.
     pub dimensions: Dimensions,
-    /// Number of nodes: `dimensions.node_count()`.
+    /// Number of nodes in the file: all of the space, or the shard's part of it.
     pub nodes: u64,
     /// Number of edges per node.
     pub edges_per_node: u64,
+    /// Which part of the network the file holds.
+    pub shard: Shard,
+    /// The node of the space that the file's first record is.
+    pub first_node: u64,
+    /// Identifies the network: the same in every shard of it.
+    pub network: u64,
 }
 
 impl Shape {
-    /// Validates the counts: `edges_per_node` must be at least 1 and the file length must fit in
-    /// `u64`.
+    /// The shape of a whole network in one file, with network id 0. See
+    /// [`Shape::try_new_shard`].
+    #[cfg(test)]
     pub fn try_new(dimensions: Dimensions, edges_per_node: u64) -> gpu::Result<Shape> {
-        let nodes = dimensions.node_count();
+        Shape::try_new_shard(dimensions, edges_per_node, Shard::WHOLE, 0)
+    }
+
+    /// Validates the counts: `edges_per_node` must be at least 1, the shard must hold at least
+    /// one node, and the file length must fit in `u64`.
+    pub fn try_new_shard(
+        dimensions: Dimensions,
+        edges_per_node: u64,
+        shard: Shard,
+        network: u64,
+    ) -> gpu::Result<Shape> {
+        let range = shard.nodes(dimensions.node_count());
+        let nodes = range.end - range.start;
         if edges_per_node == 0 {
             return Err(FormatError::ZeroCount.into());
+        }
+        if nodes == 0 {
+            return Err(format!(
+                "shard {shard} of a space of {} nodes would be empty: use at most one shard per \
+                 node",
+                dimensions.node_count()
+            )
+            .into());
         }
         let total: Option<u64> = nodes.checked_mul(edges_per_node).and_then(|edges| {
             let edge_bytes = edges.checked_mul(EDGE_BYTES)?;
@@ -260,6 +382,9 @@ impl Shape {
             dimensions,
             nodes,
             edges_per_node,
+            shard,
+            first_node: range.start,
+            network,
         })
     }
 
@@ -313,14 +438,14 @@ pub struct Header {
 }
 
 impl Header {
-    /// Serializes the header into its 64-byte on-disk form.
+    /// Serializes the header into its on-disk form.
     #[must_use]
-    pub fn encode(&self) -> [u8; 64] {
+    pub fn encode(&self) -> [u8; HEADER_LEN] {
         let status: u32 = match self.status {
             Status::Complete => STATUS_COMPLETE,
             Status::Writing => STATUS_WRITING,
         };
-        let mut bytes = [0u8; 64];
+        let mut bytes = [0u8; HEADER_LEN];
         bytes[0..8].copy_from_slice(MAGIC);
         bytes[8..12].copy_from_slice(&VERSION.to_le_bytes());
         bytes[12..16].copy_from_slice(&status.to_le_bytes());
@@ -332,16 +457,21 @@ impl Header {
             let at = DIMENSIONS_OFFSET + 4 * k;
             bytes[at..at + 4].copy_from_slice(&size.to_le_bytes());
         }
+        let shard = self.shape.shard;
+        bytes[SHARD_OFFSET..SHARD_OFFSET + 4].copy_from_slice(&shard.index().to_le_bytes());
+        bytes[SHARD_OFFSET + 4..SHARD_OFFSET + 8].copy_from_slice(&shard.count().to_le_bytes());
+        bytes[NETWORK_OFFSET..NETWORK_OFFSET + 8]
+            .copy_from_slice(&self.shape.network.to_le_bytes());
         bytes
     }
 
     /// Parses and validates a header read from a file of `file_len` bytes.
     ///
-    /// Checks, in order: magic, version, status value, record sizes, counts, dimensions, file
-    /// length. A header
+    /// Checks, in order: magic, version, status value, record sizes, counts, dimensions, shard,
+    /// file length. A header
     /// with status `Writing` is reported as [`FormatError::Interrupted`], so a successfully
     /// decoded header is always [`Status::Complete`].
-    pub fn decode(bytes: &[u8; 64], file_len: u64) -> Result<Header, FormatError> {
+    pub fn decode(bytes: &[u8; HEADER_LEN], file_len: u64) -> Result<Header, FormatError> {
         if &bytes[0..8] != MAGIC {
             return Err(FormatError::NotSpikke);
         }
@@ -366,13 +496,22 @@ impl Header {
         let sizes: Vec<u32> = (0..DIMENSIONS)
             .map(|k| read_u32(bytes, DIMENSIONS_OFFSET + 4 * k))
             .collect();
-        let dimensions = match Dimensions::try_new(&sizes) {
-            Ok(dimensions) if dimensions.node_count() == nodes => dimensions,
-            _ => return Err(FormatError::BadDimensions { nodes }),
+        let Ok(dimensions) = Dimensions::try_new(&sizes) else {
+            return Err(FormatError::BadDimensions { nodes });
         };
+        let index: u32 = read_u32(bytes, SHARD_OFFSET);
+        let count: u32 = read_u32(bytes, SHARD_OFFSET + 4);
+        let Ok(shard) = Shard::try_new(index, count) else {
+            return Err(FormatError::BadShard { index, count });
+        };
+        let range = shard.nodes(dimensions.node_count());
+        if range.end - range.start != nodes {
+            return Err(FormatError::BadDimensions { nodes });
+        }
+        let network: u64 = read_u64(bytes, NETWORK_OFFSET);
         // Counts whose file length overflows `u64` can never match a real file, so they are
         // reported as a length mismatch against the largest representable length.
-        let Ok(shape) = Shape::try_new(dimensions, edges_per_node) else {
+        let Ok(shape) = Shape::try_new_shard(dimensions, edges_per_node, shard, network) else {
             return Err(FormatError::LengthMismatch {
                 expected: u64::MAX,
                 actual: file_len,
@@ -394,14 +533,14 @@ impl Header {
     }
 }
 
-fn read_u32(bytes: &[u8; 64], offset: usize) -> u32 {
+fn read_u32(bytes: &[u8; HEADER_LEN], offset: usize) -> u32 {
     let field: [u8; 4] = bytes[offset..offset + 4]
         .try_into()
         .expect("slice is exactly 4 bytes");
     u32::from_le_bytes(field)
 }
 
-fn read_u64(bytes: &[u8; 64], offset: usize) -> u64 {
+fn read_u64(bytes: &[u8; HEADER_LEN], offset: usize) -> u64 {
     let field: [u8; 8] = bytes[offset..offset + 8]
         .try_into()
         .expect("slice is exactly 8 bytes");
@@ -426,7 +565,15 @@ pub enum FormatError {
     },
     /// The node count or edges per node is zero.
     ZeroCount,
-    /// The dimension sizes are out of range, or their space doesn't hold the node count.
+    /// The shard index is not below the shard count.
+    BadShard {
+        /// Shard index found in the file.
+        index: u32,
+        /// Shard count found in the file.
+        count: u32,
+    },
+    /// The dimension sizes are out of range, or their space (or the shard's part of it) doesn't
+    /// hold the node count.
     BadDimensions {
         /// Node count found in the file.
         nodes: u64,
@@ -459,6 +606,10 @@ impl fmt::Display for FormatError {
             FormatError::ZeroCount => {
                 write!(f, "node count and edges per node must be at least 1")
             }
+            FormatError::BadShard { index, count } => write!(
+                f,
+                "file is truncated or damaged: it says it is shard {index} of {count}"
+            ),
             FormatError::BadDimensions { nodes } => write!(
                 f,
                 "file is truncated or damaged: its dimensions don't make a space of {nodes} nodes"
@@ -487,7 +638,7 @@ mod tests {
         Dimensions::try_new(&[7, 11, 13]).expect("valid dimensions")
     }
 
-    fn valid_bytes() -> ([u8; 64], u64) {
+    fn valid_bytes() -> ([u8; HEADER_LEN], u64) {
         let shape = Shape::try_new(space(), 3).expect("valid shape");
         let header = Header {
             shape,
@@ -510,7 +661,7 @@ mod tests {
         };
         let bytes = header.encode();
         assert_eq!(&bytes[0..8], b"SPIKKEGR");
-        assert_eq!(&bytes[8..12], &2u32.to_le_bytes());
+        assert_eq!(&bytes[8..12], &3u32.to_le_bytes());
         assert_eq!(&bytes[12..16], &0u32.to_le_bytes());
         assert_eq!(&bytes[16..24], &1001u64.to_le_bytes());
         assert_eq!(&bytes[24..32], &3u64.to_le_bytes());
@@ -523,7 +674,9 @@ mod tests {
                 "dimension {k}"
             );
         }
-        assert!(bytes[60..].iter().all(|&b| b == 0));
+        assert_eq!(&bytes[60..64], &0u32.to_le_bytes(), "shard index");
+        assert_eq!(&bytes[64..68], &1u32.to_le_bytes(), "shard count");
+        assert!(bytes[68..].iter().all(|&b| b == 0));
     }
 
     #[test]
@@ -532,8 +685,8 @@ mod tests {
         assert_eq!(shape.nodes, 1001);
         assert_eq!(shape.node_section_bytes(), 17_017);
         assert_eq!(shape.edge_section_bytes(), 48_048);
-        assert_eq!(shape.edge_section_offset(), 64 + 17_017);
-        assert_eq!(shape.file_len(), 64 + 17_017 + 48_048);
+        assert_eq!(shape.edge_section_offset(), 80 + 17_017);
+        assert_eq!(shape.file_len(), 80 + 17_017 + 48_048);
     }
 
     #[test]
@@ -618,6 +771,64 @@ mod tests {
             }
         );
         assert!(err.to_string().contains("truncated or damaged"));
+    }
+
+    #[test]
+    fn shards_cover_the_space_without_gaps() {
+        // 1001 nodes in 3 shards: 333, 334 and 334 nodes.
+        let ranges: Vec<Range<u64>> = (0..3)
+            .map(|k| Shard::try_new(k, 3).unwrap().nodes(1001))
+            .collect();
+        assert_eq!(ranges, [0..333, 333..667, 667..1001]);
+        assert_eq!(Shard::WHOLE.nodes(1001), 0..1001);
+        // No overflow at the largest space.
+        let last = Shard::try_new(u32::MAX - 1, u32::MAX).unwrap();
+        assert_eq!(last.nodes(u64::MAX).end, u64::MAX);
+    }
+
+    #[test]
+    fn shards_parse_and_display() {
+        let shard: Shard = "1/3".parse().unwrap();
+        assert_eq!((shard.index(), shard.count()), (1, 3));
+        assert_eq!(shard.to_string(), "1/3");
+        for bad in ["", "1", "3/3", "0/0", "-1/2", "a/b", "1/2/3"] {
+            assert!(bad.parse::<Shard>().is_err(), "{bad:?} should fail");
+        }
+    }
+
+    #[test]
+    fn a_shard_header_round_trips_and_is_checked() {
+        let shard = Shard::try_new(1, 3).unwrap();
+        let shape = Shape::try_new_shard(space(), 3, shard, 0xfeed_beef).unwrap();
+        assert_eq!((shape.first_node, shape.nodes), (333, 334));
+        assert_eq!(shape.file_len(), 80 + 334 * 17 + 334 * 3 * 16);
+        let header = Header {
+            shape,
+            status: Status::Complete,
+        };
+        let bytes = header.encode();
+        assert_eq!(&bytes[16..24], &334u64.to_le_bytes());
+        assert_eq!(&bytes[72..80], &0xfeed_beefu64.to_le_bytes());
+        assert_eq!(Header::decode(&bytes, shape.file_len()).unwrap(), header);
+
+        let mut bad = bytes;
+        bad[60..64].copy_from_slice(&3u32.to_le_bytes());
+        let err = Header::decode(&bad, shape.file_len()).unwrap_err();
+        assert_eq!(err, FormatError::BadShard { index: 3, count: 3 });
+        assert!(err.to_string().contains("shard 3 of 3"), "{err}");
+
+        // Shard 0 of 3 holds 333 nodes, not the 334 the header says.
+        let mut bad = bytes;
+        bad[60..64].copy_from_slice(&0u32.to_le_bytes());
+        assert_eq!(
+            Header::decode(&bad, shape.file_len()).unwrap_err(),
+            FormatError::BadDimensions { nodes: 334 }
+        );
+
+        // More shards than nodes would leave some empty.
+        let tiny = Dimensions::try_new(&[2]).unwrap();
+        let err = Shape::try_new_shard(tiny, 1, Shard::try_new(0, 3).unwrap(), 0).unwrap_err();
+        assert!(err.to_string().contains("would be empty"), "{err}");
     }
 
     #[test]

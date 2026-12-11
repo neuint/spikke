@@ -140,6 +140,19 @@ impl GraphFile {
         })
     }
 
+    /// Opens an existing complete file for reading only, under a shared lock: other readers may
+    /// hold it too, and it fails while a run has the file to itself.
+    pub fn open_read_only(path: &Path) -> gpu::Result<GraphFile> {
+        let file = File::open(path).map_err(|e| format!("opening {}: {e}", path.display()))?;
+        lock(&file, path, Access::Read)?;
+        let header = read_header(&file, path)?;
+        Ok(GraphFile {
+            path: path.to_path_buf(),
+            file,
+            shape: header.shape,
+        })
+    }
+
     /// Reads and validates the header of the file at `path` without opening it for writing.
     /// Fails if another run has the file locked.
     pub fn check_readable(path: &Path) -> gpu::Result<Shape> {

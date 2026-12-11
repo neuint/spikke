@@ -1,5 +1,13 @@
 import { useAppDispatch, useAppSelector } from '@core';
-import { decodeSynapse, EDGE_BYTES, readU32, Section, splitRecords } from '@domain/record';
+import { gapsOf, partHolding, piecesOf, shortNetworkId } from '@domain/network';
+import {
+  decodeSynapse,
+  EDGE_BYTES,
+  OUTPUT_BYTES,
+  readU32,
+  Section,
+  splitRecords,
+} from '@domain/record';
 import {
   formatPosition,
   indexOf,
@@ -9,9 +17,14 @@ import {
   projectionMatrix,
 } from '@domain/space';
 import { useSelectedReplica } from '@features/listReplicas';
-import { useGetBytesQuery } from '@features/readBytes';
+import {
+  type StitchedPiece,
+  useGetBytesQuery,
+  useGetStitchedBytesQuery,
+} from '@features/readBytes';
 import {
   MAX_NEURONS_DRAWN,
+  type NeuronRange,
   resetView,
   selectNeuron,
   selectSpaceView,
@@ -19,6 +32,7 @@ import {
   setMode,
   setSliceCoordinate,
   sliceOf,
+  strideFor,
   ViewMode,
 } from '@features/spaceView';
 import { useEffect, useMemo } from 'react';
@@ -28,23 +42,46 @@ const OUTPUTS_POLLING_INTERVAL = 1000;
 export function useNetworkPage() {
   const dispatch = useAppDispatch();
   const view = useAppSelector(selectSpaceView);
-  const { replica } = useSelectedReplica();
-  const replicaName = replica?.name;
-  // Compare the space by value: polling returns a new array for the same sizes.
-  const sizesKey = replica?.sizes.join('x') ?? '';
-  // biome-ignore lint/correctness/useExhaustiveDependencies: sizesKey stands for replica.sizes
-  const sizes = useMemo(() => replica?.sizes ?? [], [sizesKey]);
-  const edgesPerNode = replica?.edgesPerNode ?? 0;
-  const drawn = Math.min(nodeCount(sizes), MAX_NEURONS_DRAWN);
+  const { replica, network } = useSelectedReplica();
+  // Compare by value: polling returns new objects for the same network.
+  const sizesKey = network?.sizes.join('x') ?? '';
+  // biome-ignore lint/correctness/useExhaustiveDependencies: sizesKey stands for network.sizes
+  const sizes = useMemo(() => network?.sizes ?? [], [sizesKey]);
+  const edgesPerNode = network?.edgesPerNode ?? 0;
+  const neurons = nodeCount(sizes);
+  const stride = strideFor(neurons, MAX_NEURONS_DRAWN);
+  const networkKey = `${network?.id}/${sizesKey}/${network?.shardCount}`;
+  const partsKey =
+    network?.parts
+      .map(part =>
+        [part.machine, part.name, part.firstNode, part.nodeCount, part.running].join(':'),
+      )
+      .join('|') ?? '';
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new replica or space resets the view
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another network resets the view
   useEffect(() => {
     dispatch(resetView());
-  }, [dispatch, replicaName, sizesKey]);
+  }, [dispatch, networkKey]);
 
-  const { data: outputBytes = [] } = useGetBytesQuery(
-    { replicaName: replicaName ?? '', section: Section.Outputs, first: 0, count: drawn },
-    { skip: !replicaName, pollingInterval: OUTPUTS_POLLING_INTERVAL },
+  // biome-ignore lint/correctness/useExhaustiveDependencies: partsKey stands for network.parts
+  const missing = useMemo((): NeuronRange[] => (network ? gapsOf(network) : []), [partsKey]);
+
+  // Outputs exist only while a replica runs, and are read only when every neuron is drawn:
+  // each running part is asked for its own, and the answers are joined by neuron index.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: partsKey stands for network.parts
+  const outputPieces = useMemo((): StitchedPiece[] => {
+    if (!network || stride !== 1) return [];
+    return piecesOf(network, 1, 0, neurons).map(piece => ({
+      machine: piece.part?.running ? piece.part.machine : null,
+      replicaName: piece.part?.name ?? '',
+      first: piece.first,
+      count: piece.count,
+    }));
+  }, [partsKey, neurons, stride]);
+  const anyRunning = outputPieces.some(piece => piece.machine !== null);
+  const { currentData: outputBytes = [] } = useGetStitchedBytesQuery(
+    { section: Section.Outputs, recordBytes: OUTPUT_BYTES, pieces: outputPieces },
+    { skip: !anyRunning, pollingInterval: OUTPUTS_POLLING_INTERVAL },
   );
   const outputs = useMemo(() => {
     const values: number[] = [];
@@ -52,15 +89,18 @@ export function useNetworkPage() {
     return values;
   }, [outputBytes]);
 
+  // The synapses of the selected neuron are with the part that holds it, on whatever machine.
   const selected = view.selected;
-  const { data: synapseBytes = [] } = useGetBytesQuery(
+  const holder = network && selected !== null ? partHolding(network, selected) : undefined;
+  const { currentData: synapseBytes = [] } = useGetBytesQuery(
     {
-      replicaName: replicaName ?? '',
+      machine: holder?.machine ?? '',
+      replicaName: holder?.name ?? '',
       section: Section.Synapses,
-      first: (selected ?? 0) * edgesPerNode,
+      first: ((selected ?? 0) - (holder?.firstNode ?? 0)) * edgesPerNode,
       count: edgesPerNode,
     },
-    { skip: !replicaName || selected === null },
+    { skip: !holder },
   );
   const targets = useMemo(() => {
     if (selected === null) return [];
@@ -80,17 +120,43 @@ export function useNetworkPage() {
 
   const describe = (index: number) =>
     `${index} at ${formatPosition(sizes, positionOf(sizes, index))}`;
-  const note =
-    selected === null
-      ? `${nodeCount(sizes).toLocaleString('en')} neurons, the first ${drawn.toLocaleString('en')} drawn. Click one.`
-      : `Neuron ${describe(selected)}. Synapses to ${targets.map(describe).join(', ') || 'nothing inside the space'}.`;
+  const drawn =
+    stride === 1 ? 'all drawn' : `every ${stride.toLocaleString('en')}th drawn, so all of it shows`;
+  let note = `${neurons.toLocaleString('en')} neurons, ${drawn}. Click one.`;
+  if (selected !== null && !holder) {
+    note = `Neuron ${describe(selected)} is in a shard no reachable machine holds.`;
+  } else if (selected !== null && holder) {
+    const where =
+      network && network.shardCount > 1 ? `, in shard ${holder.shard} on ${holder.machine}` : '';
+    note = `Neuron ${describe(selected)}${where}. Synapses to ${
+      targets.map(describe).join(', ') || 'nothing inside the space'
+    }.`;
+  }
+
+  const held = network ? [...new Set(network.parts.map(part => part.machine))].join(', ') : '';
+  const shards = !network
+    ? ''
+    : network.shardCount === 1
+      ? `whole, on ${held}`
+      : `${network.parts.length} of ${network.shardCount} shards, on ${held}`;
 
   return {
     replica,
+    network,
+    title: network
+      ? `network ${shortNetworkId(network.id)} · ${sizes.join(' × ')} space · ${shards}`
+      : '',
+    // A file that can't be read is part of no network.
+    problem: replica?.error ?? null,
+    incomplete:
+      network && network.missing.length > 0
+        ? `No reachable machine holds shard ${network.missing.join(', ')} of ${network.shardCount}: its neurons are drawn as hollow red marks. The Machine page says which machines don't answer.`
+        : null,
     sizes,
     view,
     matrix,
     slice,
+    missing,
     outputs,
     targets,
     note,

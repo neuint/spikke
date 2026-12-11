@@ -1,5 +1,5 @@
 // The record layout. Must match rust/src/format.rs and rust/shaders/constants.wesl.
-export const HEADER_BYTES = 64;
+export const HEADER_BYTES = 80;
 export const NODE_VERSION_BYTES = 1;
 export const NODE_INFO_BYTES = 16;
 export const NODE_BYTES = NODE_VERSION_BYTES + NODE_INFO_BYTES;

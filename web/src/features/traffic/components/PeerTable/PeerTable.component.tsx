@@ -6,6 +6,8 @@ import { useGetTrafficQuery } from '../../api/traffic.api';
 import { TRAFFIC_POLLING_INTERVAL } from '../../constants';
 
 export type PeerTableProps = {
+  /** The machine that holds the replica. */
+  machine: string;
   replicaName: string;
 };
 
@@ -22,9 +24,12 @@ const COLUMNS: TableColumn<PeerTraffic>[] = [
   },
 ];
 
-/** What one local replica exchanges with each of its peers. */
-export const PeerTable: FC<PeerTableProps> = ({ replicaName }) => {
-  const { data } = useGetTrafficQuery(replicaName, { pollingInterval: TRAFFIC_POLLING_INTERVAL });
+/** What one replica exchanges with each of its peers. */
+export const PeerTable: FC<PeerTableProps> = ({ machine, replicaName }) => {
+  const { data } = useGetTrafficQuery(
+    { machine, replicaName },
+    { pollingInterval: TRAFFIC_POLLING_INTERVAL },
+  );
   const peers = data?.peers ?? [];
   if (peers.length === 0) {
     return (

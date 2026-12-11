@@ -2,8 +2,9 @@
 
 use std::path::PathBuf;
 
-use crate::format::{Dimensions, Shape};
+use crate::format::{Dimensions, Shape, Shard};
 use crate::gpu;
+use crate::link;
 
 /// Output file used by the `SPACE EDGES` form when no path is given.
 const DEFAULT_OUT: &str = "graph.bin";
@@ -31,8 +32,11 @@ pub enum Command {
     Info,
     /// Create a new graph file of the given shape and process it.
     New {
-        /// Space of the nodes, and edges per node.
+        /// Space of the nodes, edges per node, and the shard to create (`--shard`). Its network
+        /// id is 0 until the run fills it in.
         shape: Shape,
+        /// The network this file is a part of (`--network`); `None` starts a new network.
+        network: Option<u64>,
         /// File to create.
         out: PathBuf,
         /// Budgets.
@@ -45,6 +49,47 @@ pub enum Command {
         /// Budgets and disk-space override.
         options: Options,
     },
+    /// Serve the monitor's web page over graph files.
+    Monitor {
+        /// The files to show.
+        paths: Vec<PathBuf>,
+        /// Port to listen on (`--port`); 0 picks any free port.
+        port: u16,
+        /// One more origin whose pages may read the answers (`--dev-origin`): the web
+        /// application's development server.
+        dev_origin: Option<String>,
+        /// This machine among its peers; `None` shows this machine's files only.
+        link: Option<LinkOptions>,
+    },
+    /// Make or show a key pair.
+    Key {
+        /// What to do with the key file.
+        action: KeyAction,
+        /// The key file.
+        path: PathBuf,
+    },
+}
+
+/// What `spikke key` does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyAction {
+    /// Make a new key pair in a new file.
+    New,
+    /// Print the public key of an existing file.
+    Show,
+}
+
+/// How a monitor takes part in the encrypted link between machines.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LinkOptions {
+    /// The file with this machine's key pair (`--identity`).
+    pub identity: PathBuf,
+    /// `host:port` to accept peers on (`--listen`); `None` only asks, and is never asked.
+    pub listen: Option<String>,
+    /// The file listing the other machines (`--peers`); `None` means no peers yet.
+    pub peers: Option<PathBuf>,
+    /// What this machine's own files are listed under (`--name`).
+    pub name: Option<String>,
 }
 
 /// Parses the arguments after the program name. Flags may appear anywhere.
@@ -52,6 +97,14 @@ pub fn parse(args: &[String]) -> gpu::Result<Command> {
     let mut options = Options::default();
     let mut seen_ram = false;
     let mut seen_gpu = false;
+    let mut port: Option<u16> = None;
+    let mut dev_origin: Option<String> = None;
+    let mut shard: Option<Shard> = None;
+    let mut network: Option<u64> = None;
+    let mut identity: Option<PathBuf> = None;
+    let mut listen: Option<String> = None;
+    let mut peers: Option<PathBuf> = None;
+    let mut name: Option<String> = None;
     let mut positionals: Vec<&str> = Vec::new();
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
@@ -82,6 +135,70 @@ pub fn parse(args: &[String]) -> gpu::Result<Command> {
                     .ok_or("--adapter needs a NAME (try --help)")?;
                 options.adapter = Some(name.clone());
             }
+            "--port" => {
+                if port.is_some() {
+                    return Err("--port given more than once (try --help)".into());
+                }
+                let value = iter.next().ok_or("--port needs a NUMBER (try --help)")?;
+                port = Some(value.parse::<u16>().map_err(|_| {
+                    format!("--port must be a number from 0 to 65535, got '{value}'")
+                })?);
+            }
+            "--dev-origin" => {
+                if dev_origin.is_some() {
+                    return Err("--dev-origin given more than once (try --help)".into());
+                }
+                let value = iter
+                    .next()
+                    .filter(|value| value.starts_with("http://") || value.starts_with("https://"))
+                    .ok_or("--dev-origin needs a URL such as http://localhost:3000 (try --help)")?;
+                dev_origin = Some(value.trim_end_matches('/').to_string());
+            }
+            "--shard" => {
+                let value = once(arg, shard.is_some(), iter.next(), "K/N")?;
+                shard = Some(value.parse().map_err(|err| format!("--shard: {err}"))?);
+            }
+            "--network" => {
+                let value = once(arg, network.is_some(), iter.next(), "ID")?;
+                let id = u64::from_str_radix(value, 16)
+                    .ok()
+                    .filter(|_| value.len() <= 16);
+                network = Some(id.ok_or_else(|| {
+                    format!(
+                        "--network is up to 16 hex digits, as printed at creation, got '{value}'"
+                    )
+                })?);
+            }
+            "--identity" => {
+                let value = once(arg, identity.is_some(), iter.next(), "FILE")?;
+                identity = Some(PathBuf::from(value));
+            }
+            "--peers" => {
+                let value = once(arg, peers.is_some(), iter.next(), "FILE")?;
+                peers = Some(PathBuf::from(value));
+            }
+            "--listen" => {
+                let value = once(arg, listen.is_some(), iter.next(), "ADDRESS")?;
+                let has_port = value
+                    .rsplit_once(':')
+                    .is_some_and(|(host, port)| !host.is_empty() && port.parse::<u16>().is_ok());
+                if !has_port {
+                    return Err(
+                        format!("--listen is HOST:PORT, like 0.0.0.0:7701, got '{value}'").into(),
+                    );
+                }
+                listen = Some(value.clone());
+            }
+            "--name" => {
+                let value = once(arg, name.is_some(), iter.next(), "NAME")?;
+                if !link::is_name(value) {
+                    return Err(format!(
+                        "--name is made of letters, digits, '.', '_' and '-', got '{value}'"
+                    )
+                    .into());
+                }
+                name = Some(value.clone());
+            }
             "--allow-low-disk" => {
                 if options.allow_low_disk {
                     return Err("--allow-low-disk given more than once (try --help)".into());
@@ -93,6 +210,66 @@ pub fn parse(args: &[String]) -> gpu::Result<Command> {
             }
             other => positionals.push(other),
         }
+    }
+
+    let job_options_given = options != Options::default() || shard.is_some() || network.is_some();
+    let link_options_given =
+        identity.is_some() || listen.is_some() || peers.is_some() || name.is_some();
+    if let ["monitor", paths @ ..] = positionals.as_slice() {
+        if job_options_given {
+            return Err(
+                "monitor takes only --port, --dev-origin, --identity, --listen, --peers \
+                        and --name (try --help)"
+                    .into(),
+            );
+        }
+        let link = match identity {
+            Some(identity) => Some(LinkOptions {
+                identity,
+                listen,
+                peers,
+                name,
+            }),
+            None if link_options_given => {
+                return Err(
+                    "--listen, --peers and --name need --identity FILE: the key this \
+                            machine proves to the others (make one with spikke key new FILE)"
+                        .into(),
+                );
+            }
+            None => None,
+        };
+        return Ok(Command::Monitor {
+            paths: paths.iter().map(PathBuf::from).collect(),
+            port: port.unwrap_or(0),
+            dev_origin,
+            link,
+        });
+    }
+    if port.is_some() || dev_origin.is_some() || link_options_given {
+        return Err(
+            "--port, --dev-origin, --identity, --listen, --peers and --name only apply \
+                    to monitor (try --help)"
+                .into(),
+        );
+    }
+    if let ["key", action, path] = positionals.as_slice() {
+        let action = match *action {
+            "new" => KeyAction::New,
+            "show" => KeyAction::Show,
+            _ => return Err("expected key new FILE or key show FILE (try --help)".into()),
+        };
+        if job_options_given {
+            return Err("key takes no options (try --help)".into());
+        }
+        return Ok(Command::Key {
+            action,
+            path: PathBuf::from(path),
+        });
+    }
+    let creates = matches!(positionals.len(), 2 | 3);
+    if (shard.is_some() || network.is_some()) && !creates {
+        return Err("--shard and --network only apply when creating a file (try --help)".into());
     }
 
     match positionals.as_slice() {
@@ -112,16 +289,38 @@ pub fn parse(args: &[String]) -> gpu::Result<Command> {
                 );
             }
             let dimensions: Dimensions = space.parse().map_err(|err| format!("SPACE: {err}"))?;
-            let shape = Shape::try_new(dimensions, parse_count("EDGES", edges)?)?;
-            let out = PathBuf::from(positionals.get(2).copied().unwrap_or(DEFAULT_OUT));
+            let shard = shard.unwrap_or(Shard::WHOLE);
+            let edges = parse_count("EDGES", edges)?;
+            let shape = Shape::try_new_shard(dimensions, edges, shard, 0)?;
+            let out = match positionals.get(2) {
+                Some(out) => PathBuf::from(out),
+                None if shard == Shard::WHOLE => PathBuf::from(DEFAULT_OUT),
+                None => PathBuf::from(format!("graph.{}of{}.bin", shard.index(), shard.count())),
+            };
             Ok(Command::New {
                 shape,
+                network,
                 out,
                 options,
             })
         }
-        _ => Err("expected SPACE EDGES [OUT], FILE, or info (try --help)".into()),
+        _ => Err("expected SPACE EDGES [OUT], FILE, info, key, or monitor (try --help)".into()),
     }
+}
+
+/// The value of the option `flag`, which may be given once and needs a value (`what`).
+fn once<'a>(
+    flag: &str,
+    seen: bool,
+    value: Option<&'a String>,
+    what: &str,
+) -> gpu::Result<&'a String> {
+    if seen {
+        return Err(format!("{flag} given more than once (try --help)").into());
+    }
+    value
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| format!("{flag} needs a {what} (try --help)").into())
 }
 
 fn parse_count(name: &str, text: &str) -> gpu::Result<u64> {
@@ -170,9 +369,138 @@ mod tests {
             parse(&args(&["1000", "3"])).unwrap(),
             Command::New {
                 shape: shape(&[1000], 3),
+                network: None,
                 out: PathBuf::from("graph.bin"),
                 options: Options::default(),
             }
+        );
+    }
+
+    #[test]
+    fn parses_monitor_with_files_and_its_options() {
+        assert_eq!(
+            parse(&args(&["monitor"])).unwrap(),
+            Command::Monitor {
+                paths: vec![],
+                port: 0,
+                dev_origin: None,
+                link: None,
+            }
+        );
+        let got = parse(&args(&[
+            "--port",
+            "7700",
+            "monitor",
+            "a.bin",
+            "--dev-origin",
+            "http://localhost:3000/",
+            "b.bin",
+        ]))
+        .unwrap();
+        assert_eq!(
+            got,
+            Command::Monitor {
+                paths: vec![PathBuf::from("a.bin"), PathBuf::from("b.bin")],
+                port: 7700,
+                dev_origin: Some("http://localhost:3000".to_string()),
+                link: None,
+            }
+        );
+    }
+
+    #[test]
+    fn parses_shards_and_networks() {
+        let got = parse(&args(&[
+            "10x10",
+            "2",
+            "--shard",
+            "1/4",
+            "--network",
+            "00ff",
+        ]))
+        .unwrap();
+        let dimensions = Dimensions::try_new(&[10, 10]).unwrap();
+        let shard = Shard::try_new(1, 4).unwrap();
+        assert_eq!(
+            got,
+            Command::New {
+                shape: Shape::try_new_shard(dimensions, 2, shard, 0).unwrap(),
+                network: Some(0xff),
+                out: PathBuf::from("graph.1of4.bin"),
+                options: Options::default(),
+            }
+        );
+        let error = |list: &[&str]| parse(&args(list)).unwrap_err().to_string();
+        assert!(error(&["10", "2", "--shard", "4/4"]).contains("--shard: shard 4 of 4"));
+        assert!(error(&["10", "2", "--shard", "half"]).contains("a shard is K/N"));
+        assert!(error(&["10", "2", "--network", "xyz"]).contains("16 hex digits"));
+        assert!(error(&["2", "1", "--shard", "0/3"]).contains("would be empty"));
+        assert!(error(&["g.bin", "--shard", "0/2"]).contains("only apply when creating"));
+        assert!(error(&["monitor", "--shard", "0/2"]).contains("monitor takes only"));
+    }
+
+    #[test]
+    fn parses_keys_and_the_link_options_of_monitor() {
+        assert_eq!(
+            parse(&args(&["key", "new", "a.key"])).unwrap(),
+            Command::Key {
+                action: KeyAction::New,
+                path: PathBuf::from("a.key"),
+            }
+        );
+        assert_eq!(
+            parse(&args(&["key", "show", "a.key"])).unwrap(),
+            Command::Key {
+                action: KeyAction::Show,
+                path: PathBuf::from("a.key"),
+            }
+        );
+        let got = parse(&args(&[
+            "monitor",
+            "g.bin",
+            "--identity",
+            "a.key",
+            "--listen",
+            "0.0.0.0:7701",
+            "--peers",
+            "peers.txt",
+            "--name",
+            "fra",
+        ]))
+        .unwrap();
+        assert_eq!(
+            got,
+            Command::Monitor {
+                paths: vec![PathBuf::from("g.bin")],
+                port: 0,
+                dev_origin: None,
+                link: Some(LinkOptions {
+                    identity: PathBuf::from("a.key"),
+                    listen: Some("0.0.0.0:7701".to_string()),
+                    peers: Some(PathBuf::from("peers.txt")),
+                    name: Some("fra".to_string()),
+                }),
+            }
+        );
+        let error = |list: &[&str]| parse(&args(list)).unwrap_err().to_string();
+        assert!(error(&["key", "drop", "a.key"]).contains("key new FILE or key show FILE"));
+        assert!(error(&["monitor", "--listen", "0.0.0.0:7701"]).contains("need --identity"));
+        assert!(error(&["monitor", "--identity", "k", "--listen", "7701"]).contains("HOST:PORT"));
+        assert!(error(&["monitor", "--identity", "k", "--name", "a b"]).contains("--name is made"));
+        assert!(error(&["g.bin", "--identity", "k"]).contains("only apply to monitor"));
+    }
+
+    #[test]
+    fn refuses_bad_monitor_options() {
+        let error = |list: &[&str]| parse(&args(list)).unwrap_err().to_string();
+        assert!(error(&["monitor", "--port"]).contains("--port needs"));
+        assert!(error(&["monitor", "--port", "70000"]).contains("0 to 65535"));
+        assert!(error(&["monitor", "--port", "1", "--port", "2"]).contains("more than once"));
+        assert!(error(&["monitor", "--dev-origin", "localhost:3000"]).contains("needs a URL"));
+        assert!(error(&["monitor", "a.bin", "--ram-budget", "1M"]).contains("monitor takes only"));
+        assert!(error(&["a.bin", "--port", "7700"]).contains("only apply to monitor"));
+        assert!(
+            error(&["1000", "3", "--dev-origin", "http://x"]).contains("only apply to monitor")
         );
     }
 
@@ -192,6 +520,7 @@ mod tests {
             got,
             Command::New {
                 shape: shape(&[1000], 3),
+                network: None,
                 out: PathBuf::from("a.bin"),
                 options: Options {
                     ram_budget: Some(16384),
@@ -261,6 +590,7 @@ mod tests {
             parse(&args(&["64x64x16", "3", "a.bin"])).unwrap(),
             Command::New {
                 shape: shape(&[64, 64, 16], 3),
+                network: None,
                 out: PathBuf::from("a.bin"),
                 options: Options::default(),
             }
@@ -273,6 +603,7 @@ mod tests {
             parse(&args(&["10", "2", "--adapter", "intel"])).unwrap(),
             Command::New {
                 shape: shape(&[10], 2),
+                network: None,
                 out: PathBuf::from("graph.bin"),
                 options: Options {
                     adapter: Some("intel".to_string()),

@@ -4,11 +4,14 @@ import {
   buildScene,
   canOrbit,
   initialCamera,
+  isInRanges,
   MAX_ZOOM,
   MIN_ZOOM,
   panned,
   pickNeuron,
+  placeNeuron,
   sliceOf,
+  strideFor,
   zoomed,
   zoomedAt,
 } from '../scene';
@@ -132,5 +135,40 @@ describe('scene', () => {
     ];
     expect(pickNeuron(points, 27, 11, 14)).toBe(2);
     expect(pickNeuron(points, 100, 100, 14)).toBeNull();
+  });
+
+  it('spreads the drawn neurons over the whole of a space too large to draw', () => {
+    const sizes = [10, 10];
+    const matrix = projectionMatrix(2, 0);
+    const slice = sliceOf(sizes, ViewMode.Turn, [0, 0]);
+    const camera = initialCamera(sizes);
+    expect(strideFor(100, 100)).toBe(1);
+    expect(strideFor(100, 30)).toBe(4);
+    const scene = buildScene(sizes, matrix, slice, camera, 200, 200, 30);
+    const drawn = scene.map(point => point.index).sort((a, b) => a - b);
+    expect(drawn).toHaveLength(25);
+    expect(drawn[0]).toBe(0);
+    expect(drawn[24]).toBe(96);
+    // A neuron between the drawn ones can still be placed, for a selection or a target.
+    const placed = placeNeuron(sizes, matrix, camera, 200, 200, 97);
+    const neighbour = scene.find(point => point.index === 96);
+    expect(placed?.index).toBe(97);
+    expect(placed?.y).toBeCloseTo(neighbour?.y ?? Number.NaN);
+    expect(placeNeuron(sizes, matrix, camera, 200, 200, 100)).toBeNull();
+  });
+
+  it('tells which neurons are in a list of ranges', () => {
+    const ranges = [
+      { first: 10, end: 20 },
+      { first: 40, end: 41 },
+    ];
+    expect([9, 10, 19, 20, 40, 41].map(index => isInRanges(ranges, index))).toEqual([
+      false,
+      true,
+      true,
+      false,
+      true,
+      false,
+    ]);
   });
 });

@@ -70,6 +70,8 @@ export function synapseFrom(index: number, edgesPerNode: number): number {
 /** Cuts a byte range into records of `size` bytes; a trailing partial record is dropped. */
 export function splitRecords(bytes: number[], size: number): number[][] {
   const records: number[][] = [];
+  // A section without records (inboxes of a file, with 0 channels) has nothing to cut.
+  if (size <= 0) return records;
   for (let at = 0; at + size <= bytes.length; at += size) records.push(bytes.slice(at, at + size));
   return records;
 }

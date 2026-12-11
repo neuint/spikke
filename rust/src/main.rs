@@ -3,6 +3,7 @@
 //!
 //!   cargo run --release -- info                # list adapters
 //!   cargo run --release -- SPACE EDGES [OUT]   # new graph, e.g. 64x64x16 3; EDGES per node
+//!   cargo run --release -- monitor PATH…       # web page over graph files
 //!   cargo run --release -- --help              # all options
 
 mod chunk_processor;
@@ -10,13 +11,18 @@ mod cli;
 mod format;
 mod gpu;
 mod graph_file;
+mod identity;
 mod interrupt;
+mod link;
+mod monitor;
+mod monitor_server;
 mod plan;
 mod progress;
 mod run;
 #[cfg(test)]
 mod shader_tests;
 mod system;
+mod web_assets;
 
 use std::process::ExitCode;
 

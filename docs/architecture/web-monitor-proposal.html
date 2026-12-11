@@ -323,7 +323,7 @@ if (cell != NOT_IN_VIEW &amp;&amp; result.output != 0u) {
 
 <table>
   <tr><th style="width:18%">What</th><th style="width:22%">Record</th><th style="width:26%">Addressed by</th><th>Read from</th></tr>
-  <tr><td><b>Header</b></td><td>64 bytes</td><td>—</td><td>The file.</td></tr>
+  <tr><td><b>Header</b></td><td>80 bytes</td><td>—</td><td>The file.</td></tr>
   <tr><td><b>Neurons</b></td><td>17 B: version, 16 info</td><td>Index, position, or a box of the space</td><td><code>gpu</code> tier: GPU buffer. <code>ram</code> tier: host memory. <code>file</code> tier: the file.</td></tr>
   <tr><td><b>Synapses</b></td><td>16 B: version, to (10), 5 info</td><td>Neuron and number, or a range; "from" follows from the index</td><td>The same three places. They don't change during a run in version 3, so the file is always right.</td></tr>
   <tr><td><b>Inboxes</b></td><td>4 B × <code>CHANNELS</code></td><td>Neuron index or position</td><td>Always the GPU: they live there for the whole run.</td></tr>
@@ -367,8 +367,14 @@ spikke monitor --port 7700          # default: a free port; the link is printed 
 
 <h2>7. Safety and cost</h2>
 <ul>
-  <li><b>Local only.</b> The server binds <code>127.0.0.1</code> and nothing else. To look from another computer,
-    forward the port over SSH.</li>
+  <li><b>The page is local only.</b> The server that the browser talks to binds <code>127.0.0.1</code> and nothing
+    else. To look from another computer, forward the port over SSH.</li>
+  <li><b>Machines are linked, not centralised</b> (built). A monitor started with a key
+    (<code>spikke key new</code>, <code>--identity</code>) and a peers file lists the files of the other
+    monitors next to its own and passes on requests for their bytes, so the page shows a whole network whose
+    shards are on different machines. The link is TLS 1.3 with both ends proving an Ed25519 key that the
+    other lists; every machine runs the same program and any of them shows all it can reach. A peer is
+    answered about a machine's own files only, so no request is passed on twice.</li>
   <li><b>A token in the link.</b> Other programs and web pages on the machine can reach a local port; without the
     token every request is refused. The page also refuses requests whose origin isn't itself.</li>
   <li><b>Read-only.</b> No request changes a file, a replica or a run. The monitor opens files read-only and takes
@@ -413,7 +419,7 @@ spikke monitor --port 7700          # default: a free port; the link is printed 
 <h2>10. Questions that change the design</h2>
 <table>
   <tr><th style="width:4%">#</th><th style="width:42%">Question</th><th>What depends on it</th></tr>
-  <tr><td>1</td><td>Is <b>this machine only</b> enough, or do you want one page for all your machines?</td><td>One page for several machines means monitors that talk to each other, with the keys and TLS of the replica protocol. Proposed: local only, SSH forwarding for the rest.</td></tr>
+  <tr><td>1</td><td>Is <b>this machine only</b> enough, or do you want one page for all your machines?</td><td><b>Answered: the whole network, and not centralised.</b> Built as linked monitors (section 7): keys and TLS as in the replica protocol, every monitor an equal.</td></tr>
   <tr><td>2</td><td>Do "inputs and outputs" mean the <b>inboxes and outputs of neurons</b>, or data fed into and read out of the whole network?</td><td>The second needs the external-input design that is still open in the replica proposal.</td></tr>
   <tr><td>3</td><td>Must the picture follow <b>every tick</b>, or is a few pictures per second enough?</td><td>Every tick means a read-back per tick and a slower run while watching. A "step one tick at a time" mode is a control action, which the first version leaves out.</td></tr>
   <tr><td>4</td><td>Should the info bytes be shown <b>by field name</b>?</td><td>Then a model needs a field description next to its code, and the file should record its hash.</td></tr>

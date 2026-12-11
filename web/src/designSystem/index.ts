@@ -2,6 +2,7 @@
 // library is named in one place, next to the tokens the app's own layout uses.
 export type { TabItem, TableColumn } from '@neuint/system-ui';
 export {
+  Alert,
   Badge,
   Button,
   ButtonGroup,

@@ -10,7 +10,7 @@ import {
   synapseFrom,
 } from '@domain/record';
 import type { Replica } from '@domain/replica';
-import { formatPosition, indexOf, isInside, nodeCount, positionOf } from '@domain/space';
+import { formatPosition, indexOf, isInside, positionOf } from '@domain/space';
 import { toHex } from '@shared/utils';
 import { SECTION_SOURCES } from '../constants';
 
@@ -21,14 +21,27 @@ export type DescriptionRow = {
   neuronIndex?: number;
 };
 
-/** Everything that can be said about one record: what is stored and what follows from its index. */
+/**
+ * Everything that can be said about one record: what is stored and what follows from its index.
+ * `index` counts within the replica's own section; the replica holds a part of the network, so
+ * the neuron a record belongs to is further into the space by the part's first neuron.
+ */
 export function describeRecord(
   replica: Replica,
   section: Section,
   index: number,
   record: number[],
 ): DescriptionRow[] {
-  const { sizes, edgesPerNode } = replica;
+  const { sizes, edgesPerNode, firstNode } = replica;
+  const shardRows: DescriptionRow[] =
+    replica.shardCount > 1
+      ? [
+          {
+            label: 'Record in this part',
+            value: `${index} of shard ${replica.shard} on ${replica.machine}`,
+          },
+        ]
+      : [];
   const rows: DescriptionRow[] = [];
   const neuronRow = (label: string, neuron: number): DescriptionRow => ({
     label,
@@ -39,10 +52,11 @@ export function describeRecord(
     case Section.Neurons: {
       const neuron = decodeNeuron(record);
       rows.push(
-        { label: 'Neuron index', value: String(index) },
+        { label: 'Neuron index', value: String(firstNode + index) },
+        ...shardRows,
         {
           label: 'Position (from the index)',
-          value: formatPosition(sizes, positionOf(sizes, index)),
+          value: formatPosition(sizes, positionOf(sizes, firstNode + index)),
         },
         { label: 'File offset', value: String(neuronFileOffset(index)) },
         { label: 'Version', value: String(neuron.version) },
@@ -56,10 +70,11 @@ export function describeRecord(
     case Section.Synapses: {
       const synapse = decodeSynapse(record);
       rows.push(
-        { label: 'Synapse index', value: String(index) },
-        neuronRow(`From (index ÷ ${edgesPerNode})`, synapseFrom(index, edgesPerNode)),
+        { label: 'Synapse index', value: String(firstNode * edgesPerNode + index) },
+        ...shardRows,
+        neuronRow(`From (index ÷ ${edgesPerNode})`, firstNode + synapseFrom(index, edgesPerNode)),
         { label: 'Number within the neuron', value: String(index % edgesPerNode) },
-        { label: 'File offset', value: String(synapseFileOffset(nodeCount(sizes), index)) },
+        { label: 'File offset', value: String(synapseFileOffset(replica.nodeCount, index)) },
         { label: 'Version', value: String(synapse.version) },
       );
       rows.push(
@@ -71,7 +86,7 @@ export function describeRecord(
       break;
     }
     case Section.Inboxes: {
-      rows.push(neuronRow('Inbox of', index));
+      rows.push(neuronRow('Inbox of', firstNode + index));
       for (let at = 0; at < record.length; at += INBOX_CHANNEL_BYTES) {
         rows.push({
           label: `Channel ${at / INBOX_CHANNEL_BYTES} (i32)`,
@@ -83,7 +98,7 @@ export function describeRecord(
     case Section.Outputs: {
       const output = readU32(record, 0);
       rows.push(
-        neuronRow('Output of', index),
+        neuronRow('Output of', firstNode + index),
         { label: 'Output (u32)', value: String(output) },
         { label: 'Sends signals this tick', value: output === 0 ? 'no' : 'yes' },
       );

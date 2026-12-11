@@ -5,3 +5,5 @@
 /web/.vitest
 /web/.env
 /target
+/web/.env.development.local
+/web/.env.local

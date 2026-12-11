@@ -1,5 +1,5 @@
 import { Fallback, PageLayout } from '@core';
-import { Card } from '@ds';
+import { Alert, Card } from '@ds';
 import { HexView, RangeControls, RecordDetail } from '@features/byteInspector';
 import type { FC } from 'react';
 import * as styles from './Bytes.css';
@@ -17,7 +17,7 @@ export const Bytes: FC = () => {
   }
   return (
     <PageLayout>
-      <Card title={`${page.replica.name} · ${page.records.length} records × ${page.size} bytes`}>
+      <Card title={`${page.title} · ${page.records.length} records × ${page.size} bytes`}>
         <RangeControls
           section={page.section}
           first={page.first}
@@ -25,6 +25,11 @@ export const Bytes: FC = () => {
           onSection={page.onSection}
           onRange={page.onRange}
         />
+        {page.problem && (
+          <Alert type="warning" title="Nothing to show">
+            {page.problem}
+          </Alert>
+        )}
         <div className={styles.grid}>
           <HexView
             records={page.records}

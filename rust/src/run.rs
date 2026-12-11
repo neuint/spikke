@@ -8,11 +8,13 @@ use std::path::Path;
 use std::time::Instant;
 
 use crate::chunk_processor::ChunkProcessor;
-use crate::cli::{Command, Options};
-use crate::format::{EDGE_BYTES, NODE_BYTES, Shape, Status};
+use crate::cli::{Command, KeyAction, Options};
+use crate::format::{EDGE_BYTES, NODE_BYTES, Shape, Shard, Status};
 use crate::gpu::{self, Gpu};
 use crate::graph_file::{GraphFile, Section};
+use crate::identity::Identity;
 use crate::interrupt::Interrupt;
+use crate::monitor_server;
 use crate::plan::{self, Budgets, Plan, Tier};
 use crate::progress::{self, Phase, Progress};
 use crate::system;
@@ -26,27 +28,75 @@ pub fn run(command: Command) -> gpu::Result<()> {
         }
         Command::Info => gpu::print_adapters(),
         Command::New {
-            shape,
+            mut shape,
+            network,
             out,
             options,
-        } => create(shape, &out, &options),
+        } => {
+            shape.network = match network {
+                Some(network) => network,
+                None => system::random_u64()?,
+            };
+            create(shape, &out, &options)
+        }
         Command::Process { path, options } => process_in_place(&path, &options),
+        Command::Monitor {
+            paths,
+            port,
+            dev_origin,
+            link,
+        } => monitor_server::serve(&paths, port, dev_origin, link.as_ref()),
+        Command::Key { action, path } => key(action, &path),
     }
+}
+
+/// Makes a key pair in `path`, or reads the one there, and prints its public key: the line the
+/// other machines put in their peers files.
+fn key(action: KeyAction, path: &Path) -> gpu::Result<()> {
+    let identity = match action {
+        KeyAction::New => Identity::create(path)?,
+        KeyAction::Show => Identity::load(path)?,
+    };
+    if action == KeyAction::New {
+        println!(
+            "wrote {}: keep it secret, it is this machine's identity",
+            path.display()
+        );
+    }
+    println!("{}", identity.public_key());
+    Ok(())
 }
 
 fn print_usage() {
     println!(
         "\
-usage: spikke SPACE EDGES [OUT] [--ram-budget SIZE] [--gpu-budget SIZE] [--adapter NAME]
+usage: spikke SPACE EDGES [OUT] [--shard K/N] [--network ID] [--ram-budget SIZE]
+                                [--gpu-budget SIZE] [--adapter NAME]
        spikke PATH [--ram-budget SIZE] [--gpu-budget SIZE] [--adapter NAME]
                    [--allow-low-disk]
        spikke info
+       spikke key new FILE | spikke key show FILE
+       spikke monitor [PATH…] [--port NUMBER] [--dev-origin URL]
+                      [--identity FILE [--listen ADDRESS] [--peers FILE] [--name NAME]]
 
   SPACE EDGES [OUT]  create the graph file OUT (default graph.bin) with a node at
                      every point of SPACE and EDGES edges per node, and process
                      every node; refuses an OUT that already exists
   PATH               process an existing graph file in place
   info               list the WebGPU adapters
+  key new FILE       make this machine's key pair in the new file FILE and print its
+                     public key, for the peers files of the other machines
+  key show FILE      print the public key of FILE again
+  monitor [PATH…]    serve a web page on 127.0.0.1 that shows the graph files PATH…:
+                     their space, and any range of nodes and edges as bytes; it
+                     only reads, and prints the link to open; with --identity it
+                     also shows the files of the monitors in --peers, so the parts
+                     of a network on different machines appear as one
+
+  --shard K/N        create only part K of N of the network (numbered from 0): the
+                     file holds that run of nodes; default 0/1, all of it
+  --network ID       the network the new file is a part of: the id printed when
+                     its first part was created; default: a new network
 
   --ram-budget SIZE  host memory to use (default: half of the RAM)
   --gpu-budget SIZE  GPU memory per chunk (default: the GPU's largest buffer; on
@@ -55,11 +105,21 @@ usage: spikke SPACE EDGES [OUT] [--ram-budget SIZE] [--gpu-budget SIZE] [--adapt
                      case); default: the high-performance one
   --allow-low-disk   overwrite PATH even when the free disk space is less than its
                      size (macOS snapshots can keep the old blocks)
+  --port NUMBER      monitor: the port to listen on (default: any free port)
+  --dev-origin URL   monitor: also let pages of URL read the answers, for the web
+                     application's development server (http://localhost:3000)
+  --identity FILE    monitor: this machine's key pair (see key new), which it
+                     proves to the other machines over TLS
+  --listen ADDRESS   monitor: accept the other machines on HOST:PORT, such as
+                     0.0.0.0:7701; they must prove a key listed in --peers
+  --peers FILE       monitor: the other machines, one per line as NAME ADDRESS KEY
+  --name NAME        monitor: what this machine's own files are listed under
+                     (default: local)
 
 SPACE is the size of each dimension, 1 to 5 of them joined by 'x', each at most
 65536: 1000 is a line of 1000 nodes, 64x64x16 a 64 × 64 × 16 grid.
 SIZE is bytes or a number with a K, M or G suffix (powers of 1024). A node takes
-{NODE_BYTES} bytes and an edge {EDGE_BYTES} bytes, after a 64-byte header. Graphs that don't fit
+{NODE_BYTES} bytes and an edge {EDGE_BYTES} bytes, after an 80-byte header. Graphs that don't fit
 the budgets are streamed through the GPU in chunks, from RAM or from the file."
     );
 }
@@ -133,6 +193,18 @@ impl Setup {
             shape.edges_per_node,
             progress::human_bytes(shape.total_bytes())
         );
+        if shape.shard == Shard::WHOLE {
+            println!("network {:016x}", shape.network);
+        } else {
+            println!(
+                "network {:016x}, shard {}: nodes {}..{} of {}",
+                shape.network,
+                shape.shard,
+                shape.first_node,
+                shape.first_node + shape.nodes,
+                shape.dimensions.node_count()
+            );
+        }
         println!(
             "tier: {} (RAM budget {}, GPU budget {}), {} per chunk, {} chunks",
             self.plan.tier,
@@ -648,7 +720,7 @@ mod tests {
         assert_eq!(outcome, Outcome::Finished);
         let bytes = fs::read(&path).expect("read");
         let edge_offset = to_usize(shape.edge_section_offset());
-        assert!(bytes[64..edge_offset] == nodes[..], "node section differs");
+        assert!(bytes[80..edge_offset] == nodes[..], "node section differs");
         assert!(bytes[edge_offset..] == edges[..], "edge section differs");
     }
 
@@ -695,6 +767,9 @@ mod tests {
         let read = read_slices(&file, Section::Nodes, 0, &mut back, 5, None, &interrupt);
         assert_eq!(read.expect("read"), Transfer::Stopped);
         let bytes = fs::read(&path).expect("read file");
-        assert!(bytes[64..87].iter().all(|&b| b == 0), "a slice was written");
+        assert!(
+            bytes[80..103].iter().all(|&b| b == 0),
+            "a slice was written"
+        );
     }
 }

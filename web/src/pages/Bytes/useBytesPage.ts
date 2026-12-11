@@ -1,5 +1,7 @@
 import { useAppDispatch, useAppSelector } from '@core';
+import { partHolding } from '@domain/network';
 import { recordBytes, recordFields, Section, splitRecords } from '@domain/record';
+import { type Replica, replicaKey } from '@domain/replica';
 import {
   describeRecord,
   openRecord,
@@ -10,17 +12,29 @@ import {
 } from '@features/byteInspector';
 import { useSelectedReplica } from '@features/listReplicas';
 import { useGetBytesQuery } from '@features/readBytes';
+import { errorMessage } from '@shared/utils';
 import { useMemo } from 'react';
+
+/** What the records on the page are read from: the file, and the part of the network it is. */
+function titleOf(replica: Replica): string {
+  if (replica.shardCount <= 1) return replica.name;
+  const end = replica.firstNode + replica.nodeCount;
+  return `${replica.name} on ${replica.machine} · shard ${replica.shard} of ${replica.shardCount}, neurons ${replica.firstNode}–${end - 1}`;
+}
 
 export function useBytesPage() {
   const dispatch = useAppDispatch();
   const { section, first, count, selected } = useAppSelector(selectByteInspector);
-  const { replica } = useSelectedReplica();
+  const { replica, network, select } = useSelectedReplica();
   const channels = replica?.channels ?? 1;
   const size = recordBytes(section, channels);
 
-  const { data: bytes = [], isFetching } = useGetBytesQuery(
-    { replicaName: replica?.name ?? '', section, first, count },
+  const {
+    currentData: bytes = [],
+    isFetching,
+    error,
+  } = useGetBytesQuery(
+    { machine: replica?.machine ?? '', replicaName: replica?.name ?? '', section, first, count },
     { skip: !replica },
   );
   const records = useMemo(() => splitRecords(bytes, size), [bytes, size]);
@@ -34,6 +48,7 @@ export function useBytesPage() {
 
   return {
     replica,
+    title: replica ? titleOf(replica) : '',
     section,
     first,
     count,
@@ -43,9 +58,18 @@ export function useBytesPage() {
     rows,
     size,
     isFetching,
+    // A file that can't be read at all, or this request refused (a file has no inboxes).
+    problem: replica?.error ?? errorMessage(error),
     onSection: (next: Section) => dispatch(setSection(next)),
     onRange: (range: { first: number; count: number }) => dispatch(setRange(range)),
     onSelect: (index: number) => dispatch(selectRecord(index)),
-    onOpenNeuron: (index: number) => dispatch(openRecord({ section: Section.Neurons, index })),
+    // A neuron is named by its place in the whole network: it is opened in the part that holds
+    // it, which may be another file on another machine. A neuron nobody holds can't be opened.
+    onOpenNeuron: (neuron: number) => {
+      const part = network ? partHolding(network, neuron) : replica;
+      if (!part) return;
+      if (replica && replicaKey(part) !== replicaKey(replica)) select(replicaKey(part));
+      dispatch(openRecord({ section: Section.Neurons, index: neuron - part.firstNode }));
+    },
   };
 }

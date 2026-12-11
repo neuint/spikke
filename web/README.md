@@ -1,21 +1,38 @@
 # spikke web
 
-The page that `spikke monitor` will serve: the replicas on this machine and their traffic, the
-network drawn in its space (4 and 5 dimensions projected into 3), and any range of neurons,
+The page that `spikke monitor` serves: the machines the monitor reaches, the networks their
+files make up, the replicas with their traffic, a whole network drawn in its space (4 and 5
+dimensions projected into 3) whichever machines hold its shards, and any range of neurons,
 synapses, inboxes and outputs as bytes. Design: `../docs/architecture/web-monitor-proposal.html`.
 
-**The monitor does not exist yet.** Without `PUBLIC_MONITOR_URL` the page answers its own requests
-from generated example data, so every screen can be used and developed now. The requests have the
-paths the monitor will serve; pointing the page at a real monitor is one environment variable.
+The production build is embedded in the `spikke` binary and served by `spikke monitor PATH…`,
+which answers its requests from graph files. Running replicas, traffic, inboxes and outputs are
+not built in spikke yet, so with a real monitor those parts are empty; the example data shows
+what they will look like.
 
 ```bash
 npm install
-npm start            # dev server on example data
-npm run build        # production build into build/
+npm start            # dev server on generated example data
+npm run build        # production build into build/; then rebuild spikke to embed it
 npm test
 npm run check        # lint and format check
 npm run typecheck
-cp .env.template .env   # then set PUBLIC_MONITOR_URL to use a real monitor
+```
+
+`PUBLIC_MONITOR_URL` picks where the answers come from:
+
+| Value                   | Answers from                    | Used by                                     |
+| ----------------------- | ------------------------------- | ------------------------------------------- |
+| empty                   | the server that served the page | the production build                        |
+| `mock`                  | generated example data          | `npm start` (`.env.development`), the tests |
+| `http://127.0.0.1:7700` | that monitor                    | development against real files              |
+
+To develop against real files:
+
+```bash
+(cd ../rust && cargo run --release -- monitor g.bin --port 7700 --dev-origin http://localhost:3000)
+echo 'PUBLIC_MONITOR_URL=http://127.0.0.1:7700' > .env.development.local
+npm start            # then open http://localhost:3000/?token=<the token the monitor printed>
 ```
 
 ## Structure
@@ -47,3 +64,4 @@ TypeScript with no React. `domain/record/constants` repeats the record layout of
   spaces and WebGPU drawing are in the proposal, not in the code.
 - Traffic per message type, signal batches and the side-by-side compare of two replicas.
 - Live updates use polling once a second; the proposal's event stream replaces it.
+- The header of a file as bytes, and the view of a file whose status says "being written".

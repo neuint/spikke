@@ -10,6 +10,9 @@ Two applications in one repository:
   below is about it; run every `cargo` command from `rust/`.
 - `web/`: the monitor's web page (React, TypeScript, Rsbuild). See "Web application" at the end.
 - `docs/architecture/`: the proposals (HTML). `architecture-overview.html` joins them.
+- `docs/guide.html`: the interactive guide to everything that is built, from the space down to
+  the shader. Its calculators repeat the rules of `format.rs`, `plan.rs` and `gpu.rs` in
+  JavaScript: change them together.
 
 ## Project
 
@@ -23,8 +26,9 @@ A graph's nodes live in a space of up to 5 dimensions (sizes up to 65 536, `SPAC
 A node record is 17 bytes (version byte + 16 info bytes) and an edge record 16 bytes (version
 byte + "to", the target's position as 5 × u16, + 5 info bytes), `EDGES` per node. Positions and
 an edge's "from" aren't stored: they follow from the record's index. All in one binary graph file
-(format v2: 64-byte header with the dimension sizes, then the node and edge sections; see
-README).
+(format v3: 80-byte header with the dimension sizes, the shard and the network id, then the node
+and edge sections; see README). A file holds one shard of a network: a run of consecutive nodes,
+`Shape::first_node` on; record `r` of the file is node `first_node + r`.
 `spikke SPACE EDGES [OUT]` creates a graph file; `spikke PATH` processes one in place. Chunks of
 consecutive nodes are streamed through the GPU from RAM (`gpu`/`ram` tiers) or from the file
 (`file` tier), as planned from the GPU limits and the RAM and GPU budgets.
@@ -50,6 +54,16 @@ consecutive nodes are streamed through the GPU from RAM (`gpu`/`ram` tiers) or f
 - `rust/src/chunk_processor.rs`: GPU step for one chunk (upload, dispatch, read back, check).
 - `rust/src/gpu.rs`: shared host code (adapter and device pick, pipeline build with
   shader diagnostics, buffer helpers, timed dispatch).
+- `rust/src/monitor.rs`: what `spikke monitor` answers, as a function from request to
+  response: the embedded page, the file list, byte ranges; the token, `Host` and `Origin` checks;
+  the peers' files and requests passed on to them (through the `Peers` trait, faked in tests).
+- `rust/src/monitor_server.rs`: the monitor's HTTP loop (`tiny_http`, one thread) and the token;
+  with `--identity`, the socket peers connect to (a thread per connection).
+- `rust/src/identity.rs`: a machine's Ed25519 key pair (`spikke key new`) and public keys.
+- `rust/src/link.rs`: the encrypted link between machines: TLS 1.3 (`rustls`) where each side
+  accepts only the keys of its peers file, carrying one `GET` and its answer per connection.
+- `rust/src/web_assets.rs`: the web build embedded by `build.rs` from `web/build`, and the page
+  served without one.
 - `rust/src/shader_tests.rs`: GPU tests of the `navigate.wesl` helpers, each through one entry point
   of `navigate_test.wesl`, compared with the host's computation.
 - `rust/src/system.rs`: total RAM and free disk space.
@@ -75,6 +89,9 @@ cargo run --release -- info             # list WebGPU adapters
 cargo run --release -- 64x64x16 3 g.bin # new graph: a 64 × 64 × 16 space, 3 edges per node
 cargo run --release -- g.bin            # process g.bin in place
 cargo run --release -- g.bin --adapter intel   # on the adapter whose info line contains "intel"
+cargo run --release -- 64x64x16 3 part.bin --shard 0/2   # only the first half of that network
+cargo run --release -- monitor g.bin    # web page over graph files; needs web/build to show the page
+cargo run --release -- key new a.key    # a key pair, to link monitors on different machines
 cargo test --release                    # needs a GPU adapter
 cargo fmt
 cargo clippy --release --all-targets -- -D warnings
@@ -245,9 +262,23 @@ read the source for the reasoning.
 
 ## Web application
 
-`web/` is the page `spikke monitor` will serve (see `docs/architecture/web-monitor-proposal.html`).
-The monitor doesn't exist yet: without `PUBLIC_MONITOR_URL` the page answers its own requests from
-generated example data (`src/core/api/mockBaseQuery.ts`), with the same paths the monitor will have.
+`web/` is the page `spikke monitor` serves (see `docs/architecture/web-monitor-proposal.html`).
+`rust/build.rs` embeds `web/build` in the binary, so after a change to the page run
+`npm run build` and then build spikke again. `PUBLIC_MONITOR_URL` picks the data source: empty
+(the production build) asks the server that served the page; `mock` (the default of `npm start`
+and of the tests) answers from generated example data (`src/core/api/mockBaseQuery.ts`); a URL
+asks that monitor, which must be started with `--dev-origin`. The request paths and answer shapes
+of `mockBaseQuery.ts` and `rust/src/monitor.rs` must stay the same.
+
+The monitor only reads, and must stay that way: no request may change a file or a run. It never
+holds a file lock between requests.
+
+The browser's side of the monitor stays on `127.0.0.1` behind the token. Machines reach each
+other only over the link (`link.rs`): never add a second way in, and never let a peer's answer
+reach the browser as anything but JSON or bytes. Monitors are equals: a peer is answered about
+this machine's own files only (`/peer/…`), so a request is never passed on twice. The page puts
+the shards of a network together (`domain/network`); a record index in a request counts within
+one file, a neuron index on the page within the whole network.
 
 ```bash
 cd web
@@ -269,7 +300,7 @@ Layers in `web/src`, each allowed to import only from those listed:
 - `features/`: one capability each (`api/`, `store/`, `components/`, `hooks/`, `utils/`,
   `constants/`, `index.ts` as the public API). Imports domain, shared, core, design system. A
   feature doesn't import another feature; the page connects them.
-- `domain/`: entities and pure logic (`space`, `record`, `replica`, `traffic`), no React. Imports
+- `domain/`: entities and pure logic (`space`, `record`, `replica`, `network`, `traffic`), no React. Imports
   shared and core. `domain/record/constants` must match `rust/src/format.rs`.
 - `designSystem/`: the components of `@neuint/system-ui`, re-exported as `@ds`, and the tokens
   (its palette) for the app's own layout. Import components from `@ds`, never from the package.

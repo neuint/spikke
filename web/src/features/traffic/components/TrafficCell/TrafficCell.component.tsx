@@ -7,12 +7,17 @@ import { SPARKLINE_HEIGHT, SPARKLINE_WIDTH, TRAFFIC_POLLING_INTERVAL } from '../
 import * as styles from './TrafficCell.css';
 
 export type TrafficCellProps = {
+  /** The machine that holds the replica. */
+  machine: string;
   replicaName: string;
 };
 
 /** In and out rates of one replica with the last 30 seconds as two lines. */
-export const TrafficCell: FC<TrafficCellProps> = ({ replicaName }) => {
-  const { data } = useGetTrafficQuery(replicaName, { pollingInterval: TRAFFIC_POLLING_INTERVAL });
+export const TrafficCell: FC<TrafficCellProps> = ({ machine, replicaName }) => {
+  const { data } = useGetTrafficQuery(
+    { machine, replicaName },
+    { pollingInterval: TRAFFIC_POLLING_INTERVAL },
+  );
   const samples = data?.samples ?? [];
   const last = lastSample(samples);
   if (!last) return null;

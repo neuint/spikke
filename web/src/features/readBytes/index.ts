@@ -1,2 +1,2 @@
-export { useGetBytesQuery } from './api/bytes.api';
-export type { BytesRequest } from './types';
+export { useGetBytesQuery, useGetStitchedBytesQuery } from './api/bytes.api';
+export type { BytesRequest, StitchedPiece, StitchedRequest } from './types';

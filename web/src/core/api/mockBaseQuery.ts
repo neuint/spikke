@@ -1,13 +1,18 @@
 import type { BaseQueryFn } from '@reduxjs/toolkit/query';
 
-// Stands in for `spikke monitor` until it exists: the same requests, answered with generated data.
+// Stands in for `spikke monitor`: the same requests, answered with generated data.
 // Core must not import from other layers, so the few record sizes it needs are repeated here.
 const NODE_BYTES = 17;
 const EDGE_BYTES = 16;
 
 type MockReplica = {
   name: string;
+  machine: string;
+  network: string;
   shard: number;
+  shardCount: number;
+  firstNode: number;
+  nodeCount: number;
   file: string;
   tier: string;
   adapter: string;
@@ -17,47 +22,111 @@ type MockReplica = {
   sizes: number[];
   edgesPerNode: number;
   channels: number;
+  error: string | null;
+};
+
+// Three machines, as the monitor on `fra` sees them: itself, a peer that answers and one that
+// doesn't. They hold a running network in two parts, a network in three parts of which the
+// middle one is on the machine that doesn't answer, and a whole network in one file.
+const MACHINES = [
+  { name: 'fra', address: '', key: `ed25519:${'3fa9c2'.repeat(10)}0b17`, local: true },
+  { name: 'iad', address: 'iad.example.net:7701', key: `ed25519:${'71d0e4'.repeat(10)}9c2e` },
+  {
+    name: 'sgp',
+    address: 'sgp.example.net:7701',
+    key: `ed25519:${'b8425a'.repeat(10)}66f0`,
+    error: 'sgp.example.net:7701: connection refused',
+  },
+].map(machine => ({
+  local: false,
+  error: null,
+  ...machine,
+  reachable: !('error' in machine),
+}));
+
+const RUNNING = {
+  network: '000000000000a11c',
+  shardCount: 2,
+  nodeCount: 450,
+  adapter: 'example GPU',
+  tick: 18233,
+  running: true,
+  sizes: [5, 5, 4, 3, 3],
+  edgesPerNode: 3,
+  channels: 1,
+  error: null,
+};
+
+const STORED = {
+  tier: '',
+  adapter: '',
+  tick: 0,
+  state: 'not_running',
+  running: false,
+  channels: 1,
+  error: null,
 };
 
 const REPLICAS: MockReplica[] = [
   {
+    ...RUNNING,
     name: '0a',
+    machine: 'fra',
     shard: 0,
+    firstNode: 0,
     file: 'net.0of2.bin',
     tier: 'gpu',
-    adapter: 'example GPU',
-    tick: 18233,
     state: 'computing',
-    running: true,
-    sizes: [5, 5, 4, 3, 3],
-    edgesPerNode: 3,
-    channels: 1,
   },
   {
+    ...RUNNING,
     name: '1a',
+    machine: 'iad',
     shard: 1,
+    firstNode: 450,
     file: 'net.1of2.bin',
     tier: 'file',
-    adapter: 'example GPU',
-    tick: 18233,
     state: 'voted',
-    running: true,
-    sizes: [8, 8, 6],
-    edgesPerNode: 3,
-    channels: 2,
   },
   {
-    name: 'old.bin',
+    ...STORED,
+    name: 'cortex.0of3.bin',
+    machine: 'fra',
+    network: '0000000000c027e8',
     shard: 0,
+    shardCount: 3,
+    firstNode: 0,
+    nodeCount: 128,
+    file: 'cortex.0of3.bin',
+    sizes: [8, 8, 6],
+    edgesPerNode: 3,
+  },
+  {
+    ...STORED,
+    name: 'cortex.2of3.bin',
+    machine: 'iad',
+    network: '0000000000c027e8',
+    shard: 2,
+    shardCount: 3,
+    firstNode: 256,
+    nodeCount: 128,
+    file: 'cortex.2of3.bin',
+    sizes: [8, 8, 6],
+    edgesPerNode: 3,
+  },
+  {
+    ...STORED,
+    name: 'old.bin',
+    machine: 'fra',
+    network: '0000000000000d01',
+    shard: 0,
+    shardCount: 1,
+    firstNode: 0,
+    nodeCount: 140,
     file: 'old.bin',
-    tier: '',
-    adapter: '',
     tick: 9000,
-    state: 'not_running',
-    running: false,
     sizes: [14, 10],
     edgesPerNode: 2,
-    channels: 1,
   },
 ];
 
@@ -81,7 +150,11 @@ function nodeCount(replica: MockReplica): number {
   return replica.sizes.reduce((total, size) => total * size, 1);
 }
 
-function recordBytes(replica: MockReplica, section: string, index: number): number[] {
+// `record` counts within the replica's own section; the data is generated from the record's
+// place in the whole network, so the parts of a network fit together.
+function recordBytes(replica: MockReplica, section: string, record: number): number[] {
+  const perNeuron = section === 'synapses' ? replica.edgesPerNode : 1;
+  const index = replica.firstNode * perNeuron + record;
   const tick = replica.tick + Math.floor((Date.now() - startedAt) / 1000);
   if (section === 'neurons') {
     const bytes = [1];
@@ -132,9 +205,12 @@ function traffic(replica: MockReplica) {
   return { samples, peers: replica.running ? peers : [] };
 }
 
-export const mockBaseQuery: BaseQueryFn<string> = async url => {
+export const mockBaseQuery: BaseQueryFn<string | { url: string }> = async request => {
+  const url = typeof request === 'string' ? request : request.url;
   const [path, query = ''] = url.split('?');
   const parts = path.split('/').filter(Boolean);
+  const params = new URLSearchParams(query);
+  if (parts.length === 1 && parts[0] === 'machines') return { data: MACHINES };
   if (parts.length === 1 && parts[0] === 'replicas') {
     const seconds = Math.floor((Date.now() - startedAt) / 1000);
     return {
@@ -144,16 +220,24 @@ export const mockBaseQuery: BaseQueryFn<string> = async url => {
       })),
     };
   }
-  const replica = REPLICAS.find(candidate => candidate.name === decodeURIComponent(parts[1] ?? ''));
+  const name = decodeURIComponent(parts[1] ?? '');
+  const machine = params.get('machine') ?? 'fra';
+  const replica = REPLICAS.find(
+    candidate => candidate.name === name && candidate.machine === machine,
+  );
   if (parts[0] !== 'replicas' || !replica) {
     return { error: { status: 404, data: `unknown path ${path}` } };
   }
   if (parts[2] === 'traffic') return { data: traffic(replica) };
   if (parts[2] === 'bytes') {
-    const params = new URLSearchParams(query);
     const section = params.get('section') ?? 'neurons';
     const first = Number(params.get('first') ?? 0);
-    const count = Number(params.get('count') ?? 0);
+    const perNeuron = section === 'synapses' ? replica.edgesPerNode : 1;
+    // As the monitor does: records past the end of the part are left out.
+    const count = Math.min(
+      Number(params.get('count') ?? 0),
+      Math.max(0, replica.nodeCount * perNeuron - first),
+    );
     const bytes: number[] = [];
     for (let i = 0; i < count; i++) bytes.push(...recordBytes(replica, section, first + i));
     return { data: bytes };

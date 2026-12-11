@@ -4,7 +4,12 @@ import { ReplicaTable } from '../ReplicaTable.component';
 
 const REPLICA: Replica = {
   name: '0a',
+  machine: 'fra',
+  network: '00000000000000ab',
   shard: 0,
+  shardCount: 2,
+  firstNode: 0,
+  nodeCount: 500,
   file: 'net.0of2.bin',
   tier: 'gpu',
   adapter: 'test adapter',
@@ -14,6 +19,7 @@ const REPLICA: Replica = {
   sizes: [7, 11, 13],
   edgesPerNode: 3,
   channels: 1,
+  error: null,
 };
 
 describe('ReplicaTable', () => {
@@ -24,6 +30,20 @@ describe('ReplicaTable', () => {
     expect(screen.getByText('7 × 11 × 13')).toBeInTheDocument();
     expect(screen.getByText('voted')).toBeInTheDocument();
     fireEvent.click(screen.getByText('0a'));
-    expect(onSelect).toHaveBeenCalledWith('0a');
+    expect(screen.getByText('fra')).toBeInTheDocument();
+    expect(screen.getByText('ab · 0 of 2')).toBeInTheDocument();
+    expect(onSelect).toHaveBeenCalledWith('fra/0a');
+  });
+
+  it('shows why a file cannot be read instead of its state', () => {
+    const broken = {
+      ...REPLICA,
+      sizes: [],
+      shardCount: 0,
+      error: 'g.bin: the last write was interrupted',
+    };
+    render(<ReplicaTable replicas={[broken]} onSelect={vi.fn()} />);
+    expect(screen.getByText('g.bin: the last write was interrupted')).toBeInTheDocument();
+    expect(screen.queryByText('voted')).not.toBeInTheDocument();
   });
 });

@@ -96,7 +96,39 @@ function toScreen(point: Point3, camera: Camera, zoom: number, width: number, he
   };
 }
 
-/** Screen positions of the first `limit` neurons that are on the slice, furthest first. */
+/** Pixels per unit of the space at the camera's zoom. */
+function zoomOf(sizes: Sizes, camera: Camera, width: number, height: number): number {
+  const extent = Math.max(...sizes.slice(0, 3)) + (sizes.length > 3 ? 2 : 0);
+  return ((Math.min(width, height) * 0.8) / extent) * camera.zoom;
+}
+
+/**
+ * How far apart the drawn neurons are: every neuron while the space has at most `limit`, else
+ * every `stride`-th, so the drawing always spans the whole space.
+ */
+export function strideFor(neurons: number, limit: number): number {
+  return Math.max(1, Math.ceil(neurons / limit));
+}
+
+/** The screen position of one neuron, wherever the slice is. */
+export function placeNeuron(
+  sizes: Sizes,
+  matrix: ProjectionMatrix,
+  camera: Camera,
+  width: number,
+  height: number,
+  index: number,
+): ScenePoint | null {
+  if (index < 0 || index >= nodeCount(sizes)) return null;
+  const zoom = zoomOf(sizes, camera, width, height);
+  const point = project(matrix, sizes, positionOf(sizes, index));
+  return { index, ...toScreen(point, camera, zoom, width, height) };
+}
+
+/**
+ * Screen positions of the drawn neurons that are on the slice, furthest first: at most `limit`
+ * of them, spread over the whole space (see `strideFor`).
+ */
 export function buildScene(
   sizes: Sizes,
   matrix: ProjectionMatrix,
@@ -106,11 +138,11 @@ export function buildScene(
   height: number,
   limit: number,
 ): ScenePoint[] {
-  const extent = Math.max(...sizes.slice(0, 3)) + (sizes.length > 3 ? 2 : 0);
-  const zoom = ((Math.min(width, height) * 0.8) / extent) * camera.zoom;
-  const count = Math.min(nodeCount(sizes), limit);
+  const zoom = zoomOf(sizes, camera, width, height);
+  const count = nodeCount(sizes);
+  const stride = strideFor(count, limit);
   const points: ScenePoint[] = [];
-  for (let index = 0; index < count; index++) {
+  for (let index = 0; index < count; index += stride) {
     const position = positionOf(sizes, index);
     if (!isOnSlice(position, slice)) continue;
     points.push({
@@ -119,6 +151,14 @@ export function buildScene(
     });
   }
   return points.sort((a, b) => b.depth - a.depth);
+}
+
+/** A run of neurons, `first` up to but not including `end`. */
+export type NeuronRange = { first: number; end: number };
+
+/** Whether `index` is in one of `ranges`. */
+export function isInRanges(ranges: NeuronRange[], index: number): boolean {
+  return ranges.some(range => index >= range.first && index < range.end);
 }
 
 /** The neuron nearest to a screen point, within `radius` pixels. */

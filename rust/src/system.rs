@@ -1,6 +1,9 @@
-//! Host facts the planner and the safety checks need: total RAM and free disk space.
+//! Host facts the planner and the safety checks need: total RAM and free disk space; and the
+//! system's random bytes, for tokens and network ids.
 
 use std::env;
+use std::fs::File;
+use std::io::Read as _;
 use std::path::Path;
 
 use rustix::fs;
@@ -44,6 +47,20 @@ pub fn free_disk_bytes(path: &Path) -> gpu::Result<u64> {
     let stat = fs::statvfs(target)
         .map_err(|e| format!("checking free space on {}: {e}", target.display()))?;
     Ok(stat.f_bavail.saturating_mul(stat.f_frsize))
+}
+
+/// `N` bytes from the system's random source: unpredictable, for secrets.
+pub fn random_bytes<const N: usize>() -> gpu::Result<[u8; N]> {
+    let mut bytes = [0u8; N];
+    File::open("/dev/urandom")
+        .and_then(|mut source| source.read_exact(&mut bytes))
+        .map_err(|e| format!("reading random bytes: {e}"))?;
+    Ok(bytes)
+}
+
+/// A random number, for a new network's id: two networks made apart won't share one.
+pub fn random_u64() -> gpu::Result<u64> {
+    Ok(u64::from_le_bytes(random_bytes()?))
 }
 
 #[cfg(test)]

@@ -113,7 +113,11 @@ impl<'gpu> ChunkProcessor<'gpu> {
 
         let node_versions = versions(nodes, NODE_BYTES);
         let edge_versions = versions(edges, EDGE_BYTES);
-        let first_position = self.shape.dimensions.position(first_node);
+        // `first_node` counts within the file; a shard's file starts further into the space.
+        let first_position = self
+            .shape
+            .dimensions
+            .position(self.shape.first_node + first_node);
 
         self.gpu.upload(&self.nodes, nodes)?;
         self.gpu.upload(&self.edges, edges)?;

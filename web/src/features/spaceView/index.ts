@@ -11,4 +11,4 @@ export {
   setMode,
   setSliceCoordinate,
 } from './store';
-export { sliceOf } from './utils/scene';
+export { type NeuronRange, sliceOf, strideFor } from './utils/scene';

@@ -7,10 +7,13 @@ import {
   type Camera,
   canOrbit,
   initialCamera,
+  isInRanges,
   MAX_ZOOM,
   MIN_ZOOM,
+  type NeuronRange,
   panned,
   pickNeuron,
+  placeNeuron,
   type ScenePoint,
   zoomed,
   zoomedAt,
@@ -19,6 +22,8 @@ import * as styles from './SpaceCanvas.css';
 import type { SpaceCanvasProps } from './SpaceCanvas.props';
 
 const FULL_CIRCLE = Math.PI * 2;
+/** One list for "nothing is missing", so the drawing isn't redone for a new empty list. */
+const NO_RANGES: NeuronRange[] = [];
 
 /**
  * The neurons of a space as points. Drag orbits (in a flat space it moves the picture), Space-drag,
@@ -31,6 +36,7 @@ export const SpaceCanvas: FC<SpaceCanvasProps> = ({
   sizes,
   matrix,
   slice,
+  missing = NO_RANGES,
   outputs,
   selected,
   targets,
@@ -93,6 +99,15 @@ export const SpaceCanvas: FC<SpaceCanvasProps> = ({
     const scene = buildScene(sizes, matrix, slice, camera, width, height, MAX_NEURONS_DRAWN);
     sceneRef.current = scene;
     for (const point of scene) {
+      if (isInRanges(missing, point.index)) {
+        context.globalAlpha = 0.6;
+        context.strokeStyle = colors.danger;
+        context.lineWidth = 1;
+        context.beginPath();
+        context.arc(point.x, point.y, 2.4 * point.scale, 0, FULL_CIRCLE);
+        context.stroke();
+        continue;
+      }
       const fires = (outputs[point.index] ?? 0) !== 0;
       context.globalAlpha = fires ? 1 : 0.35;
       context.fillStyle = fires ? colors.primary : colors.inkSoft;
@@ -104,16 +119,7 @@ export const SpaceCanvas: FC<SpaceCanvasProps> = ({
     if (selected === null) return;
 
     // The selected neuron and its targets are drawn even when they are off the slice.
-    const everywhere = buildScene(
-      sizes,
-      matrix,
-      [],
-      camera,
-      width,
-      height,
-      Number.MAX_SAFE_INTEGER,
-    );
-    const place = (index: number) => everywhere.find(point => point.index === index);
+    const place = (index: number) => placeNeuron(sizes, matrix, camera, width, height, index);
     const from = place(selected);
     if (!from) return;
     context.strokeStyle = colors.warning;
@@ -133,7 +139,7 @@ export const SpaceCanvas: FC<SpaceCanvasProps> = ({
     context.beginPath();
     context.arc(from.x, from.y, 5.5, 0, FULL_CIRCLE);
     context.fill();
-  }, [sizes, matrix, slice, outputs, selected, targets, camera]);
+  }, [sizes, matrix, slice, missing, outputs, selected, targets, camera]);
 
   // React registers wheel listeners as passive, and a passive listener can't stop the page from
   // scrolling, so this one is added by hand.

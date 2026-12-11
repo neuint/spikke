@@ -8,6 +8,8 @@ export default defineConfig({
   plugins: [vanillaExtractPlugin()],
   test: {
     globals: true,
+    // Tests run on the generated example data, never against a monitor.
+    env: { PUBLIC_MONITOR_URL: 'mock' },
     environment: 'jsdom',
     setupFiles: './vitest.setup.ts',
     include: ['src/**/*.{test,spec}.{ts,tsx}'],

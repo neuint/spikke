@@ -1,7 +1,7 @@
 import { Badge, Tabs, Text } from '@ds';
 import type { FC, ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { MONITOR_URL, ROUTES } from '../../constants';
+import { ROUTES, USES_EXAMPLE_DATA } from '../../constants';
 import * as styles from './PageLayout.css';
 
 const PAGES = [
@@ -24,7 +24,7 @@ export const PageLayout: FC<PageLayoutProps> = ({ children }) => {
           <Text variant="title" typing={false}>
             spikke monitor
           </Text>
-          {!MONITOR_URL && (
+          {USES_EXAMPLE_DATA && (
             <span className={styles.notice}>
               <Badge type="warning">example data: no monitor connected</Badge>
             </span>

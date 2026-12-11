@@ -264,7 +264,7 @@ in parallel and still end with identical bytes.</p>
 </ul>
 <table>
   <tr><th style="width:22%">File part</th><th style="width:12%"></th><th>Content</th></tr>
-  <tr><td>Header, 64 bytes</td><td><span class="tag now">today</span></td><td>Magic <code>SPIKKEGR</code>, format version 2, status flag, node count, edges per node, record sizes, the 5 dimension sizes.</td></tr>
+  <tr><td>Header, 80 bytes</td><td><span class="tag now">today</span></td><td>Magic <code>SPIKKEGR</code>, format version 3, status flag, node count, edges per node, record sizes, the 5 dimension sizes, which shard of the network the file is, the network id.</td></tr>
   <tr><td>Node section</td><td><span class="tag now">today</span></td><td>N × 17 bytes: version byte, 16 info bytes.</td></tr>
   <tr><td>Edge section</td><td><span class="tag now">today</span></td><td>N × <code>EDGES</code> × 16 bytes: version byte, "to" as 5 × u16, 5 info bytes.</td></tr>
   <tr><td>Inbox section</td><td><span class="tag v3">framework</span></td><td>N × <code>CHANNELS</code> × 4 bytes. Between ticks the state is neurons + synapses + inboxes.</td></tr>
@@ -350,8 +350,11 @@ tick t+1    compute …                                    compute …</code></p
 </table>
 <ul>
   <li><b>One process per machine</b>, started with <code>spikke monitor</code>; the page is embedded in the binary.</li>
-  <li><b>Read-only and local-only.</b> It binds <code>127.0.0.1</code>, needs the token from its link, and no request
-    changes a file or a run.</li>
+  <li><b>Read-only, and local to the browser.</b> The page's server binds <code>127.0.0.1</code>, needs the token
+    from its link, and no request changes a file or a run.</li>
+  <li><b>The whole network, without a centre.</b> Monitors on different machines are linked as equals over TLS 1.3,
+    each proving an Ed25519 key the others list. Any of them shows every shard it can reach as one network and
+    reads a record from whichever machine holds it.</li>
   <li><b>One tick per picture.</b> A replica serves monitor requests between two ticks, so nothing shown mixes two ticks.</li>
   <li><b>Drawing</b> happens in the browser with WebGPU; the projection is applied there, so turning needs no new data.</li>
 </ul>

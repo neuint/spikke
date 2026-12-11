@@ -29,10 +29,10 @@ describe('layout', () => {
   });
 
   it('finds records in a file', () => {
-    expect(neuronFileOffset(0)).toBe(64);
-    expect(neuronFileOffset(5)).toBe(64 + 85);
-    expect(synapseFileOffset(1001, 0)).toBe(64 + 1001 * 17);
-    expect(synapseFileOffset(1001, 2)).toBe(64 + 1001 * 17 + 32);
+    expect(neuronFileOffset(0)).toBe(80);
+    expect(neuronFileOffset(5)).toBe(80 + 85);
+    expect(synapseFileOffset(1001, 0)).toBe(80 + 1001 * 17);
+    expect(synapseFileOffset(1001, 2)).toBe(80 + 1001 * 17 + 32);
   });
 
   it('derives "from" from the synapse index', () => {
@@ -40,6 +40,10 @@ describe('layout', () => {
     expect(synapseFrom(2, 3)).toBe(0);
     expect(synapseFrom(3, 3)).toBe(1);
     expect(synapseFrom(17, 3)).toBe(5);
+  });
+
+  it('splits nothing when records have no size', () => {
+    expect(splitRecords([1, 2, 3], 0)).toEqual([]);
   });
 
   it('splits a range into whole records', () => {

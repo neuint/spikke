@@ -1,0 +1,1592 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>spikke: the guide, from the command line down to the GPU words</title>
+<style>
+  :root {
+    --bg: #fbfaf7; --panel: #ffffff; --ink: #1d2230; --ink-soft: #5a6275; --line: #d6d3ca;
+    --accent: #0f766e; --accent-soft: #d5efeb; --warm: #b45309; --warm-soft: #fdebd0;
+    --violet: #6d4bc4; --violet-soft: #e8e1fa; --bad: #b3261e; --bad-soft: #f9dedc; --code: #f1efe8;
+    --blue: #1d5fb8; --blue-soft: #dbe8fb;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14161b; --panel: #1c1f27; --ink: #e7e9ee; --ink-soft: #9aa3b5; --line: #353a47;
+      --accent: #4fd1c5; --accent-soft: #153f3c; --warm: #f0a94e; --warm-soft: #46321a;
+      --violet: #b39df2; --violet-soft: #2f2750; --bad: #ff8a80; --bad-soft: #4a1f1c; --code: #252934;
+      --blue: #8ab4f8; --blue-soft: #1c2f4d;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  .page { display: grid; grid-template-columns: 230px minmax(0, 1fr); max-width: 1280px; margin: 0 auto; }
+  nav { position: sticky; top: 0; align-self: start; height: 100vh; overflow-y: auto; padding: 28px 12px 28px 20px;
+    border-right: 1px solid var(--line); font-size: 14px; }
+  nav b { display: block; margin: 14px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-soft); }
+  nav a { display: block; padding: 3px 8px; border-radius: 5px; color: var(--ink); text-decoration: none; }
+  nav a:hover { background: var(--code); }
+  nav a.here { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  main { min-width: 0; padding: 40px 32px 120px; max-width: 1000px; }
+  @media (max-width: 900px) { .page { display: block; } nav { display: none; } main { padding: 28px 16px 80px; } }
+  h1 { font-size: 30px; line-height: 1.2; margin: 0 0 8px; letter-spacing: -0.01em; }
+  h2 { font-size: 23px; margin: 60px 0 12px; padding-top: 22px; border-top: 1px solid var(--line); scroll-margin-top: 10px; }
+  h3 { font-size: 17px; margin: 30px 0 8px; scroll-margin-top: 10px; }
+  p { margin: 10px 0; }
+  .lede { color: var(--ink-soft); font-size: 17px; margin-bottom: 22px; }
+  a { color: var(--accent); }
+  code { background: var(--code); padding: 1px 5px; border-radius: 4px;
+    font: 13.5px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  pre { background: var(--code); padding: 14px 16px; border-radius: 8px; overflow-x: auto; font-size: 13.5px; line-height: 1.5; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 14.5px; margin: 14px 0; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+  th { color: var(--ink-soft); font-weight: 600; font-size: 13px; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .scroll { overflow-x: auto; }
+  .tag { display: inline-block; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; vertical-align: 1px; }
+  .tag.built { background: var(--accent-soft); color: var(--accent); }
+  .tag.planned { background: var(--violet-soft); color: var(--violet); }
+  .tag.level { background: var(--code); color: var(--ink-soft); }
+  .note { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--warm);
+    border-radius: 8px; padding: 12px 16px; margin: 16px 0; font-size: 15px; }
+  .note.key { border-left-color: var(--accent); }
+  .note.plan { border-left-color: var(--violet); }
+
+  /* Interactive panels */
+  .lab { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin: 18px 0; }
+  .lab > .lab-title { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--accent); font-weight: 700; margin-bottom: 8px; }
+  .controls { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 16px; margin-bottom: 10px; }
+  .controls label { display: flex; flex-direction: column; font-size: 12.5px; color: var(--ink-soft); gap: 3px; }
+  .controls label.row { flex-direction: row; align-items: center; gap: 6px; font-size: 14px; color: var(--ink); }
+  .controls input[type=text], .controls input[type=number], .controls select {
+    font: 14px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--ink); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; width: 130px; }
+  .controls input.wide { width: 190px; } .controls input.narrow { width: 74px; }
+  .controls input[type=range] { width: 220px; accent-color: var(--accent); }
+  button { font: inherit; font-size: 14px; color: var(--ink); background: var(--bg); border: 1px solid var(--line);
+    border-radius: 6px; padding: 5px 12px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  button.danger { border-color: var(--bad); color: var(--bad); }
+  button:disabled { opacity: .45; cursor: default; }
+  .out { font-size: 14.5px; }
+  .out .err { color: var(--bad); font-weight: 600; }
+  .mono { font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .soft { color: var(--ink-soft); }
+  .big { font-weight: 700; font-variant-numeric: tabular-nums; }
+  canvas { display: block; max-width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+  .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+  @media (max-width: 760px) { .split { grid-template-columns: 1fr; } }
+
+  /* The ladder of levels */
+  .ladder { display: grid; gap: 6px; }
+  .ladder a { display: grid; grid-template-columns: 30px 190px 1fr; gap: 10px; align-items: center; text-decoration: none;
+    color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px;
+    transition: border-color .3s, background .3s, transform .3s; }
+  .ladder a i { font-style: normal; width: 26px; height: 26px; border-radius: 50%; background: var(--code); color: var(--ink-soft);
+    display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px; }
+  .ladder a b { font-size: 15px; } .ladder a span { color: var(--ink-soft); font-size: 14px; }
+  .ladder a.lit { border-color: var(--accent); background: var(--accent-soft); transform: translateX(6px); }
+  .ladder a.lit i { background: var(--accent); color: var(--bg); }
+  @media (max-width: 700px) { .ladder a { grid-template-columns: 30px 1fr; } .ladder a span { grid-column: 2; } }
+
+  /* Odometer of a position */
+  .odo { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+  .odo div { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; text-align: center; min-width: 74px; background: var(--bg); }
+  .odo div b { display: block; font: 700 22px ui-monospace, Menlo, monospace; color: var(--accent); }
+  .odo div span { font-size: 12px; color: var(--ink-soft); }
+  .odo div.off b { color: var(--ink-soft); opacity: .5; }
+  .odo div.tick { border-color: var(--warm); } .odo div.tick b { color: var(--warm); }
+
+  /* Byte maps */
+  .bytes { display: flex; flex-wrap: wrap; gap: 3px; margin: 8px 0; font: 12px ui-monospace, Menlo, monospace; }
+  .bytes span { width: 26px; height: 24px; display: flex; align-items: center; justify-content: center; border-radius: 3px;
+    background: var(--code); cursor: default; border: 1px solid transparent; }
+  .bytes span.dim { opacity: .3; } .bytes span.hot { border-color: var(--ink); }
+  .bytes span.gap { margin-right: 7px; }
+  .f0 { background: var(--code) !important; } .f1 { background: var(--warm-soft) !important; }
+  .f2 { background: var(--accent-soft) !important; } .f3 { background: var(--violet-soft) !important; }
+  .f4 { background: var(--blue-soft) !important; } .f5 { background: var(--bad-soft) !important; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; margin: 6px 0; }
+  .legend span { cursor: pointer; padding: 1px 8px; border-radius: 10px; border: 1px solid transparent; }
+  .legend span.on { border-color: var(--ink); }
+  .bar { display: flex; height: 34px; border-radius: 6px; overflow: hidden; border: 1px solid var(--line); margin: 8px 0; font-size: 12px; }
+  .bar div { display: flex; align-items: center; justify-content: center; white-space: nowrap; overflow: hidden; min-width: 2px;
+    border-right: 1px solid var(--bg); transition: flex-grow .4s; }
+  .bar div.mine { outline: 2px solid var(--ink); outline-offset: -2px; font-weight: 700; }
+  .bar div.gone { background: repeating-linear-gradient(45deg, var(--bad-soft), var(--bad-soft) 6px, transparent 6px, transparent 12px); color: var(--bad); }
+
+  /* Bounds meters */
+  .meter { display: grid; grid-template-columns: 170px 1fr 150px; gap: 8px; align-items: center; font-size: 13.5px; margin: 4px 0; }
+  .meter .track { height: 12px; background: var(--code); border-radius: 6px; overflow: hidden; }
+  .meter .track i { display: block; height: 100%; background: var(--ink-soft); border-radius: 6px; transition: width .4s; }
+  .meter.win .track i { background: var(--accent); } .meter.win b { color: var(--accent); }
+  .meter span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+  .verdict { margin-top: 10px; padding: 10px 14px; border-radius: 8px; background: var(--accent-soft); font-size: 15px; }
+  .verdict.bad { background: var(--bad-soft); }
+
+  /* Run flow */
+  .lanes { display: grid; grid-template-columns: 70px 1fr; gap: 6px 10px; align-items: center; margin: 10px 0; }
+  .lanes .name { font-size: 13px; font-weight: 700; color: var(--ink-soft); }
+  .cells { display: flex; gap: 5px; }
+  .cells div { flex: 1; height: 38px; border-radius: 6px; border: 1.5px dashed var(--line); display: flex; align-items: center;
+    justify-content: center; font-size: 12px; color: var(--ink-soft); transition: all .35s; }
+  .cells div.old { background: var(--code); border: 1.5px solid var(--ink-soft); color: var(--ink); }
+  .cells div.zero { background: var(--bg); border: 1.5px solid var(--line); }
+  .cells div.new { background: var(--accent-soft); border: 1.5px solid var(--accent); color: var(--accent); font-weight: 700; }
+  .cells div.busy { background: var(--warm-soft); border: 1.5px solid var(--warm); color: var(--warm); font-weight: 700; transform: scale(1.06); }
+  .cells div.hdr { flex: 0 0 96px; }
+  .cells div.hdr.w { background: var(--bad-soft); border: 1.5px solid var(--bad); color: var(--bad); font-weight: 700; }
+  .cells div.hdr.c { background: var(--accent-soft); border: 1.5px solid var(--accent); color: var(--accent); font-weight: 700; }
+  .steplog { font-size: 14.5px; min-height: 4.6em; margin-top: 6px; }
+  .steplog b { display: block; }
+  .progress { height: 4px; background: var(--code); border-radius: 2px; overflow: hidden; }
+  .progress i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+
+  /* Word grid */
+  .words { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; margin: 10px 0; }
+  .word { border: 1.5px solid var(--line); border-radius: 6px; padding: 3px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; position: relative; }
+  .word.race { border-color: var(--bad); box-shadow: 0 0 0 2px var(--bad-soft); }
+  .word small { grid-column: 1 / -1; font-size: 10.5px; color: var(--ink-soft); padding-left: 2px; }
+  .word span { height: 22px; border-radius: 3px; font: 11px ui-monospace, Menlo, monospace; display: flex; align-items: center; justify-content: center; }
+  .word span.v { font-weight: 800; outline: 1.5px solid var(--ink); outline-offset: -2px; }
+  .word span.pulse { animation: pulse .5s; }
+  @keyframes pulse { 0% { transform: scale(1.6); } 100% { transform: scale(1); } }
+  .n0 { background: var(--accent-soft); } .n1 { background: var(--warm-soft); } .n2 { background: var(--violet-soft); } .n3 { background: var(--blue-soft); }
+
+  /* Sequence diagram */
+  .seq svg { display: block; width: 100%; min-width: 700px; height: auto; }
+  svg text { fill: var(--ink); font: 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  svg .t-soft { fill: var(--ink-soft); font-size: 12px; } svg .t-mid { text-anchor: middle; }
+  svg .t-title { font-weight: 700; }
+  svg .lifeline { stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 4 4; }
+  svg .box { fill: var(--panel); stroke: var(--ink-soft); stroke-width: 1.2; }
+  svg .msg { stroke: var(--ink-soft); stroke-width: 1.6; fill: none; opacity: .18; transition: opacity .3s, stroke .3s; }
+  svg .msg.done { opacity: 1; stroke: var(--accent); } svg .msg.fail { opacity: 1; stroke: var(--bad); }
+  svg .lbl { opacity: .25; transition: opacity .3s; } svg .lbl.done, svg .lbl.fail { opacity: 1; }
+  svg .lbl.fail { fill: var(--bad); font-weight: 700; }
+  svg .dot { fill: var(--warm); }
+  svg .tls { fill: var(--violet-soft); stroke: var(--violet); stroke-dasharray: 5 4; opacity: .55; }
+
+  .kbd { font: 12px ui-monospace, Menlo, monospace; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; background: var(--panel); }
+  details { border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; margin: 10px 0; background: var(--panel); }
+  details summary { cursor: pointer; font-weight: 600; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="page">
+<nav id="toc">
+  <b>Start</b>
+  <a href="#top">What this guide is</a>
+  <a href="#levels">The levels</a>
+  <a href="#quick">Five-minute tour</a>
+  <b>The data</b>
+  <a href="#space">1 · The space</a>
+  <a href="#records">2 · Records</a>
+  <a href="#file">3 · The file</a>
+  <a href="#shards">4 · Shards and networks</a>
+  <b>A run</b>
+  <a href="#plan">5 · Planning: tiers and chunks</a>
+  <a href="#flow">6 · The four run flows</a>
+  <a href="#safety">7 · Safety and Ctrl-C</a>
+  <b>The GPU</b>
+  <a href="#host">8 · The host side of a GPU step</a>
+  <a href="#words">9 · Bytes in words</a>
+  <a href="#dispatch">10 · Dispatch and invocations</a>
+  <a href="#shader">11 · The shader, line by line</a>
+  <b>Looking at it</b>
+  <a href="#monitor">12 · The monitor</a>
+  <a href="#link">13 · The encrypted link</a>
+  <a href="#stitch">14 · One network from many machines</a>
+  <a href="#page">15 · The web page</a>
+  <b>Reference</b>
+  <a href="#planned">16 · Planned, not built</a>
+  <a href="#cli">17 · Every command and option</a>
+  <a href="#errors">18 · Every refusal and what it means</a>
+  <a href="#modules">19 · Where the code is</a>
+  <a href="#glossary">20 · Words used</a>
+</nav>
+<main>
+<h1 id="top">spikke: the guide</h1>
+<p class="lede">From the command you type down to the 32-bit words a GPU thread writes. Every section has something you
+can change and watch. Read top to bottom for the whole picture, or jump with the list on the left.</p>
+
+<div class="note key">
+  <b>What is built and what is not.</b> Sections marked <span class="tag built">built</span> describe code that is in this
+  repository and tested. Sections marked <span class="tag planned">planned</span> describe the design in
+  <code>docs/architecture/</code>, which is not code yet. Today spikke creates and processes graph files on the GPU, in
+  whole or in shards, and shows them in a web page across machines. The "processing" is a placeholder that marks every
+  record; the neuron model, ticks, signals and replicas are the planned part.
+</div>
+
+<h2 id="levels">The levels</h2>
+<p>spikke is easiest to understand as a ladder. Each level only knows the one below it. Click a level to go there.</p>
+<div class="ladder" id="ladder">
+  <a href="#cli"><i>1</i><b>The command line</b><span><code>spikke 64x64x16 3 g.bin</code> becomes a command with options.</span></a>
+  <a href="#plan"><i>2</i><b>The plan</b><span>Where the data lives during the run (GPU, RAM or file) and how big a chunk is.</span></a>
+  <a href="#flow"><i>3</i><b>The run</b><span>A loop over chunks: read, process on the GPU, check, write. In a safe order.</span></a>
+  <a href="#file"><i>4</i><b>The file</b><span>An 80-byte header, then neuron records, then synapse records. Nothing else.</span></a>
+  <a href="#host"><i>5</i><b>One GPU step</b><span>Upload a chunk, dispatch the shader, read it back, check the result.</span></a>
+  <a href="#dispatch"><i>6</i><b>Invocations</b><span>Thousands of shader threads, each owning four neurons and their synapses.</span></a>
+  <a href="#words"><i>7</i><b>Words and bytes</b><span>17-byte records inside arrays of 32-bit words: shifts, masks and who may write what.</span></a>
+</div>
+<p class="soft" style="font-size:14px">Beside the ladder stands the <a href="#monitor">monitor</a>: a separate, read-only way to look at
+the files from a browser, on one machine or <a href="#stitch">across many</a>.</p>
+
+<h2 id="quick">Five-minute tour <span class="tag built">built</span></h2>
+<pre><code>cd rust
+cargo build --release
+./target/release/spikke info                 # which GPUs can be used
+./target/release/spikke 64x64x16 3 g.bin     # create: a 64 × 64 × 16 space, 3 synapses per neuron
+./target/release/spikke g.bin                # process it again, in place
+./target/release/spikke monitor g.bin        # look at it in a browser (prints a link)</code></pre>
+<p>The first command prints the adapters. The second prints the plan it chose and writes the file:</p>
+<pre><code>Using AMD Radeon Pro 555X (Metal, DiscreteGpu), timing: wall clock (no timestamp queries)
+g.bin: 65536 nodes (64x64x16 space) × 3 edges per node = 4.3 MB
+network 325a920525febd6c
+tier: gpu (RAM budget 8.6 GB, GPU budget 3.2 GB), 4.3 MB per chunk, 1 chunks
+done: g.bin written in 0.1s, all 65536 nodes processed (GPU time 0.0s)</code></pre>
+<p class="soft" style="font-size:14px">That is a real run on one machine; the adapter, the budgets, the times and the network id
+(random for every new network) will differ on yours. Sizes are printed in decimal units (1 MB = 1 000 000 bytes), while
+<code>K</code>, <code>M</code> and <code>G</code> in an option are binary (<code>1G</code> = 2<sup>30</sup> bytes); this guide's
+calculators do the same.</p>
+<p>Everything in those five lines is explained below: the space (section 1), the bytes per neuron (2), the network id
+(4), the tier and chunks (5), and the GPU time (8).</p>
+<p class="soft" style="font-size:14px">Two names for the same things: the code and the file say <b>node</b> and <b>edge</b>; the shader and the
+web page say <b>neuron</b> and <b>synapse</b>. This guide uses neuron and synapse, and the code's names where it quotes code.</p>
+
+<h2 id="space">1 · The space <span class="tag built">built</span> <span class="tag level">data</span></h2>
+<p>A network's neurons live in a space of up to <b>5 dimensions</b>, each of size 1 to 65 536. There is exactly one
+neuron at every point. You give the space as sizes joined by <code>x</code>: <code>1000</code> is a line,
+<code>64x64</code> a sheet, <code>64x64x16</code> a block. Dimensions you leave out have size 1.</p>
+<p>Neurons are numbered. The number and the position are two ways to write the same thing: the position is the
+number's digits in <b>mixed radix</b>, like an odometer whose wheels have different sizes. Dimension 0 is the
+fastest wheel. Because of this, <b>no neuron stores its position</b>: it follows from where the record is.</p>
+
+<div class="lab">
+  <div class="lab-title">Try it: the odometer</div>
+  <div class="controls">
+    <label>SPACE<input type="text" id="sp-space" value="7x11x13"></label>
+    <label>Neuron index <span id="sp-max" class="soft"></span><input type="range" id="sp-index" min="0" max="1000" value="1000"></label>
+    <label>&nbsp;<input type="number" class="narrow" id="sp-num" value="1000" min="0"></label>
+    <button id="sp-play">▶ Count</button>
+  </div>
+  <div class="odo" id="sp-odo"></div>
+  <div class="out mono" id="sp-formula"></div>
+  <div class="split" style="margin-top:10px">
+    <div><canvas id="sp-canvas" width="440" height="300"></canvas>
+      <div class="soft" style="font-size:13px">The plane of dimensions 0 and 1 that the neuron is on. Click a point to go to it.</div></div>
+    <div class="out" id="sp-notes"></div>
+  </div>
+</div>
+
+<h3>The rules, exactly</h3>
+<ul>
+  <li><b>Index to position</b> (<code>Dimensions::position</code> in <code>format.rs</code>): take the index, and for each
+    dimension from 0 up, the coordinate is <code>index % size</code>, then <code>index /= size</code>.</li>
+  <li><b>Position to index</b>: <code>x0 + size0·(x1 + size1·(x2 + size2·(x3 + size3·x4)))</code>.</li>
+  <li><b>Moving forward on the GPU</b> (<code>positionAfter</code> in <code>navigate.wesl</code>): add the steps to dimension 0
+    and carry into the next wheels. A chunk gets the position of its first neuron from the host and steps from there, so
+    the shader never needs 64-bit numbers.</li>
+  <li><b>Limits</b>: a size of 0 or above 65 536 is refused (coordinates are stored as 16-bit numbers); so is a space
+    with more than 2<sup>64</sup> neurons.</li>
+</ul>
+
+<h2 id="records">2 · Records <span class="tag built">built</span> <span class="tag level">data</span></h2>
+<p>There are two kinds of record. Both start with a <b>version byte</b>: a counter that the processing step increments,
+wrapping from 255 to 0. It is how the host proves the GPU touched every record exactly once.</p>
+<table>
+  <tr><th>Record</th><th>Bytes</th><th>Field</th><th>Meaning</th></tr>
+  <tr><td rowspan="2"><b>Neuron</b>, 17 bytes</td><td class="mono">0</td><td>version</td><td>Incremented by each processing run.</td></tr>
+  <tr><td class="mono">1..17</td><td>info</td><td>16 bytes for the model. The placeholder leaves them as they are.</td></tr>
+  <tr><td rowspan="3"><b>Synapse</b>, 16 bytes</td><td class="mono">0</td><td>version</td><td>Incremented with its neuron.</td></tr>
+  <tr><td class="mono">1..11</td><td>to</td><td>The position of the neuron it leads to: 5 coordinates, each a little-endian 16-bit number.</td></tr>
+  <tr><td class="mono">11..16</td><td>info</td><td>5 bytes for the model (a weight, a delay, …).</td></tr>
+</table>
+<p>A synapse stores where it goes (<b>to</b>) but not where it comes from. Synapse <code>j</code> of neuron <code>i</code>
+is record <code>i·EDGES + j</code> of the synapse section, so its source is <code>record ÷ EDGES</code>. Every neuron has
+the same number of synapses, <code>EDGES</code>, chosen when the file is created.</p>
+
+<div class="lab">
+  <div class="lab-title">Try it: build a synapse record</div>
+  <div class="controls">
+    <label>version<input type="number" class="narrow" id="rec-ver" value="1" min="0" max="255"></label>
+    <label>to (position, up to 5 numbers)<input type="text" class="wide" id="rec-to" value="6, 10, 12"></label>
+    <label>info (5 hex bytes)<input type="text" class="wide" id="rec-info" value="de ad be ef 01"></label>
+  </div>
+  <div class="bytes" id="rec-bytes"></div>
+  <div class="legend"><span class="f1">version</span><span class="f3">to: 5 × u16, low byte first</span><span class="f2">info</span></div>
+  <div class="out" id="rec-notes"></div>
+</div>
+<div class="note"><b>Why 17 and 16?</b> A synapse is 16 bytes: exactly four 32-bit words, so synapses never share a word.
+A neuron is 17 bytes, which is not a whole number of words: neighbouring neurons share words. Section 9 shows what
+that costs and how the shader pays it.</div>
+
+<h2 id="file">3 · The file <span class="tag built">built</span> <span class="tag level">data</span></h2>
+<p>One file holds everything: an <b>80-byte header</b>, then all neuron records, then all synapse records, back to
+back with no padding. All numbers are little-endian. The format version is <b>3</b>; a file of another version is
+refused instead of misread.</p>
+
+<div class="lab">
+  <div class="lab-title">Try it: a live header</div>
+  <div class="controls">
+    <label>SPACE<input type="text" id="f-space" value="7x11x13"></label>
+    <label>EDGES<input type="number" class="narrow" id="f-edges" value="3" min="1"></label>
+    <label>shard K<input type="number" class="narrow" id="f-k" value="0" min="0"></label>
+    <label>of N<input type="number" class="narrow" id="f-n" value="1" min="1"></label>
+    <label>network id (hex)<input type="text" class="wide" id="f-net" value="3fa9c2e17b04d6a8"></label>
+    <label>status<select id="f-status"><option value="0">complete</option><option value="1">being written</option></select></label>
+  </div>
+  <div class="out err" id="f-error"></div>
+  <div class="bar" id="f-bar"></div>
+  <div class="legend" id="f-legend"></div>
+  <div class="bytes" id="f-bytes"></div>
+  <div class="out" id="f-field"></div>
+  <div class="controls" style="margin-top:12px">
+    <label>Find neuron (index in the whole space)<input type="number" id="f-find" value="500" min="0"></label>
+    <label>synapse number<input type="number" class="narrow" id="f-syn" value="0" min="0"></label>
+  </div>
+  <div class="out mono" id="f-offsets"></div>
+</div>
+
+<table>
+  <tr><th>Offset</th><th>Size</th><th>Field</th><th>Value</th></tr>
+  <tr><td class="num">0</td><td class="num">8</td><td>magic</td><td>ASCII <code>SPIKKEGR</code>. Anything else: "not a spikke graph file".</td></tr>
+  <tr><td class="num">8</td><td class="num">4</td><td>version</td><td><code>3</code></td></tr>
+  <tr><td class="num">12</td><td class="num">4</td><td>status</td><td><code>0</code> complete, <code>1</code> being written (section 7).</td></tr>
+  <tr><td class="num">16</td><td class="num">8</td><td>node count</td><td>Neurons <i>in this file</i>: the shard's part of the space.</td></tr>
+  <tr><td class="num">24</td><td class="num">8</td><td>edges per node</td><td>At least 1.</td></tr>
+  <tr><td class="num">32</td><td class="num">4</td><td>node record size</td><td><code>17</code>. Checked, so a build with another layout refuses the file.</td></tr>
+  <tr><td class="num">36</td><td class="num">4</td><td>edge record size</td><td><code>16</code></td></tr>
+  <tr><td class="num">40</td><td class="num">20</td><td>dimensions</td><td>5 × u32: the size of each dimension of the <i>whole</i> space; unused ones are 1.</td></tr>
+  <tr><td class="num">60</td><td class="num">4</td><td>shard index</td><td>Which part this file is, from 0.</td></tr>
+  <tr><td class="num">64</td><td class="num">4</td><td>shard count</td><td>How many parts the network has; 1 means this file is all of it.</td></tr>
+  <tr><td class="num">68</td><td class="num">4</td><td>reserved</td><td>Zeros.</td></tr>
+  <tr><td class="num">72</td><td class="num">8</td><td>network id</td><td>The same in every part of one network.</td></tr>
+</table>
+<p>Opening a file checks, in this order: magic, version, status value, record sizes, counts, dimensions, shard, and
+finally that the file's length is exactly what the header implies. A file that fails is refused with the reason
+(section 18).</p>
+
+<h2 id="shards">4 · Shards and networks <span class="tag built">built</span> <span class="tag level">data</span></h2>
+<p>A network can be split into <b>shards</b>: N files, each holding a run of consecutive neurons. Shard <code>K</code>
+of <code>N</code> holds neurons <code>total·K/N</code> up to <code>total·(K+1)/N</code> (rounded down). The parts cover the
+space with no gaps and no overlap, and differ in size by at most one neuron. A file that holds everything is simply
+shard 0 of 1.</p>
+<p>Inside a shard's file, records count from 0 again: <b>record <code>r</code> is neuron <code>first + r</code></b>. The
+header still records the whole space, so positions are computed correctly, and a synapse's "to" can point anywhere in
+the space, also into another shard.</p>
+<div class="lab">
+  <div class="lab-title">Try it: cut a network</div>
+  <div class="controls">
+    <label>Neurons in the space<input type="number" id="sh-total" value="1001" min="1"></label>
+    <label>Shards (N) <span id="sh-nv" class="soft"></span><input type="range" id="sh-n" min="1" max="12" value="3"></label>
+  </div>
+  <div class="bar" id="sh-bar"></div>
+  <div class="out mono" id="sh-out"></div>
+</div>
+<pre><code>spikke 64x64x16 3 net.0of2.bin --shard 0/2                    # prints: network 5eed…
+spikke 64x64x16 3 net.1of2.bin --shard 1/2 --network 5eed…    # the other half, here or on another machine</code></pre>
+<p>The <b>network id</b> is what says "these files are parts of one network". Creating a file prints it: 16 hex digits,
+random unless you pass <code>--network</code>. The other parts are created with that id. Two files with the same id but a
+different space, synapse count or shard count are not put together.</p>
+
+<h2 id="plan">5 · Planning: tiers and chunks <span class="tag built">built</span> <span class="tag level">run</span></h2>
+<p>A graph may be larger than GPU memory, and larger than RAM. Before touching anything, spikke decides
+(<code>plan.rs</code>, pure arithmetic) where the data lives during the run and how many neurons go through the GPU at a
+time. A <b>chunk</b> is a run of consecutive neurons with all their synapses.</p>
+<table>
+  <tr><th>Tier</th><th>Where the data lives</th><th>Chosen when</th></tr>
+  <tr><td><b>gpu</b></td><td>All of it in RAM and in one GPU chunk.</td><td>The whole graph fits one chunk.</td></tr>
+  <tr><td><b>ram</b></td><td>All of it in RAM; chunks go to the GPU and back.</td><td>It fits the RAM budget, but not one chunk.</td></tr>
+  <tr><td><b>file</b></td><td>In the file; one chunk at a time passes through RAM and the GPU.</td><td>It doesn't fit the RAM budget.</td></tr>
+</table>
+<p>The chunk size is the smallest of four bounds, then rounded down to a multiple of 4 neurons (section 9 says why 4):</p>
+
+<div class="lab">
+  <div class="lab-title">Try it: the planner</div>
+  <div class="controls">
+    <button data-preset="small">Small graph</button>
+    <button data-preset="gpu">Bigger than the GPU</button>
+    <button data-preset="ram">Bigger than RAM</button>
+    <button data-preset="tiny">A budget too small</button>
+  </div>
+  <div class="controls">
+    <label>SPACE<input type="text" id="p-space" value="64x64x16"></label>
+    <label>EDGES<input type="number" class="narrow" id="p-edges" value="3" min="1"></label>
+    <label>Installed RAM<input type="text" class="narrow" id="p-ram" value="16G"></label>
+    <label>--ram-budget<input type="text" class="narrow" id="p-rb" placeholder="half"></label>
+    <label>--gpu-budget<input type="text" class="narrow" id="p-gb" placeholder="default"></label>
+    <label>GPU max buffer<input type="text" class="narrow" id="p-buf" value="4G"></label>
+    <label>GPU max binding<input type="text" class="narrow" id="p-bind" value="4G"></label>
+    <label class="row"><input type="checkbox" id="p-shared" checked> GPU shares memory with the CPU</label>
+  </div>
+  <div id="p-meters"></div>
+  <div class="verdict" id="p-verdict"></div>
+  <div class="out mono" id="p-detail" style="margin-top:8px"></div>
+</div>
+
+<h3>The rules, exactly</h3>
+<ul>
+  <li><b>Bytes per neuron</b>: <code>17 + 16 · EDGES</code>.</li>
+  <li><b>RAM budget</b>: <code>--ram-budget</code>, else half of the installed RAM.</li>
+  <li><b>GPU budget</b>: <code>--gpu-budget</code>, else the GPU's largest buffer; on a GPU that shares memory with the CPU
+    (Apple Silicon, integrated graphics) at most a quarter of the RAM budget, because GPU buffers are RAM there.</li>
+  <li><b>Binding cap</b>: the smaller of the GPU's largest storage binding, its largest buffer, and 4 GiB − 4 (the shader
+    indexes bytes with 32-bit numbers). The neuron buffer and the synapse buffer must each fit under it.</li>
+  <li><b>Host copies per chunk</b>: 2 (the chunk and the read-back), plus 1 in the file tier (the chunk read from the
+    file), plus 1 on shared memory (the GPU's copy is RAM too).</li>
+  <li><b>ram or gpu tier</b> if <code>graph bytes + chunk · copies · bytes per neuron ≤ RAM budget</code>; it is the
+    <b>gpu</b> tier when the chunk is the whole graph. Otherwise the <b>file</b> tier.</li>
+  <li>A budget too small for even one neuron is an error that says which budget and how much one neuron needs.</li>
+</ul>
+
+<h2 id="flow">6 · The four run flows <span class="tag built">built</span> <span class="tag level">run</span></h2>
+<p>There are two commands that process (create a new file, or process an existing one in place) and two ways the data
+moves (through RAM as a whole, or streamed from the file). That makes four flows. They differ in <b>when the file is
+first written</b>, and that decides what an interruption costs.</p>
+<div class="lab">
+  <div class="lab-title">Watch it: a run, step by step</div>
+  <div class="controls">
+    <button class="on" data-cmd="new">Create a new file</button>
+    <button data-cmd="inplace">Process in place</button>
+    <span class="soft">·</span>
+    <button class="on" data-tier="ram">gpu / ram tier</button>
+    <button data-tier="file">file tier</button>
+  </div>
+  <div class="controls">
+    <button id="fl-play">▶ Play</button><button id="fl-step">Step</button><button id="fl-reset">Reset</button>
+    <button id="fl-int" class="danger">Ctrl-C now</button>
+    <span class="soft" id="fl-count"></span>
+  </div>
+  <div class="progress"><i id="fl-prog"></i></div>
+  <div class="lanes">
+    <div class="name">File</div><div class="cells" id="fl-file"></div>
+    <div class="name">RAM</div><div class="cells" id="fl-ram"></div>
+    <div class="name">GPU</div><div class="cells" id="fl-gpu"></div>
+  </div>
+  <div class="steplog" id="fl-log"></div>
+</div>
+<p>Host reads and writes inside a chunk go in slices of 64 MiB, so progress bars move and Ctrl-C is noticed quickly
+even when a chunk is many gigabytes. Each chunk's neuron bytes and synapse bytes are two separate ranges of the file:
+the neuron range in the neuron section and the matching range in the synapse section.</p>
+
+<h2 id="safety">7 · Safety and Ctrl-C <span class="tag built">built</span> <span class="tag level">run</span></h2>
+<p>Overwriting a user's file is the dangerous path, so the file itself says when it can't be trusted.</p>
+<ol>
+  <li><b>The status flag.</b> Before the first data byte is written, the header's status is set to "being written" and
+    synced to the disk. It is cleared only after the last data byte is synced. If anything stops the run in between
+    (Ctrl-C, a crash, a power cut), the next open says: <i>an earlier run was interrupted while writing this file; its
+    contents are corrupted</i>.</li>
+  <li><b>The lock.</b> A run holds an exclusive advisory lock (<code>flock</code>) on its file. A second run on the same
+    file is refused: <i>is in use by another spikke run</i>. The monitor takes a shared lock per request, so it can read
+    beside other readers but never beside a run.</li>
+  <li><b>Disk space.</b> A new file needs its whole size free. In place, a run is refused when free space is less than
+    the file's size (snapshots can keep the old blocks), unless you pass <code>--allow-low-disk</code>.</li>
+  <li><b>Never overwrite by accident.</b> Creating refuses a path that exists. Processing in place prints a warning that
+    the file is being overwritten before it starts.</li>
+  <li><b>The GPU is checked.</b> After every chunk the host compares every version byte with what it was before plus
+    one. A mismatch stops the run with the record's number.</li>
+</ol>
+<h3>Ctrl-C</h3>
+<table>
+  <tr><th>When</th><th>First Ctrl-C (stop after the current step)</th><th>Second Ctrl-C (quit now)</th></tr>
+  <tr><td>New file, before it exists</td><td>Nothing was written.</td><td>The same.</td></tr>
+  <tr><td>New file, while writing</td><td>The unfinished file is removed.</td><td>The unfinished file is removed.</td></tr>
+  <tr><td>In place, before the first write</td><td>The file is untouched.</td><td>The same.</td></tr>
+  <tr><td>In place, while writing</td><td>The file stays marked "being written", and the run says so.</td><td>The same, said at once.</td></tr>
+  <tr><td>After the last chunk was written</td><td>The run finishes: sync, mark complete.</td><td>—</td></tr>
+</table>
+<p>Use the <b>Ctrl-C now</b> button in the animation above at different moments to see each row.</p>
+
+<h2 id="host">8 · The host side of a GPU step <span class="tag built">built</span> <span class="tag level">GPU</span></h2>
+<p>spikke talks to the GPU through WebGPU (<code>wgpu</code>): Metal on macOS, Vulkan elsewhere. <code>gpu.rs</code> picks the
+adapter and builds the pipeline; <code>chunk_processor.rs</code> runs one chunk. The buffers are created once, sized for
+the largest chunk, and reused.</p>
+<table>
+  <tr><th>Binding</th><th>Name in the shader</th><th>Kind</th><th>Holds</th></tr>
+  <tr><td class="num">0</td><td><code>nodes</code></td><td>storage, read-write, <code>array&lt;u32&gt;</code></td><td>The chunk's neuron records, 17 bytes each, packed into words.</td></tr>
+  <tr><td class="num">1</td><td><code>edges</code></td><td>storage, read-write, <code>array&lt;u32&gt;</code></td><td>The chunk's synapse records, 16 bytes each.</td></tr>
+  <tr><td class="num">2</td><td><code>params</code></td><td>uniform struct</td><td><code>nodeCount</code> (neurons in this chunk) and <code>edgesPerNode</code>.</td></tr>
+  <tr><td class="num">3</td><td><code>dimensions</code></td><td>storage, read, 5 × u32</td><td>The size of each dimension. Uploaded once.</td></tr>
+  <tr><td class="num">4</td><td><code>firstPosition</code></td><td>storage, read, 5 × u32</td><td>The position of the chunk's first neuron in the whole space.</td></tr>
+</table>
+<ol>
+  <li><b>Remember</b> every version byte of the chunk.</li>
+  <li><b>Upload</b> the chunk's neuron and synapse bytes, the first position, and the params. Buffers are created and
+    filled inside error scopes, so a failed allocation is an error message, not a crash.</li>
+  <li><b>Dispatch</b> the compute pass and wait for it. The GPU time is measured with timestamp queries; a device
+    without them falls back to wall-clock time of the dispatch.</li>
+  <li><b>Read back</b> both buffers into the same host memory.</li>
+  <li><b>Check</b> every version byte against "before + 1" (wrapping at 256).</li>
+</ol>
+<div class="note"><b>Everything in the shader is chunk-local.</b> Neuron 0 in the shader is the first neuron of the chunk.
+The position of the chunk's first neuron is <code>first neuron of the shard + first neuron of the chunk</code>, turned
+into a position on the host. From there the shader can find any neuron's position and tell whether a position is in
+the chunk (<code>getLocalNeuronIndex</code>).</div>
+<p>The device is opened with the adapter's own limits, not WebGPU's portable defaults, because the buffers grow with the
+graph. Sizes are checked against those limits before anything is created. Constants known at build time
+(<code>WORKGROUP_SIZE</code>) are passed as WGSL <code>override</code> constants when the pipeline is made.</p>
+
+<h2 id="words">9 · Bytes in words <span class="tag built">built</span> <span class="tag level">GPU</span></h2>
+<p>A WGSL storage array is made of 32-bit words; there are no byte arrays. So the records are bytes <i>inside</i> words:
+byte <code>b</code> of a buffer is in word <code>b / 4</code>, at bit <code>8 · (b % 4)</code>.</p>
+<div class="lab">
+  <div class="lab-title">Try it: read and write one byte</div>
+  <div class="controls">
+    <label>The word (hex)<input type="text" id="w-word" value="a1b2c3d4"></label>
+    <label>Byte index in the buffer<input type="number" class="narrow" id="w-idx" value="6" min="0"></label>
+    <label>New value<input type="number" class="narrow" id="w-val" value="255" min="0" max="255"></label>
+  </div>
+  <div class="out mono" id="w-out"></div>
+</div>
+<p>Writing a byte is therefore <b>read the word, change 8 bits, write the word</b>. If two GPU threads do that to the same
+word at the same time, one of the writes is lost. Synapses are 16 bytes, four whole words each, so they are safe. Neurons
+are 17 bytes: neighbours share a word.</p>
+<div class="lab">
+  <div class="lab-title">Try it: who owns which word</div>
+  <div class="controls">
+    <span>Neurons per invocation:</span>
+    <button data-npi="1">1</button><button data-npi="2">2</button><button data-npi="3">3</button><button class="on" data-npi="4">4</button><button data-npi="8">8</button>
+    <button id="wd-run">▶ Run the invocations</button>
+  </div>
+  <div class="words" id="wd-grid"></div>
+  <div class="legend"><span class="n0">invocation 0</span><span class="n1">invocation 1</span><span class="n2">invocation 2</span><span class="n3">invocation 3</span>
+    <span style="outline:1.5px solid var(--ink); outline-offset:-2px">version byte</span><span style="border:1.5px solid var(--bad)">a word two invocations write</span></div>
+  <div class="out" id="wd-out"></div>
+</div>
+<p>Four neurons are 68 bytes: exactly 17 words. So an invocation that takes <b>4 neurons</b> owns whole words, and so does
+every chunk that starts at a multiple of 4 neurons. That is why <code>NEURONS_PER_INVOCATION</code> is 4, why chunks are
+multiples of 4, and why no atomics are needed. Any multiple of 4 works; 1, 2 and 3 do not.</p>
+<p>A 16-bit coordinate can straddle two words (<code>getNodesU16</code>, <code>getEdgesU16</code>): it is read as two bytes,
+low byte first, never as half a word.</p>
+
+<h2 id="dispatch">10 · Dispatch and invocations <span class="tag built">built</span> <span class="tag level">GPU</span></h2>
+<p>A compute shader runs as many <b>invocations</b> (threads) at once as the GPU can. They come in <b>workgroups</b> of
+<code>WORKGROUP_SIZE</code> = 256. The host asks for enough workgroups to cover the chunk; the last one usually has
+invocations with nothing to do, so the shader starts with a guard.</p>
+<div class="lab">
+  <div class="lab-title">Try it: how a chunk becomes workgroups</div>
+  <div class="controls">
+    <label>Neurons in the chunk<input type="text" id="d-n" value="65536"></label>
+    <label>Workgroup size<input type="number" class="narrow" id="d-wg" value="256" min="1"></label>
+    <label>Max workgroups per dimension<input type="number" class="narrow" id="d-max" value="65535" min="1"></label>
+    <button data-dn="1000">1 000</button><button data-dn="65536">65 536</button><button data-dn="100000000">100 million</button>
+  </div>
+  <div class="out mono" id="d-out"></div>
+  <canvas id="d-canvas" width="920" height="120" style="margin-top:8px"></canvas>
+  <div class="soft" style="font-size:13px" id="d-cap"></div>
+</div>
+<p>A GPU allows at most 65 535 workgroups in one dimension. Past that, <code>Gpu::dispatch</code> spreads them over a 2D grid
+of <code>x × y</code> workgroups. The shader turns its 2D id back into one number:</p>
+<pre><code>let invocation = gid.x + gid.y * groups.x * WORKGROUP_SIZE;   // the flat index
+if (invocation >= invocations) { return; }                   // padding: nothing to do</code></pre>
+<p>The grid may hold up to one row of extra workgroups, and the last workgroup extra invocations; the guard covers
+both. More than 65 535² workgroups is refused before dispatch.</p>
+
+<h2 id="shader">11 · The shader, line by line <span class="tag built">built</span> <span class="tag level">GPU</span></h2>
+<p>The shader is written in WESL: WGSL plus <code>import</code>. <code>build.rs</code> compiles <code>graph.wesl</code> and the
+modules it imports into one WGSL file, which is embedded in the binary.</p>
+<table>
+  <tr><th>File</th><th>Holds</th></tr>
+  <tr><td><code>shaders/graph.wesl</code></td><td>The entry point <code>process</code>.</td></tr>
+  <tr><td><code>shaders/bindings.wesl</code></td><td>The five buffers, declared once and imported everywhere.</td></tr>
+  <tr><td><code>shaders/constants.wesl</code></td><td>The record layout. Must match <code>format.rs</code>; a GPU test checks that it does.</td></tr>
+  <tr><td><code>shaders/navigate.wesl</code></td><td>Reading and writing records, and moving through the space.</td></tr>
+  <tr><td><code>shaders/navigate_test.wesl</code></td><td>Test entry points; <code>shader_tests.rs</code> runs each and compares with the host.</td></tr>
+</table>
+<pre><code>@compute @workgroup_size(WORKGROUP_SIZE)
+fn process(@builtin(global_invocation_id) gid: vec3&lt;u32&gt;,
+           @builtin(num_workgroups) groups: vec3&lt;u32&gt;) {
+    let invocation  = gid.x + gid.y * groups.x * WORKGROUP_SIZE;
+    let invocations = (params.nodeCount + 3u) / 4u;             // 4 neurons each
+    if (invocation >= invocations) { return; }
+
+    let first = invocation * 4u;
+    let end   = min(first + 4u, params.nodeCount);
+    for (var n = first; n &lt; end; n++) {
+        setNeuronVersion(n, getNeuronVersion(n) + 1u);           // byte n·17 of nodes
+        for (var i = 0u; i &lt; params.edgesPerNode; i++) {
+            let s = getSynapseIndex(n, i);                       // n·EDGES + i
+            setSynapseVersion(s, getSynapseVersion(s) + 1u);     // byte s·16 of edges
+        }
+    }
+}</code></pre>
+<p>This is the <b>placeholder</b>: it leaves a mark that can be checked and changes nothing else. Info bytes and "to"
+stay as they are (in a new file they are zeros, so every synapse points to neuron 0). The real neuron model goes where
+the two <code>set…Version</code> lines are (section 16).</p>
+<div class="lab">
+  <div class="lab-title">Watch it: one dispatch over a small chunk</div>
+  <div class="controls">
+    <label>Neurons<input type="number" class="narrow" id="sh2-n" value="10" min="1" max="24"></label>
+    <label>Synapses each<input type="number" class="narrow" id="sh2-e" value="2" min="1" max="4"></label>
+    <label>Version before<input type="number" class="narrow" id="sh2-v" value="255" min="0" max="255"></label>
+    <button id="sh2-run">▶ Dispatch</button><button id="sh2-reset">Reset</button>
+  </div>
+  <div class="soft" style="font-size:13px">Neuron version bytes, one box per neuron, grouped by the invocation that owns them. Below: their synapses.</div>
+  <div id="sh2-grid" style="margin:8px 0"></div>
+  <div class="out" id="sh2-out"></div>
+</div>
+<h3>The helpers in <code>navigate.wesl</code></h3>
+<table>
+  <tr><th>Helper</th><th>What it does</th></tr>
+  <tr><td><code>getNodesByte</code>, <code>getEdgesByte</code></td><td>One byte out of the word it is in.</td></tr>
+  <tr><td><code>setNodesByte</code>, <code>setEdgesByte</code></td><td>Read the word, replace 8 bits (<code>withByte</code>), write it. The caller must own the word.</td></tr>
+  <tr><td><code>getNeuronVersion</code>, <code>setNeuronVersion</code>, <code>getNeuronInfo</code></td><td>Fields of chunk-local neuron <code>n</code>.</td></tr>
+  <tr><td><code>getNeuronPosition(n)</code></td><td><code>positionAfter(firstPosition, n)</code>: the position is computed, never read.</td></tr>
+  <tr><td><code>getSynapseIndex(n, i)</code>, <code>getSynapseNeuron(s)</code>, <code>getSynapseFrom(s)</code></td><td>From a neuron to its synapses and back; "from" is computed.</td></tr>
+  <tr><td><code>getSynapseVersion</code>, <code>setSynapseVersion</code>, the "to" and info readers</td><td>Fields of synapse <code>s</code>.</td></tr>
+  <tr><td><code>positionAfter(start, steps)</code></td><td>Odometer addition with carries (section 1).</td></tr>
+  <tr><td><code>isAtOrBefore(a, b)</code></td><td>Compares two positions in neuron order: the highest dimension decides first.</td></tr>
+  <tr><td><code>getLocalNeuronIndex(position)</code></td><td>The chunk-local index of the neuron at a position, or <code>NOT_IN_CHUNK</code>.</td></tr>
+</table>
+<details><summary>Things WGSL and the backends make you do</summary>
+<ul>
+  <li>Bindings are declared once (<code>bindings.wesl</code>) and imported.</li>
+  <li>naga's Metal backend can't pass a storage array where a function expects an array value, so
+    <code>getFirstPosition</code> copies it element by element.</li>
+  <li><code>target</code> is a reserved word; the field is called "to".</li>
+  <li>The entry point touches <code>dimensions[0]</code> and <code>firstPosition[0]</code> so that both stay in the pipeline
+    layout while the placeholder doesn't use them yet.</li>
+  <li>Workgroup barriers, when the model needs them, must be reached by every invocation.</li>
+</ul></details>
+
+<h2 id="monitor">12 · The monitor <span class="tag built">built</span> <span class="tag level">looking</span></h2>
+<p><code>spikke monitor PATH…</code> serves a web page about graph files. It is a separate command, it <b>only reads</b>, and
+it never keeps a file locked between requests. It prints a link that carries a random token:</p>
+<pre><code>spikke monitor: 1 file(s)
+open http://127.0.0.1:52144/?token=5ec56ddfb7c0ae046c585d3ac89d5226
+press Ctrl-C to stop</code></pre>
+<table>
+  <tr><th>Request</th><th>Answer</th></tr>
+  <tr><td><code>GET /</code> and other paths</td><td>The page (embedded in the binary at build time). No token needed.</td></tr>
+  <tr><td><code>GET /api/machines</code></td><td>This machine and its peers, and whether each answers.</td></tr>
+  <tr><td><code>GET /api/replicas</code></td><td>Every file of this machine and of every peer that answers: its machine, network id, space, shard, and <code>error</code> if it can't be read.</td></tr>
+  <tr><td><code>GET /api/replicas/NAME/bytes?machine=M&amp;section=neurons|synapses&amp;first=N&amp;count=N</code></td><td>Whole records of that file as raw bytes, at most 1 MiB; records past the end are left out.</td></tr>
+  <tr><td><code>GET /api/replicas/NAME/traffic?machine=M</code></td><td>Empty today: files have no traffic.</td></tr>
+</table>
+<h3>Why a local page needs four checks</h3>
+<ul>
+  <li><b>Loopback only.</b> The browser's socket binds <code>127.0.0.1</code>.</li>
+  <li><b>The token.</b> Other programs on the machine can reach a local port. Every <code>/api/</code> request must carry
+    <code>Authorization: Bearer TOKEN</code>; the comparison takes the same time whatever the guess.</li>
+  <li><b>The Host check.</b> A web page elsewhere can point its own domain at 127.0.0.1. Requests whose <code>Host</code> is
+    not the monitor's own address are refused.</li>
+  <li><b>The Origin check.</b> Requests made by scripts of another site are refused. <code>--dev-origin URL</code> allows one
+    more origin, for the web page's development server.</li>
+</ul>
+<p>Only <code>GET</code> is answered. A file held by a run answers "in use"; a file that is missing, damaged or was
+interrupted is listed with the reason instead of its contents.</p>
+
+<h2 id="link">13 · The encrypted link <span class="tag built">built</span> <span class="tag level">looking</span></h2>
+<p>Monitors on different machines can show each other's files. They talk over a link where <b>both ends prove a key</b>
+and each accepts only the keys it was told about. There is no central server and no certificate authority.</p>
+<pre><code>spikke key new fra.key      # once per machine; prints its public key: ed25519:37de…
+cat peers.txt               # the OTHER machines, one per line: NAME ADDRESS KEY
+iad  iad.example.net:7701  ed25519:7e46…
+spikke monitor net.0of2.bin --identity fra.key --listen 0.0.0.0:7701 --peers peers.txt --name fra</code></pre>
+<div class="lab seq">
+  <div class="lab-title">Watch it: one request across two machines</div>
+  <div class="controls">
+    <label class="row"><input type="checkbox" id="lk-token" checked> the browser has the token</label>
+    <label class="row"><input type="checkbox" id="lk-up" checked> machine iad is running</label>
+    <label class="row"><input type="checkbox" id="lk-real" checked> it really is iad (it has iad's key)</label>
+    <label class="row"><input type="checkbox" id="lk-listed" checked> iad lists fra's key</label>
+    <button id="lk-play">▶ Send</button>
+  </div>
+  <div class="scroll"><svg id="lk-svg" viewBox="0 0 900 330" role="img" aria-label="Sequence of a request from the browser through monitor fra to monitor iad"></svg></div>
+  <div class="steplog" id="lk-log"></div>
+</div>
+<h3>The rules, exactly</h3>
+<ul>
+  <li><b>The key file</b> is a machine's identity: an Ed25519 key pair. <code>key new</code> writes it readable by its owner
+    only and never overwrites one. The monitor refuses a key file other users can read.</li>
+  <li><b>TLS 1.3 only</b>, with a post-quantum hybrid key exchange. Each side presents a self-signed certificate that is
+    only a container for its public key; the name, dates and signer in it are ignored.</li>
+  <li><b>Asking</b>: the answer is believed only if the other side proves the key listed for that peer.</li>
+  <li><b>Answering</b>: only callers that prove a key in the peers file get as far as the request.</li>
+  <li><b>One question per connection</b>: a <code>GET</code> under <code>/peer/</code>, answered with a status, a type and a
+    length. Only JSON and raw bytes are ever passed on to the browser.</li>
+  <li><b>One hop.</b> A peer is answered about a machine's own files only. A request is never passed on twice, so it
+    can't go in circles; list every machine you want to see.</li>
+  <li><b>No <code>--listen</code></b> means a monitor that can ask but is never asked: a laptop looking at servers.</li>
+</ul>
+
+<h2 id="stitch">14 · One network from many machines <span class="tag built">built</span> <span class="tag level">looking</span></h2>
+<p>The page puts files together by network id: one readable part per shard, in the order of their neurons. On the page
+a neuron has one number in the whole network; in a request a record is counted within one file. The page translates:
+<code>record = neuron − first neuron of the part</code>.</p>
+<div class="lab">
+  <div class="lab-title">Try it: take machines away</div>
+  <div class="controls">
+    <label class="row"><input type="checkbox" id="st-fra" checked> fra answers (shard 0)</label>
+    <label class="row"><input type="checkbox" id="st-iad" checked> iad answers (shard 1)</label>
+    <label class="row"><input type="checkbox" id="st-sgp" checked> sgp answers (shard 2)</label>
+  </div>
+  <div class="bar" id="st-bar"></div>
+  <canvas id="st-canvas" width="920" height="150"></canvas>
+  <div class="controls" style="margin-top:10px">
+    <label>Read neurons from <span id="st-fv" class="soft"></span><input type="range" id="st-first" min="0" max="383" value="100"></label>
+    <label>count <span id="st-cv" class="soft"></span><input type="range" id="st-count" min="1" max="384" value="200"></label>
+  </div>
+  <div class="out mono" id="st-out"></div>
+</div>
+<p>A range that crosses parts becomes one request per part, sent at the same time and joined in order. What nobody
+holds stays in its place as a gap, and the Network page draws those neurons as hollow marks. Following a synapse whose
+"to" is in another part opens that part's file, on whichever machine has it.</p>
+
+<h2 id="page">15 · The web page <span class="tag built">built</span> <span class="tag level">looking</span></h2>
+<table>
+  <tr><th>Screen</th><th>Shows</th></tr>
+  <tr><td><b>Machine</b></td><td>The machines and whether they answer; the networks and which shards are held; every file with its state.</td></tr>
+  <tr><td><b>Network</b></td><td>The whole network in its space. Drag to turn, wheel to zoom, Space-drag to move, click a neuron to see where its synapses go.</td></tr>
+  <tr><td><b>Bytes</b></td><td>Any range of records as hex with the fields coloured, and one record decoded: position, source, target, file offset.</td></tr>
+</table>
+<h3>Showing 4 and 5 dimensions</h3>
+<p>The picture has 3 dimensions, so dimensions 3 and 4 are either <b>sliced</b> (show one value of them) or <b>turned</b>
+into dimensions 0 and 1 by an angle: <code>screen = P · (position − centre)</code> with a 3 × 5 matrix.</p>
+<div class="lab">
+  <div class="lab-title">Try it: turn the hidden dimensions into view</div>
+  <div class="controls">
+    <label>SPACE<input type="text" id="pj-space" value="4x4x3x3x2"></label>
+    <label>Angle <span id="pj-av" class="soft"></span><input type="range" id="pj-angle" min="0" max="90" value="35"></label>
+    <label class="row"><input type="checkbox" id="pj-spin" checked> spin the camera</label>
+  </div>
+  <div class="split">
+    <canvas id="pj-canvas" width="460" height="320"></canvas>
+    <div><div class="mono soft" id="pj-matrix" style="white-space:pre"></div>
+      <p class="soft" style="font-size:14px">At angle 0 the last two columns are zero: the copies along dimensions 3 and 4 lie on
+      top of each other. Turning the angle up slides them apart. Colour is the coordinate in dimension 3.</p></div>
+  </div>
+</div>
+<p>When a network has more than 4096 neurons the page draws every Nth one, so the whole space is always in view. The
+code is layered: <code>app → pages → features → domain / designSystem → shared → core</code>; a feature never imports
+another feature, and <code>domain/record/constants</code> must match <code>format.rs</code>. With
+<code>PUBLIC_MONITOR_URL=mock</code> (the default of <code>npm start</code>) the page answers from generated example data.</p>
+
+<h2 id="planned">16 · Planned, not built <span class="tag planned">planned</span></h2>
+<div class="note plan">Nothing in this section is code yet. Each line names the document in <code>docs/architecture/</code> that describes it.</div>
+<table>
+  <tr><th>Part</th><th>In short</th><th>Document</th></tr>
+  <tr><td>The neuron model</td><td>Your own <code>neuron()</code> and <code>synapse()</code> functions in the shader, in place of the version increment.</td><td><a href="architecture/spike-propagation-proposal.html">spike-propagation-proposal</a></td></tr>
+  <tr><td>Ticks and signals</td><td>A run of many steps. Each tick, neurons read an inbox, compute an output, and signals travel along synapses to other inboxes, across chunks and shards.</td><td><a href="architecture/spike-propagation-proposal.html">spike-propagation-proposal</a></td></tr>
+  <tr><td>Replicas and quorum</td><td>Several copies of a shard compute the same tick. With quorum 1 the first result wins and the others stop; with a higher quorum a result counts only when that many agree.</td><td><a href="architecture/replication-and-quorum-proposal.html">replication-and-quorum-proposal</a></td></tr>
+  <tr><td>Live monitor</td><td>Running replicas, traffic, inboxes and outputs in the page. Today these parts are empty with a real monitor.</td><td><a href="architecture/web-monitor-proposal.html">web-monitor-proposal</a></td></tr>
+  <tr><td>All of it on one page</td><td>How the planned parts fit the built ones.</td><td><a href="architecture/architecture-overview.html">architecture-overview</a></td></tr>
+</table>
+<p>What exists was built to carry them: shards are the unit a replica will hold, the network id ties them together, and
+the encrypted link with listed keys is the link replicas will use.</p>
+
+<h2 id="cli">17 · Every command and option <span class="tag built">built</span></h2>
+<table>
+  <tr><th>Command</th><th>Does</th></tr>
+  <tr><td><code>spikke SPACE EDGES [OUT]</code></td><td>Creates <code>OUT</code> (default <code>graph.bin</code>, or <code>graph.KofN.bin</code> for a shard) and processes every neuron. Refuses an <code>OUT</code> that exists.</td></tr>
+  <tr><td><code>spikke PATH</code></td><td>Processes an existing file in place: every version byte goes up by one.</td></tr>
+  <tr><td><code>spikke info</code></td><td>Lists the GPUs (adapters) and their limits.</td></tr>
+  <tr><td><code>spikke key new FILE</code> · <code>key show FILE</code></td><td>Makes a key pair, or prints the public key of one.</td></tr>
+  <tr><td><code>spikke monitor [PATH…]</code></td><td>Serves the web page over those files.</td></tr>
+  <tr><td><code>spikke --help</code></td><td>Prints all of this.</td></tr>
+</table>
+<table>
+  <tr><th>Option</th><th>Applies to</th><th>Meaning</th></tr>
+  <tr><td><code>--shard K/N</code></td><td>create</td><td>Make only part K of N, numbered from 0. Default <code>0/1</code>.</td></tr>
+  <tr><td><code>--network ID</code></td><td>create</td><td>The network this part belongs to (up to 16 hex digits). Default: a new random id.</td></tr>
+  <tr><td><code>--ram-budget SIZE</code></td><td>create, process</td><td>Host memory to use. Default: half of the RAM. Sizes take <code>K</code>, <code>M</code>, <code>G</code>.</td></tr>
+  <tr><td><code>--gpu-budget SIZE</code></td><td>create, process</td><td>GPU memory per chunk. Default: see section 5.</td></tr>
+  <tr><td><code>--adapter NAME</code></td><td>create, process</td><td>Use the GPU whose <code>info</code> line contains NAME (any case). Ambiguous or unknown names are refused with the candidates.</td></tr>
+  <tr><td><code>--allow-low-disk</code></td><td>process</td><td>Overwrite even when free disk space is below the file's size.</td></tr>
+  <tr><td><code>--port NUMBER</code></td><td>monitor</td><td>The browser's port on 127.0.0.1. Default: any free port.</td></tr>
+  <tr><td><code>--dev-origin URL</code></td><td>monitor</td><td>One more origin whose pages may read the answers.</td></tr>
+  <tr><td><code>--identity FILE</code></td><td>monitor</td><td>This machine's key pair; turns the link on.</td></tr>
+  <tr><td><code>--listen HOST:PORT</code></td><td>monitor</td><td>Accept the other machines there.</td></tr>
+  <tr><td><code>--peers FILE</code></td><td>monitor</td><td>The other machines: <code>NAME ADDRESS KEY</code> per line, <code>#</code> starts a comment.</td></tr>
+  <tr><td><code>--name NAME</code></td><td>monitor</td><td>What this machine's files are listed under. Default <code>local</code>.</td></tr>
+</table>
+<p>Options may appear anywhere on the line, each at most once. An option that doesn't apply to the command is an error,
+not ignored. <code>WGPU_BACKEND=vulkan</code> (an environment variable of wgpu) forces a backend.</p>
+<details><summary>Test-only environment hooks (never set them in real runs)</summary>
+<ul>
+  <li><code>SPIKKE_TEST_FREE_DISK_BYTES=n</code> replaces the measured free disk space.</li>
+  <li><code>SPIKKE_TEST_INTERRUPT_AFTER_CHUNKS=k</code> acts as Ctrl-C right after chunk step <code>k</code>.</li>
+  <li><code>SPIKKE_TEST_QUIT_AFTER_CHUNKS=k</code> acts as two Ctrl-Cs after chunk step <code>k</code>.</li>
+  <li>The file tier counts one step per chunk; the gpu and ram tiers count each chunk once when processed and once when written.</li>
+</ul></details>
+
+<h2 id="errors">18 · Every refusal and what it means <span class="tag built">built</span></h2>
+<table>
+  <tr><th>Message contains</th><th>Cause</th><th>What to do</th></tr>
+  <tr><td>not a spikke graph file</td><td>The first 8 bytes aren't <code>SPIKKEGR</code>.</td><td>Wrong file.</td></tr>
+  <tr><td>unsupported graph file version</td><td>Made by another format version (before shards: 2).</td><td>Create the file again.</td></tr>
+  <tr><td>an earlier run was interrupted while writing this file</td><td>The status flag still says "being written".</td><td>The contents can't be trusted. Restore or create again.</td></tr>
+  <tr><td>truncated or damaged</td><td>Status, shard, dimensions or length don't fit together.</td><td>The file was cut or changed outside spikke.</td></tr>
+  <tr><td>unexpected record sizes</td><td>The file's record sizes aren't 17 and 16.</td><td>Use the build that made it.</td></tr>
+  <tr><td>is in use by another spikke run</td><td>Another run holds the lock.</td><td>Wait for it.</td></tr>
+  <tr><td>exists; pass it alone to process it in place</td><td>Creating would overwrite.</td><td>Choose another name, or process it.</td></tr>
+  <tr><td>needs … free; … free on its disk</td><td>Not enough disk space.</td><td>Free space; in place, <code>--allow-low-disk</code>.</td></tr>
+  <tr><td>more than the GPU budget / the RAM budget / per-buffer limit</td><td>One neuron with its synapses doesn't fit a bound.</td><td>Raise the budget or use fewer synapses per neuron.</td></tr>
+  <tr><td>would be empty</td><td>More shards than neurons.</td><td>Use fewer shards.</td></tr>
+  <tr><td>workgroups exceed the device limit</td><td>A chunk needs more than 65 535² workgroups.</td><td>Lower <code>--gpu-budget</code>.</td></tr>
+  <tr><td>can be read by other users, so its key is not secret</td><td>The key file's permissions are too open.</td><td><code>chmod 600</code>, or make a new key.</td></tr>
+  <tr><td>the peers file lists this machine's own key</td><td>A machine listed itself.</td><td>List only the others.</td></tr>
+  <tr><td>did not prove the key listed for it</td><td>Something else answers at that address, or the key in the peers file is wrong.</td><td>Compare with <code>key show</code> on that machine.</td></tr>
+  <tr><td>does not list this machine's key</td><td>The other machine's peers file lacks your key.</td><td>Add your public key there and restart its monitor.</td></tr>
+  <tr><td>missing or wrong token (401)</td><td>The page was opened without the printed link.</td><td>Open the link the monitor printed.</td></tr>
+  <tr><td>a graph file has no inboxes / outputs (404)</td><td>They exist only while a replica runs (planned).</td><td>—</td></tr>
+</table>
+
+<h2 id="modules">19 · Where the code is <span class="tag built">built</span></h2>
+<table>
+  <tr><th>File</th><th>Level</th><th>Holds</th></tr>
+  <tr><td><code>rust/src/main.rs</code>, <code>cli.rs</code></td><td>command line</td><td>Parse the arguments into a command, without touching the disk.</td></tr>
+  <tr><td><code>rust/src/run.rs</code></td><td>run</td><td>Safety checks, the plan print-out, the chunk loops of each tier.</td></tr>
+  <tr><td><code>rust/src/plan.rs</code></td><td>plan</td><td>Tier and chunk size. Pure arithmetic.</td></tr>
+  <tr><td><code>rust/src/format.rs</code></td><td>file</td><td>Header, dimensions, positions, shards.</td></tr>
+  <tr><td><code>rust/src/graph_file.rs</code></td><td>file</td><td>Positioned reads and writes, status flag, sync, lock.</td></tr>
+  <tr><td><code>rust/src/interrupt.rs</code>, <code>progress.rs</code>, <code>system.rs</code></td><td>run</td><td>Ctrl-C, progress bars, RAM, disk space, random bytes.</td></tr>
+  <tr><td><code>rust/src/chunk_processor.rs</code>, <code>gpu.rs</code></td><td>GPU step</td><td>One chunk on the GPU; adapter, pipeline, buffers, timed dispatch.</td></tr>
+  <tr><td><code>rust/shaders/*.wesl</code>, <code>build.rs</code></td><td>shader</td><td>The compute shader and its compilation.</td></tr>
+  <tr><td><code>rust/src/monitor.rs</code>, <code>monitor_server.rs</code>, <code>web_assets.rs</code></td><td>monitor</td><td>What is answered, the sockets, the embedded page.</td></tr>
+  <tr><td><code>rust/src/identity.rs</code>, <code>link.rs</code></td><td>link</td><td>Key pairs; TLS with listed keys.</td></tr>
+  <tr><td><code>web/src/domain/</code></td><td>page</td><td><code>space</code>, <code>record</code>, <code>replica</code>, <code>network</code>, <code>traffic</code>: pure logic.</td></tr>
+  <tr><td><code>web/src/features/</code>, <code>pages/</code></td><td>page</td><td>One capability each; the three screens.</td></tr>
+  <tr><td><code>rust/tests/cli.rs</code>, <code>rust/src/shader_tests.rs</code></td><td>tests</td><td>End-to-end runs of the binary; the shader helpers against the host.</td></tr>
+</table>
+
+<h2 id="glossary">20 · Words used</h2>
+<table>
+  <tr><td><b>Adapter</b></td><td>A GPU as WebGPU sees it.</td></tr>
+  <tr><td><b>Binding</b></td><td>A buffer as the shader sees it, by number.</td></tr>
+  <tr><td><b>Chunk</b></td><td>A run of consecutive neurons with their synapses that goes through the GPU in one dispatch.</td></tr>
+  <tr><td><b>Dispatch</b></td><td>One run of the compute shader over a chunk.</td></tr>
+  <tr><td><b>Invocation</b></td><td>One GPU thread of a dispatch; it owns 4 neurons.</td></tr>
+  <tr><td><b>Network</b></td><td>All shards with the same network id.</td></tr>
+  <tr><td><b>Neuron / node</b></td><td>A 17-byte record at one point of the space.</td></tr>
+  <tr><td><b>Peer</b></td><td>Another machine's monitor, listed with its key.</td></tr>
+  <tr><td><b>Shard</b></td><td>One of N equal parts of a network, in a file of its own.</td></tr>
+  <tr><td><b>Space</b></td><td>The up to 5-dimensional grid the neurons fill.</td></tr>
+  <tr><td><b>Synapse / edge</b></td><td>A 16-byte record that leads from its neuron to the position in "to".</td></tr>
+  <tr><td><b>Tier</b></td><td>Where the data lives during a run: gpu, ram or file.</td></tr>
+  <tr><td><b>Version byte</b></td><td>The first byte of every record; +1 per processing run.</td></tr>
+  <tr><td><b>Workgroup</b></td><td>256 invocations that the GPU schedules together.</td></tr>
+</table>
+</main>
+</div>
+<script>
+'use strict';
+// Everything here mirrors the rules of the Rust code (format.rs, plan.rs, gpu.rs, monitor.rs) in
+// small: the page computes what spikke would, so the numbers are the real ones.
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const num = n => n.toLocaleString('en');
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const NODE = 17n, EDGE = 16n, HEADER = 80n, MAX_SIZE = 65536;
+
+function parseSpace(text) {
+  const parts = text.trim().split(/x/i);
+  if (parts.length < 1 || parts.length > 5 || parts.some(p => !/^\d+$/.test(p))) {
+    throw new Error("a space is 1 to 5 sizes joined by 'x', like 1000 or 64x64x16");
+  }
+  const sizes = parts.map(Number);
+  const bad = sizes.find(s => s === 0 || s > MAX_SIZE);
+  if (bad !== undefined) throw new Error(`dimension size ${bad} is outside 1..=65536 (coordinates are 16-bit)`);
+  const all = [...sizes, 1, 1, 1, 1, 1].slice(0, 5);
+  const total = all.reduce((t, s) => t * BigInt(s), 1n);
+  if (total >= 1n << 64n) throw new Error('graph too large: the space has over 2^64 nodes');
+  return { used: sizes.length, sizes: all, total };
+}
+function parseSize(text) {
+  const m = /^(\d+)([kmg]?)$/i.exec(text.trim());
+  if (!m) throw new Error(`size must be bytes or a number with K, M or G suffix, got '${text}'`);
+  const shift = { '': 0n, k: 10n, m: 20n, g: 30n }[m[2].toLowerCase()];
+  return BigInt(m[1]) << shift;
+}
+// Decimal units with one decimal, as `progress.rs` prints them (sizes typed with K, M, G are binary).
+function human(bytes) {
+  const b = Number(bytes);
+  if (b < 1000) return `${b} B`;
+  const units = ['KB', 'MB', 'GB', 'TB', 'PB', 'EB'];
+  let u = 0, v = b / 1000;
+  while (v >= 999.95 && u < units.length - 1) { v /= 1000; u++; }
+  return `${v.toFixed(1)} ${units[u]}`;
+}
+const big = n => BigInt(n).toLocaleString('en');
+const shardRange = (total, k, n) => [total * BigInt(k) / BigInt(n), total * BigInt(k + 1) / BigInt(n)];
+const positionOf = (sizes, index) => { let rest = BigInt(index); return sizes.map(s => { const c = Number(rest % BigInt(s)); rest /= BigInt(s); return c; }); };
+const hex2 = b => b.toString(16).padStart(2, '0');
+function guard(target, fn) { try { fn(); } catch (e) { target.replaceChildren(el('span', 'err', e.message)); } }
+
+// ---------------------------------------------------------------- the ladder
+(() => {
+  const rungs = [...$('ladder').children];
+  let at = 0, paused = false;
+  $('ladder').addEventListener('mouseenter', () => { paused = true; });
+  $('ladder').addEventListener('mouseleave', () => { paused = false; });
+  if (still) return;
+  setInterval(() => {
+    if (paused) return;
+    rungs.forEach((r, i) => r.classList.toggle('lit', i === at));
+    at = (at + 1) % rungs.length;
+  }, 1100);
+})();
+
+// ---------------------------------------------------------------- 1 · the space
+(() => {
+  const canvas = $('sp-canvas'), ctx = canvas.getContext('2d');
+  let space = parseSpace('7x11x13'), index = 1000, timer = null, previous = null;
+  function draw() {
+    const pos = positionOf(space.sizes, index);
+    const odo = $('sp-odo'); odo.replaceChildren();
+    pos.forEach((c, d) => {
+      const box = el('div', d >= space.used ? 'off' : (previous && previous[d] !== c ? 'tick' : ''));
+      box.append(el('b', '', String(c)), el('span', '', `dim ${d} · size ${space.sizes[d]}`));
+      odo.append(box);
+    });
+    previous = pos;
+    const used = pos.slice(0, space.used);
+    let formula = String(used[used.length - 1]);
+    for (let d = used.length - 2; d >= 0; d--) formula = `${used[d]} + ${space.sizes[d]}·(${formula})`;
+    $('sp-formula').textContent = `neuron ${num(index)}  =  ${formula}   →   position (${used.join(', ')})`;
+    const [w, h0] = [space.sizes[0], space.sizes[1]];
+    const W = canvas.width, H = canvas.height, pad = 22;
+    ctx.clearRect(0, 0, W, H);
+    const step = Math.min((W - 2 * pad) / w, (H - 2 * pad) / h0);
+    const ox = (W - step * w) / 2, oy = (H - step * h0) / 2;
+    ctx.fillStyle = css('--line');
+    if (w * h0 <= 6000) {
+      for (let y = 0; y < h0; y++) for (let x = 0; x < w; x++) {
+        ctx.beginPath(); ctx.arc(ox + (x + .5) * step, oy + (h0 - y - .5) * step, Math.max(1, Math.min(4, step * .18)), 0, 7); ctx.fill();
+      }
+    } else { ctx.strokeStyle = css('--line'); ctx.strokeRect(ox, oy, step * w, step * h0); }
+    // The path the counting takes: along dimension 0, then one step in dimension 1.
+    ctx.strokeStyle = css('--accent-soft'); ctx.lineWidth = Math.max(1.5, Math.min(5, step * .25));
+    ctx.beginPath(); ctx.moveTo(ox + .5 * step, oy + (h0 - pos[1] - .5) * step); ctx.lineTo(ox + (pos[0] + .5) * step, oy + (h0 - pos[1] - .5) * step); ctx.stroke();
+    ctx.fillStyle = css('--accent');
+    ctx.beginPath(); ctx.arc(ox + (pos[0] + .5) * step, oy + (h0 - pos[1] - .5) * step, Math.max(4, Math.min(9, step * .36)), 0, 7); ctx.fill();
+    ctx.fillStyle = css('--ink-soft'); ctx.font = '12px sans-serif';
+    ctx.fillText('dimension 0 →', ox, H - 6); ctx.save(); ctx.translate(12, oy + step * h0); ctx.rotate(-Math.PI / 2); ctx.fillText('dimension 1 →', 0, 0); ctx.restore();
+    canvas._geo = { ox, oy, step, w, h0 };
+    const notes = $('sp-notes'); notes.replaceChildren();
+    const add = (b, t) => { const p = el('p'); p.append(el('b', '', b), document.createTextNode(t)); notes.append(p); };
+    add('Space: ', `${num(Number(space.total))} neurons, numbered 0 to ${num(Number(space.total) - 1)}.`);
+    if (space.used > 2) add('This plane: ', `dimensions 2 and up are at (${pos.slice(2, space.used).join(', ')}). The plane holds ${num(w * h0)} neurons; the next plane starts ${num(w * h0)} later.`);
+    const carries = []; let rest = index + 1;
+    for (let d = 0; d < space.used; d++) { if (rest % space.sizes[d] === 0) { carries.push(d); rest /= space.sizes[d]; } else break; }
+    add('One step on: ', index + 1 >= Number(space.total) ? 'this is the last neuron.' :
+      carries.length ? `dimension ${carries.join(' and ')} wrap${carries.length > 1 ? '' : 's'} to 0 and carr${carries.length > 1 ? 'y' : 'ies'} into dimension ${carries[carries.length - 1] + 1}.` : 'only dimension 0 moves.');
+    add('In a file: ', `its record starts at byte 80 + ${num(index)} × 17 = ${num(80 + index * 17)} (if the file holds the whole network).`);
+  }
+  function set(next) {
+    const max = Number(space.total) - 1;
+    index = Math.max(0, Math.min(max, Math.round(next) || 0));
+    $('sp-index').max = max; $('sp-index').value = index; $('sp-num').max = max; $('sp-num').value = index;
+    $('sp-max').textContent = `(0 to ${num(max)})`;
+    draw();
+  }
+  $('sp-space').addEventListener('input', () => guard($('sp-formula'), () => {
+    const next = parseSpace($('sp-space').value);
+    if (next.total > 9007199254740991n) throw new Error('too many neurons for this demo (the format itself allows it)');
+    space = next; previous = null; set(Math.min(index, Number(space.total) - 1));
+  }));
+  $('sp-index').addEventListener('input', e => set(+e.target.value));
+  $('sp-num').addEventListener('input', e => set(+e.target.value));
+  canvas.addEventListener('click', e => {
+    const g = canvas._geo, box = canvas.getBoundingClientRect(), k = canvas.width / box.width;
+    const x = Math.floor(((e.clientX - box.left) * k - g.ox) / g.step), y = g.h0 - 1 - Math.floor(((e.clientY - box.top) * k - g.oy) / g.step);
+    if (x < 0 || y < 0 || x >= g.w || y >= g.h0) return;
+    const plane = g.w * g.h0; set(Math.floor(index / plane) * plane + y * g.w + x);
+  });
+  $('sp-play').addEventListener('click', () => {
+    if (timer) { clearInterval(timer); timer = null; $('sp-play').textContent = '▶ Count'; return; }
+    $('sp-play').textContent = '❚❚ Stop';
+    timer = setInterval(() => set(index + 1 >= Number(space.total) ? 0 : index + 1), 160);
+  });
+  set(1000);
+})();
+
+// ---------------------------------------------------------------- 2 · a synapse record
+(() => {
+  function render() {
+    const out = $('rec-notes'), bytes = $('rec-bytes');
+    guard(out, () => {
+      const version = Math.max(0, Math.min(255, +$('rec-ver').value || 0));
+      const to = $('rec-to').value.split(/[,\s]+/).filter(Boolean).map(Number);
+      if (to.length > 5 || to.some(c => !Number.isInteger(c) || c < 0 || c > 65535)) throw new Error('"to" is up to 5 whole numbers from 0 to 65535');
+      while (to.length < 5) to.push(0);
+      const info = $('rec-info').value.trim().split(/\s+/).filter(Boolean).map(t => parseInt(t, 16));
+      if (info.length > 5 || info.some(b => Number.isNaN(b) || b < 0 || b > 255)) throw new Error('info is up to 5 hex bytes');
+      while (info.length < 5) info.push(0);
+      const record = [version, ...to.flatMap(c => [c & 255, c >> 8]), ...info];
+      bytes.replaceChildren(...record.map((b, i) => {
+        const s = el('span', i === 0 ? 'f1' : i < 11 ? 'f3' : 'f2', hex2(b));
+        if (i === 0 || i === 10 || (i > 0 && i < 11 && i % 2 === 0)) s.classList.add('gap');
+        s.title = i === 0 ? 'version' : i < 11 ? `to: coordinate ${Math.floor((i - 1) / 2)}, ${i % 2 ? 'low' : 'high'} byte` : `info byte ${i - 11}`;
+        return s;
+      }));
+      out.replaceChildren();
+      const p = el('p'); p.append('16 bytes = 4 words. The coordinate ', el('code', '', String(to[1])), ' is stored as ', el('code', '', `${hex2(to[1] & 255)} ${hex2(to[1] >> 8)}`),
+        ': low byte first. After one more processing run the version is ', el('code', '', String((version + 1) % 256)), version === 255 ? ' (it wraps).' : '.');
+      out.append(p);
+    });
+  }
+  ['rec-ver', 'rec-to', 'rec-info'].forEach(id => $(id).addEventListener('input', render));
+  render();
+})();
+
+// ---------------------------------------------------------------- 3 · the header
+(() => {
+  const FIELDS = [
+    ['magic', 0, 8, 'f1', 'The ASCII letters SPIKKEGR. A file that starts with anything else is refused.'],
+    ['version', 8, 12, 'f2', 'The format version, 3. Bumped on any change to the layout, so old files are refused, not misread.'],
+    ['status', 12, 16, 'f5', '0 = complete, 1 = being written. Set to 1 and synced before the first data write; set to 0 after the last sync.'],
+    ['node count', 16, 24, 'f3', 'Neurons in this file: the shard\'s part of the space. Must equal what the shard fields imply.'],
+    ['edges per node', 24, 32, 'f4', 'Synapses per neuron, the same for all.'],
+    ['record sizes', 32, 40, 'f1', 'Two u32: 17 and 16. A build with another record layout refuses the file.'],
+    ['dimensions', 40, 60, 'f2', 'Five u32: the size of each dimension of the whole space. Unused dimensions are 1.'],
+    ['shard', 60, 68, 'f3', 'Two u32: this shard\'s number (from 0) and how many shards the network has.'],
+    ['reserved', 68, 72, 'f0', 'Zeros.'],
+    ['network id', 72, 80, 'f4', 'The same in every part of one network. Random at creation unless --network is given.'],
+  ];
+  let picked = null, state = null;
+  function put(bytes, at, value, size) { let v = BigInt(value); for (let i = 0; i < size; i++) { bytes[at + i] = Number(v & 255n); v >>= 8n; } }
+  function render() {
+    const err = $('f-error'); err.textContent = '';
+    try {
+      const space = parseSpace($('f-space').value);
+      const edges = BigInt(Math.max(0, Math.floor(+$('f-edges').value || 0)));
+      const k = Math.floor(+$('f-k').value || 0), n = Math.floor(+$('f-n').value || 0);
+      if (edges === 0n) throw new Error('node count and edges per node must be at least 1');
+      if (n < 1 || k < 0 || k >= n) throw new Error(`shard ${k} of ${n}: shards are numbered from 0, so the last of ${n} is ${Math.max(0, n - 1)}`);
+      const [first, end] = shardRange(space.total, k, n), nodes = end - first;
+      if (nodes === 0n) throw new Error(`shard ${k}/${n} of a space of ${big(space.total)} nodes would be empty: use at most one shard per node`);
+      const netText = $('f-net').value.trim();
+      if (!/^[0-9a-f]{1,16}$/i.test(netText)) throw new Error('--network is up to 16 hex digits');
+      const bytes = new Array(80).fill(0);
+      [...'SPIKKEGR'].forEach((c, i) => { bytes[i] = c.charCodeAt(0); });
+      put(bytes, 8, 3, 4); put(bytes, 12, $('f-status').value, 4); put(bytes, 16, nodes, 8); put(bytes, 24, edges, 8);
+      put(bytes, 32, 17, 4); put(bytes, 36, 16, 4);
+      space.sizes.forEach((s, d) => put(bytes, 40 + 4 * d, s, 4));
+      put(bytes, 60, k, 4); put(bytes, 64, n, 4); put(bytes, 72, BigInt('0x' + netText), 8);
+      state = { space, edges, k, n, first, end, nodes, bytes };
+    } catch (e) { err.textContent = e.message; if (!state) return; }
+    const s = state;
+    const nodeBytes = s.nodes * NODE, edgeBytes = s.nodes * s.edges * EDGE;
+    const grow = b => Math.max(1, Math.log2(Number(b) + 1));
+    const bar = $('f-bar'); bar.replaceChildren();
+    [['header · 80 B', 80n, 'f1'], [`neurons · ${big(s.nodes)} × 17 = ${human(nodeBytes)}`, nodeBytes, 'f2'], [`synapses · ${big(s.nodes * s.edges)} × 16 = ${human(edgeBytes)}`, edgeBytes, 'f3']]
+      .forEach(([t, b, c]) => { const d = el('div', c, t); d.style.flexGrow = grow(b); d.style.flexBasis = '0'; bar.append(d); });
+    const legend = $('f-legend'); legend.replaceChildren();
+    FIELDS.forEach((f, i) => { const sp = el('span', f[3] + (picked === i ? ' on' : ''), f[0]); sp.addEventListener('click', () => { picked = picked === i ? null : i; render(); }); legend.append(sp); });
+    const grid = $('f-bytes'); grid.replaceChildren();
+    s.bytes.forEach((b, at) => {
+      const fi = FIELDS.findIndex(f => at >= f[1] && at < f[2]);
+      const sp = el('span', FIELDS[fi][3] + (picked !== null && picked !== fi ? ' dim' : '') + (picked === fi ? ' hot' : ''), hex2(b));
+      if (at % 4 === 3) sp.classList.add('gap');
+      sp.title = `byte ${at}: ${FIELDS[fi][0]}`;
+      sp.addEventListener('mouseenter', () => { if (picked === null) describe(fi); });
+      sp.addEventListener('click', () => { picked = picked === fi ? null : fi; render(); });
+      grid.append(sp);
+    });
+    function describe(i) {
+      const f = FIELDS[i], out = $('f-field'); out.replaceChildren();
+      out.append(el('b', '', `${f[0]} · bytes ${f[1]}..${f[2]}: `), document.createTextNode(f[4]));
+    }
+    if (picked !== null) describe(picked); else $('f-field').replaceChildren(el('span', 'soft', `The whole file is ${big(HEADER + nodeBytes + edgeBytes)} bytes (${human(HEADER + nodeBytes + edgeBytes)}). Click a field or a byte.`));
+    // Where a neuron and one of its synapses are.
+    const out = $('f-offsets');
+    guard(out, () => {
+      const g = BigInt(Math.max(0, Math.floor(+$('f-find').value || 0))), j = BigInt(Math.max(0, Math.floor(+$('f-syn').value || 0)));
+      if (g >= s.space.total) throw new Error(`neuron ${big(g)} is outside a space of ${big(s.space.total)} neurons`);
+      if (j >= s.edges) throw new Error(`a neuron has synapses 0 to ${s.edges - 1n}`);
+      const pos = positionOf(s.space.sizes, g).slice(0, s.space.used).join(', ');
+      if (g < s.first || g >= s.end) {
+        const holder = Array.from({ length: s.n }, (_, i) => i).find(i => { const [a, b] = shardRange(s.space.total, i, s.n); return g >= a && g < b; });
+        out.textContent = `neuron ${big(g)} at (${pos}) is not in this file: shard ${s.k}/${s.n} holds neurons ${big(s.first)}..${big(s.end)}. Shard ${holder}/${s.n} holds it.`;
+        return;
+      }
+      const r = g - s.first, sr = r * s.edges + j;
+      out.textContent = `neuron ${big(g)} at (${pos})\n  record ${big(r)} of this file   → byte 80 + ${big(r)}·17 = ${big(HEADER + r * NODE)}\n` +
+        `  its synapse ${j} is record ${big(r)}·${s.edges} + ${j} = ${big(sr)}   → byte 80 + ${big(s.nodes)}·17 + ${big(sr)}·16 = ${big(HEADER + s.nodes * NODE + sr * EDGE)}`;
+      out.style.whiteSpace = 'pre-wrap';
+    });
+  }
+  ['f-space', 'f-edges', 'f-k', 'f-n', 'f-net', 'f-status', 'f-find', 'f-syn'].forEach(id => $(id).addEventListener('input', render));
+  render();
+})();
+
+// ---------------------------------------------------------------- 4 · shards
+(() => {
+  const CLS = ['f2', 'f1', 'f3', 'f4'];
+  function render() {
+    const total = BigInt(Math.max(1, Math.floor(+$('sh-total').value || 1))), n = +$('sh-n').value;
+    $('sh-nv').textContent = `· ${n}`;
+    const bar = $('sh-bar'), out = $('sh-out'); bar.replaceChildren();
+    const lines = []; let smallest = null, largest = null;
+    for (let k = 0; k < n; k++) {
+      const [a, b] = shardRange(total, k, n), count = b - a;
+      const d = el('div', CLS[k % 4], count === 0n ? '∅' : `${k}`); d.style.flexGrow = Number(count) || 0.0001; d.style.flexBasis = '0';
+      d.title = `shard ${k}/${n}: neurons ${a}..${b}`; bar.append(d);
+      lines.push(`shard ${k}/${n}: neurons ${big(a)} .. ${big(b)}   (${big(count)})${count === 0n ? '   ← empty: refused' : ''}`);
+      smallest = smallest === null || count < smallest ? count : smallest; largest = largest === null || count > largest ? count : largest;
+    }
+    out.style.whiteSpace = 'pre'; out.textContent = lines.join('\n') + `\n\nsizes differ by ${largest - smallest}`;
+  }
+  $('sh-total').addEventListener('input', render); $('sh-n').addEventListener('input', render); render();
+})();
+
+// ---------------------------------------------------------------- 5 · the planner
+(() => {
+  const PRESETS = {
+    small: { space: '64x64x16', edges: 3, ram: '16G', rb: '', gb: '', buf: '4G', bind: '4G', shared: true },
+    gpu: { space: '1024x1024x64', edges: 3, ram: '64G', rb: '', gb: '', buf: '4G', bind: '4G', shared: true },
+    ram: { space: '2048x2048x256', edges: 3, ram: '16G', rb: '', gb: '', buf: '4G', bind: '4G', shared: true },
+    tiny: { space: '64x64x16', edges: 3, ram: '16G', rb: '', gb: '32', buf: '4G', bind: '4G', shared: true },
+  };
+  const min = (...v) => v.reduce((a, b) => (b < a ? b : a));
+  function capacity(nodes, edges, bindingCap, gpu, ram, hostPerNode) {
+    const edgeBytes = EDGE * edges, perNode = NODE + edgeBytes;
+    const bounds = { 'binding ÷ neuron bytes': bindingCap / NODE, 'binding ÷ synapse bytes': bindingCap / edgeBytes, 'GPU budget': gpu / perNode, 'RAM budget ÷ copies': ram / hostPerNode };
+    if (bounds['binding ÷ neuron bytes'] === 0n || bounds['binding ÷ synapse bytes'] === 0n) return { bounds, error: `one node's edges need ${edgeBytes} bytes, more than the GPU's per-buffer limit of ${bindingCap}` };
+    if (bounds['GPU budget'] === 0n) return { bounds, error: `one node needs ${perNode} bytes, more than the GPU budget of ${gpu}` };
+    if (bounds['RAM budget ÷ copies'] === 0n) return { bounds, error: `one chunk of one node needs ${hostPerNode} bytes of RAM, more than the RAM budget of ${ram}` };
+    const raw = min(...Object.values(bounds), nodes);
+    const cap = raw === nodes || raw < 4n ? raw : raw / 4n * 4n;
+    return { bounds, raw, cap };
+  }
+  function render() {
+    const verdict = $('p-verdict'), meters = $('p-meters'), detail = $('p-detail');
+    verdict.className = 'verdict'; meters.replaceChildren(); detail.textContent = '';
+    try {
+      const space = parseSpace($('p-space').value), nodes = space.total;
+      const edges = BigInt(Math.max(1, Math.floor(+$('p-edges').value || 1)));
+      const totalRam = parseSize($('p-ram').value), maxBuffer = parseSize($('p-buf').value), maxBinding = parseSize($('p-bind').value);
+      const shared = $('p-shared').checked;
+      const ram = $('p-rb').value.trim() ? parseSize($('p-rb').value) : totalRam / 2n;
+      const bindingCap = min(maxBinding, maxBuffer, 4294967292n);
+      const gpu = $('p-gb').value.trim() ? parseSize($('p-gb').value) : (shared ? min(maxBuffer, ram / 4n) : maxBuffer);
+      const perNode = NODE + EDGE * edges, graph = nodes * perNode;
+      const host = file => (2n + (file ? 1n : 0n) + (shared ? 1n : 0n)) * perNode;
+      const inRam = capacity(nodes, edges, bindingCap, gpu, ram, host(false));
+      const fits = !inRam.error && graph + inRam.cap * host(false) <= ram;
+      const chosen = fits ? inRam : capacity(nodes, edges, bindingCap, gpu, ram, host(true));
+      const tier = chosen.error ? null : fits ? (chosen.cap === nodes ? 'gpu' : 'ram') : 'file';
+      const all = { ...chosen.bounds, 'neurons in the graph': nodes };
+      const smallest = min(...Object.values(all));
+      const top = Math.log2(Number(Object.values(all).reduce((a, b) => (b > a ? b : a))) + 2);
+      for (const [name, value] of Object.entries(all)) {
+        const row = el('div', 'meter' + (value === smallest ? ' win' : ''));
+        const track = el('div', 'track'), fill = el('i'); fill.style.width = `${Math.max(1, 100 * Math.log2(Number(value) + 2) / top)}%`; track.append(fill);
+        row.append(el('b', '', name), track, el('span', '', `${big(value)} neurons`)); meters.append(row);
+      }
+      const lines = [
+        `bytes per neuron     17 + 16·${edges} = ${perNode}`,
+        `graph                ${big(nodes)} × ${perNode} = ${human(graph)}`,
+        `RAM budget           ${human(ram)}${$('p-rb').value.trim() ? '' : '  (half of ' + human(totalRam) + ')'}`,
+        `GPU budget           ${human(gpu)}${$('p-gb').value.trim() ? '' : shared ? '  (min of max buffer and a quarter of the RAM budget)' : '  (the max buffer)'}`,
+        `binding cap          ${human(bindingCap)}  (min of max binding, max buffer, 4 GiB − 4)`,
+        `host copies/chunk    ${2 + (tier === 'file' ? 1 : 0) + (shared ? 1 : 0)}  (chunk + read-back${tier === 'file' ? ' + file read' : ''}${shared ? ' + the GPU\'s copy, which is RAM here' : ''})`,
+      ];
+      if (chosen.error) {
+        verdict.className = 'verdict bad'; verdict.textContent = `error: ${chosen.error}`;
+      } else {
+        const chunks = (nodes + chosen.cap - 1n) / chosen.cap;
+        if (!inRam.error) lines.push(`fits in RAM?         ${human(graph)} + ${human(inRam.cap * host(false))} ${fits ? '≤' : '>'} ${human(ram)}  →  ${fits ? 'yes' : 'no: file tier'}`);
+        lines.push(`chunk                min of the bounds = ${big(chosen.raw)}${chosen.cap !== chosen.raw ? `, rounded down to a multiple of 4 = ${big(chosen.cap)}` : ''}`);
+        verdict.replaceChildren(el('b', '', `tier: ${tier}`), document.createTextNode(` · ${big(chosen.cap)} neurons (${human(chosen.cap * perNode)}) per chunk · ${big(chunks)} chunk${chunks === 1n ? '' : 's'}. ` +
+          { gpu: 'The whole graph goes to the GPU at once.', ram: 'The graph is held in RAM and goes to the GPU a chunk at a time.', file: 'The graph stays in the file; one chunk at a time passes through RAM and the GPU.' }[tier]));
+      }
+      detail.style.whiteSpace = 'pre-wrap'; detail.textContent = lines.join('\n');
+    } catch (e) { verdict.className = 'verdict bad'; verdict.textContent = e.message; }
+  }
+  document.querySelectorAll('[data-preset]').forEach(b => b.addEventListener('click', () => {
+    const p = PRESETS[b.dataset.preset];
+    $('p-space').value = p.space; $('p-edges').value = p.edges; $('p-ram').value = p.ram; $('p-rb').value = p.rb; $('p-gb').value = p.gb;
+    $('p-buf').value = p.buf; $('p-bind').value = p.bind; $('p-shared').checked = p.shared; render();
+  }));
+  ['p-space', 'p-edges', 'p-ram', 'p-rb', 'p-gb', 'p-buf', 'p-bind', 'p-shared'].forEach(id => $(id).addEventListener('input', render));
+  render();
+})();
+
+// ---------------------------------------------------------------- 6 · the run flows
+(() => {
+  const CHUNKS = 4;
+  let cmd = 'new', tier = 'ram', steps = [], at = 0, timer = null, stopped = null;
+  function build() {
+    const s = { hdr: cmd === 'new' ? 'none' : 'c', file: Array(CHUNKS).fill(cmd === 'new' ? 'none' : 'old'), ram: Array(CHUNKS).fill('none'), gpu: null };
+    const list = [];
+    const snap = (title, text, stop) => list.push({ title, text, stop, hdr: s.hdr, file: [...s.file], ram: [...s.ram], gpu: s.gpu });
+    const untouched = cmd === 'new' ? ['Nothing was written.', 'interrupted: nothing was written'] : ['The file is untouched.', 'interrupted: the file was not changed'];
+    const whileWriting = cmd === 'new'
+      ? ['The unfinished file is removed.', 'remove']
+      : ['The file stays marked "being written". The next open says: an earlier run was interrupted while writing this file; its contents are corrupted.', 'corrupt'];
+    const gpuStep = i => { s.gpu = `chunk ${i}: upload → dispatch → read back → check versions`; s.ram[i] = 'busy'; };
+    if (cmd === 'new') snap('Check', 'The path must not exist, its folder must, and the disk must have room for the whole file. Then the plan is printed.', untouched);
+    else snap('Open and check', 'Lock the file, read and validate its header, compare free disk space with its size. Then the plan is printed.', untouched);
+    if (tier === 'ram') {
+      if (cmd === 'new') { s.ram.fill('zero'); snap('Zeroed records in RAM', 'A new graph starts as zeros: both sections are allocated in RAM.', untouched); }
+      else { s.ram.fill('old'); snap('Load the whole file into RAM', 'Both sections are read, in 64 MiB slices.', untouched); }
+      for (let i = 0; i < CHUNKS; i++) {
+        gpuStep(i); snap(`Process chunk ${i} on the GPU`, 'The chunk is uploaded from RAM, the shader runs, the result is read back into the same RAM and checked.', untouched);
+        s.ram[i] = 'new'; s.gpu = null;
+      }
+      if (cmd === 'new') { s.hdr = 'w'; s.file.fill('zero'); snap('Create the file', 'At full size, with status "being written", synced. Only now does a file exist.', whileWriting); }
+      else { s.hdr = 'w'; snap('Mark the file "being written"', 'The warning is printed, the status is set and synced before any data is written.', whileWriting); }
+      for (let i = 0; i < CHUNKS; i++) { s.file[i] = 'new'; snap(`Write chunk ${i}`, 'Its neuron range and its synapse range are written, in 64 MiB slices.', i === CHUNKS - 1 ? null : whileWriting); }
+    } else {
+      if (cmd === 'new') { s.hdr = 'w'; s.file.fill('zero'); snap('Create the file', 'At full size (zeros), with status "being written", synced.', whileWriting); }
+      else { s.hdr = 'w'; snap('Mark the file "being written"', 'The warning is printed, the status is set and synced before any data is written.', whileWriting); }
+      for (let i = 0; i < CHUNKS; i++) {
+        s.ram[i] = cmd === 'new' ? 'zero' : 'old'; snap(`Read chunk ${i} from the file`, 'Only this chunk is in RAM.', whileWriting);
+        gpuStep(i); snap(`Process chunk ${i} on the GPU`, 'Upload, dispatch, read back, check.', whileWriting);
+        s.ram[i] = 'none'; s.gpu = null; s.file[i] = 'new'; snap(`Write chunk ${i} back`, 'Its place in the file now holds the processed records. RAM is free for the next chunk.', i === CHUNKS - 1 ? null : whileWriting);
+      }
+    }
+    snap('Sync', 'Everything written is forced to the disk (fsync).', null);
+    s.hdr = 'c'; snap('Mark complete', 'The status is cleared. Only now is the file valid again. Done.', null);
+    return list;
+  }
+  const LABEL = { none: '', zero: 'zeros', old: 'old', new: 'new', busy: 'on GPU' };
+  function paint() {
+    const step = steps[Math.min(at, steps.length - 1)];
+    const hdr = stopped === 'remove' ? 'none' : step.hdr;
+    const file = $('fl-file'); file.replaceChildren();
+    const h = el('div', 'hdr ' + (hdr === 'none' ? '' : hdr), hdr === 'none' ? 'no file' : hdr === 'w' ? 'being written' : 'complete'); file.append(h);
+    step.file.forEach(c => file.append(el('div', stopped === 'remove' ? '' : c === 'none' ? '' : c, stopped === 'remove' ? '' : LABEL[c])));
+    const ram = $('fl-ram'); ram.replaceChildren(); const pad = el('div', 'hdr'); pad.style.visibility = 'hidden'; ram.append(pad);
+    step.ram.forEach(c => ram.append(el('div', stopped ? '' : c === 'none' ? '' : c, stopped ? '' : LABEL[c])));
+    const gpu = $('fl-gpu'); gpu.replaceChildren(); const pad2 = el('div', 'hdr'); pad2.style.visibility = 'hidden'; gpu.append(pad2);
+    gpu.append(el('div', step.gpu && !stopped ? 'busy' : '', stopped ? '' : step.gpu || 'idle'));
+    $('fl-prog').style.width = `${100 * (at + 1) / steps.length}%`;
+    $('fl-count').textContent = `step ${at + 1} of ${steps.length}`;
+    const log = $('fl-log'); log.replaceChildren();
+    if (stopped) { log.append(el('b', '', `Ctrl-C during "${step.title}"`), el('span', '', stopped === 'remove' || stopped === 'corrupt' ? step.stop[0] : stopped)); }
+    else log.append(el('b', '', step.title), el('span', '', step.text));
+    $('fl-int').disabled = !!stopped || at >= steps.length - 1;
+  }
+  function halt() { if (timer) { clearInterval(timer); timer = null; } $('fl-play').textContent = '▶ Play'; }
+  function reset() { halt(); steps = build(); at = 0; stopped = null; paint(); }
+  $('fl-step').addEventListener('click', () => { halt(); if (!stopped && at < steps.length - 1) { at++; paint(); } });
+  $('fl-reset').addEventListener('click', reset);
+  $('fl-play').addEventListener('click', () => {
+    if (timer) return halt();
+    if (stopped || at >= steps.length - 1) { at = 0; stopped = null; }
+    $('fl-play').textContent = '❚❚ Pause'; paint();
+    timer = setInterval(() => { if (at >= steps.length - 1) return halt(); at++; paint(); }, 900);
+  });
+  $('fl-int').addEventListener('click', () => {
+    halt(); const step = steps[at];
+    stopped = step.stop ? (step.stop[1] === 'remove' || step.stop[1] === 'corrupt' ? step.stop[1] : step.stop[0]) : 'The last chunk is already written, so the run finishes: sync, then mark complete.';
+    if (!step.stop) { stopped = null; at = steps.length - 1; paint(); $('fl-log').prepend(el('b', '', 'Ctrl-C after the last chunk: the run finishes anyway.')); return; }
+    paint();
+  });
+  const pick = (attr, value) => document.querySelectorAll(`[data-${attr}]`).forEach(b => b.classList.toggle('on', b.dataset[attr] === value));
+  document.querySelectorAll('[data-cmd]').forEach(b => b.addEventListener('click', () => { cmd = b.dataset.cmd; pick('cmd', cmd); reset(); }));
+  document.querySelectorAll('[data-tier]').forEach(b => b.addEventListener('click', () => { tier = b.dataset.tier; pick('tier', tier); reset(); }));
+  reset();
+})();
+
+// ---------------------------------------------------------------- 9 · bytes in words
+(() => {
+  function render() {
+    const out = $('w-out');
+    guard(out, () => {
+      const text = $('w-word').value.trim();
+      if (!/^[0-9a-f]{1,8}$/i.test(text)) throw new Error('a word is up to 8 hex digits');
+      const word = parseInt(text, 16) >>> 0, index = Math.max(0, Math.floor(+$('w-idx').value || 0)), value = Math.max(0, Math.min(255, Math.floor(+$('w-val').value || 0)));
+      const shift = 8 * (index % 4), mask = (0xff << shift) >>> 0;
+      const got = (word >>> shift) & 0xff, next = ((word & ~mask) | (value << shift)) >>> 0;
+      const h8 = v => '0x' + v.toString(16).padStart(8, '0');
+      out.style.whiteSpace = 'pre-wrap';
+      out.textContent =
+        `byte ${index} is in word ${index} / 4 = ${Math.floor(index / 4)}, at bit 8·(${index} % 4) = ${shift}\n\n` +
+        `read    (word >> ${shift}) & 0xff          = (${h8(word)} >> ${shift}) & 0xff = 0x${hex2(got)} = ${got}\n` +
+        `write   (word & ~(0xff << ${shift})) | (${value} << ${shift})\n` +
+        `      = (${h8(word)} & ${h8(~mask >>> 0)}) | ${h8((value << shift) >>> 0)} = ${h8(next)}\n\n` +
+        `in memory, low byte first:  ${[0, 1, 2, 3].map(i => hex2((word >>> (8 * i)) & 255)).join(' ')}   →   ${[0, 1, 2, 3].map(i => hex2((next >>> (8 * i)) & 255)).join(' ')}`;
+    });
+  }
+  ['w-word', 'w-idx', 'w-val'].forEach(id => $(id).addEventListener('input', render)); render();
+
+  const NEURONS = 8, BYTES = NEURONS * 17, WORDS = BYTES / 4;
+  let npi = 4, lost = null;
+  const owner = b => Math.floor(Math.floor(b / 17) / npi);
+  function grid() {
+    const g = $('wd-grid'); g.replaceChildren(); let races = 0;
+    for (let w = 0; w < WORDS; w++) {
+      const owners = new Set([0, 1, 2, 3].map(i => owner(4 * w + i)));
+      const word = el('div', 'word' + (owners.size > 1 ? ' race' : '')); if (owners.size > 1) races++;
+      word.append(el('small', '', `word ${w}`));
+      for (let i = 0; i < 4; i++) {
+        const b = 4 * w + i, n = Math.floor(b / 17);
+        const cell = el('span', `n${owner(b) % 4}` + (b % 17 === 0 ? ' v' : ''), lost ? (lost.has(b) ? '✗' : '✓') : String(n));
+        if (lost) { cell.classList.add('pulse'); if (lost.has(b)) { cell.style.background = css('--bad-soft'); cell.style.color = css('--bad'); cell.style.fontWeight = '800'; } }
+        cell.title = `byte ${b}: neuron ${n}, ${b % 17 === 0 ? 'version' : 'info byte ' + (b % 17 - 1)}; invocation ${owner(b)}`;
+        word.append(cell);
+      }
+      g.append(word);
+    }
+    const out = $('wd-out'); out.replaceChildren();
+    const p = el('p');
+    if (lost) {
+      p.append(el('b', '', lost.size ? `${lost.size} bytes lost. ` : 'Nothing lost. '), document.createTextNode(lost.size
+        ? 'Every invocation wrote all 17 bytes of its neurons, as a real model will. In each red word two invocations read the old word, each changed its own bytes, and the one that wrote second put the other\'s old bytes back. Which one loses changes from run to run.'
+        : 'Every invocation owns whole words, so no write can undo another. This is the layout spikke uses.'));
+    } else {
+      p.append(el('b', '', `${races} of ${WORDS} words are written by two invocations. `), document.createTextNode(races
+        ? `With ${npi} neuron${npi > 1 ? 's' : ''} per invocation (${npi * 17} bytes) an invocation's bytes don't end on a word boundary.`
+        : `${npi} neurons are ${npi * 17} bytes = ${npi * 17 / 4} whole words: every word has one owner.`));
+      p.append(el('span', 'soft', ' Each box is a byte, labelled with its neuron. (The placeholder shader writes only version bytes, which are 17 bytes apart and never share a word; the ownership rule is what makes writing the info bytes safe too.)'));
+    }
+    out.append(p);
+  }
+  document.querySelectorAll('[data-npi]').forEach(b => b.addEventListener('click', () => {
+    npi = +b.dataset.npi; lost = null; document.querySelectorAll('[data-npi]').forEach(o => o.classList.toggle('on', o === b)); grid();
+  }));
+  $('wd-run').addEventListener('click', () => {
+    lost = new Set();
+    for (let w = 0; w < WORDS; w++) {
+      const owners = [...new Set([0, 1, 2, 3].map(i => owner(4 * w + i)))];
+      if (owners.length < 2) continue;
+      const loser = owners[Math.floor(Math.random() * 2)];
+      for (let i = 0; i < 4; i++) if (owner(4 * w + i) === loser) lost.add(4 * w + i);
+    }
+    grid();
+  });
+  grid();
+})();
+
+// ---------------------------------------------------------------- 10 · dispatch
+(() => {
+  const canvas = $('d-canvas'), ctx = canvas.getContext('2d');
+  function render() {
+    const out = $('d-out');
+    guard(out, () => {
+      const n = Number($('d-n').value.replace(/[\s,_]/g, '')), wg = Math.floor(+$('d-wg').value), max = Math.floor(+$('d-max').value);
+      if (!Number.isInteger(n) || n < 1 || n > 4294967295) throw new Error('a chunk holds 1 to 4 294 967 295 neurons (the shader counts them in 32 bits)');
+      if (!(wg >= 1) || !(max >= 1)) throw new Error('sizes must be at least 1');
+      const invocations = Math.ceil(n / 4), groups = Math.ceil(invocations / wg);
+      const x = Math.min(groups, max), y = Math.ceil(groups / x);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (y > max) throw new Error(`${groups} workgroups exceed the device limit of ${max}²`);
+      const launched = x * y * wg, idle = launched - invocations;
+      out.style.whiteSpace = 'pre-wrap';
+      out.textContent =
+        `invocations   ceil(${num(n)} / 4)            = ${num(invocations)}   (4 neurons each)\n` +
+        `workgroups    ceil(${num(invocations)} / ${wg})   = ${num(groups)}\n` +
+        `grid          x = min(${num(groups)}, ${num(max)}) = ${num(x)},  y = ceil(${num(groups)} / ${num(x)}) = ${num(y)}   →  dispatch_workgroups(${num(x)}, ${num(y)}, 1)\n` +
+        `launched      ${num(x)} × ${num(y)} × ${wg} = ${num(launched)} invocations; ${num(idle)} of them return at the guard\n` +
+        (y > 1 ? `example       gid = (5, ${y - 1}, 0)  →  invocation = 5 + ${y - 1} · ${num(x)} · ${wg}·… = gid.x + gid.y · ${num(x * wg)} = ${num(5 + (y - 1) * x * wg)}` : `example       gid = (${Math.min(1000, invocations - 1)}, 0, 0)  →  invocation ${num(Math.min(1000, invocations - 1))}  →  neurons ${num(4 * Math.min(1000, invocations - 1))}..${num(Math.min(n, 4 * Math.min(1000, invocations - 1) + 4))}`);
+      // Picture: each row of the canvas is a row of the grid (or a slice of one row).
+      const W = canvas.width, H = canvas.height, rows = Math.min(y, 6), rowH = (H - 8) / rows - 4;
+      const used = groups / (x * y);
+      for (let r = 0; r < rows; r++) {
+        const row = y <= 6 ? r : (r === rows - 1 ? y - 1 : r);
+        const full = row < y - 1 ? 1 : (groups - (y - 1) * x) / x;
+        ctx.fillStyle = css('--code'); ctx.fillRect(4, 4 + r * (rowH + 4), W - 8, rowH);
+        ctx.fillStyle = css('--accent'); ctx.fillRect(4, 4 + r * (rowH + 4), (W - 8) * full, rowH);
+        if (row === y - 1) {
+          const lastGroup = (invocations - (groups - 1) * wg) / wg, gw = Math.max(3, (W - 8) / Math.min(x, 200));
+          ctx.fillStyle = css('--warm'); ctx.fillRect(4 + (W - 8) * full - gw, 4 + r * (rowH + 4), gw * (1 - lastGroup), rowH);
+        }
+      }
+      $('d-cap').textContent = `${y === 1 ? 'One row' : num(y) + ' rows'} of ${num(x)} workgroups${y > 6 ? ' (first rows and the last shown)' : ''}. Green: workgroups with work. Grey: the extra ones a 2D grid brings (${(100 * (1 - used)).toFixed(2)} %). Orange: idle invocations in the last workgroup.`;
+    });
+  }
+  ['d-n', 'd-wg', 'd-max'].forEach(id => $(id).addEventListener('input', render));
+  document.querySelectorAll('[data-dn]').forEach(b => b.addEventListener('click', () => { $('d-n').value = b.dataset.dn; render(); }));
+  render();
+})();
+
+// ---------------------------------------------------------------- 11 · one dispatch, watched
+(() => {
+  let timers = [];
+  function build() {
+    timers.forEach(clearTimeout); timers = [];
+    const n = Math.max(1, Math.min(24, Math.floor(+$('sh2-n').value || 1))), e = Math.max(1, Math.min(4, Math.floor(+$('sh2-e').value || 1)));
+    const v = Math.max(0, Math.min(255, Math.floor(+$('sh2-v').value || 0)));
+    const grid = $('sh2-grid'); grid.replaceChildren(); grid.style.cssText = 'display:flex;flex-wrap:wrap;gap:10px;margin:8px 0';
+    const groups = [];
+    for (let i = 0; i < Math.ceil(n / 4); i++) {
+      const box = el('div'); box.style.cssText = 'border:1.5px solid var(--line);border-radius:8px;padding:6px;transition:border-color .3s';
+      box.append(el('small', 'soft', `invocation ${i}`));
+      const row = el('div'); row.style.cssText = 'display:flex;gap:5px;margin-top:4px';
+      const cells = [];
+      for (let k = 4 * i; k < Math.min(n, 4 * i + 4); k++) {
+        const col = el('div'); col.style.cssText = 'display:flex;flex-direction:column;gap:3px;align-items:center';
+        const neuron = el('span', 'mono', String(v)); neuron.style.cssText = 'width:44px;height:30px;border-radius:5px;background:var(--code);display:flex;align-items:center;justify-content:center;font-weight:700;transition:background .3s';
+        neuron.title = `neuron ${k}: version byte at byte ${k * 17} of nodes`;
+        const syn = el('div'); syn.style.cssText = 'display:flex;gap:2px';
+        const synapses = Array.from({ length: e }, (_, j) => { const s = el('span', 'mono', String(v)); s.style.cssText = 'min-width:20px;height:18px;font-size:10.5px;border-radius:3px;background:var(--code);display:flex;align-items:center;justify-content:center;padding:0 2px;transition:background .3s'; s.title = `synapse ${k * e + j} = ${k}·${e} + ${j}: version byte at byte ${(k * e + j) * 16} of edges`; syn.append(s); return s; });
+        col.append(neuron, syn, el('small', 'soft', `n${k}`)); row.append(col); cells.push(neuron, ...synapses);
+      }
+      box.append(row); grid.append(box); groups.push({ box, cells });
+    }
+    $('sh2-out').replaceChildren(el('span', 'soft', `${n} neurons → ${groups.length} invocation${groups.length > 1 ? 's' : ''} with work (a workgroup of 256 would have ${256 - groups.length} that return at the guard).`));
+    return { n, e, v, groups };
+  }
+  let scene = build();
+  ['sh2-n', 'sh2-e', 'sh2-v'].forEach(id => $(id).addEventListener('input', () => { scene = build(); }));
+  $('sh2-reset').addEventListener('click', () => { scene = build(); });
+  $('sh2-run').addEventListener('click', () => {
+    scene = build();
+    const { n, e, v, groups } = scene, next = (v + 1) % 256;
+    // The GPU gives no order: shuffle, to show that none is needed.
+    const order = groups.map((_, i) => i).sort(() => Math.random() - .5);
+    order.forEach((g, turn) => timers.push(setTimeout(() => {
+      groups[g].box.style.borderColor = css('--accent');
+      groups[g].cells.forEach(c => { c.textContent = String(next); c.style.background = css('--accent-soft'); c.classList.add('pulse'); });
+    }, still ? 0 : 260 * (turn + 1))));
+    timers.push(setTimeout(() => {
+      const out = $('sh2-out'); out.replaceChildren();
+      out.append(el('b', '', 'Host check passed. '), document.createTextNode(`Invocations ran in the order ${order.join(', ')}; any order gives the same bytes, because each owns its words. ` +
+        `All ${n} neuron versions and ${n * e} synapse versions are ${v} + 1 = ${next}${next === 0 ? ' (255 wraps to 0; the host expects exactly that)' : ''}.`));
+    }, still ? 0 : 260 * (order.length + 1)));
+  });
+})();
+
+// ---------------------------------------------------------------- 13 · the link
+(() => {
+  const svg = $('lk-svg'), NS = 'http://www.w3.org/2000/svg';
+  const X = { b: 90, a: 360, i: 760 };
+  const make = (tag, attrs, text) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text) e.textContent = text; svg.append(e); return e; };
+  let timers = [];
+  function scenario() {
+    const token = $('lk-token').checked, up = $('lk-up').checked, real = $('lk-real').checked, listed = $('lk-listed').checked;
+    const list = [{ from: 'b', to: 'a', text: 'GET /api/replicas' + (token ? '  + Bearer token' : '  (no token)'), note: 'The browser asks the monitor on its own machine, over the loopback address.' }];
+    if (!token) { list.push({ from: 'a', to: 'b', text: '401 missing or wrong token', fail: true, note: 'Host, Origin and token are checked before anything else happens. Nothing is asked of iad.' }); return list; }
+    list.push({ from: 'a', to: 'a', text: 'Host ✓  Origin ✓  token ✓ · list own files', note: 'fra lists its own files first: each is opened read-only under a shared lock and closed again.' });
+    const partial = reason => list.push({ from: 'a', to: 'b', text: 'only fra\'s files', note: `The page still works with what can be reached. /api/machines reports iad as not answering: "${reason}".` });
+    if (!up) { list.push({ from: 'a', to: 'i', text: 'TCP connect → refused', fail: true, note: 'Nothing listens there. Peers are asked at the same time, so one that is gone costs one short timeout at most.' }); partial('connection refused'); return list; }
+    list.push({ from: 'a', to: 'i', text: 'TLS 1.3 hello', tls: true, note: 'fra connects to the address in its peers file. From here on everything is encrypted.' });
+    if (!real) { list.push({ from: 'i', to: 'a', text: 'certificate with another key', fail: true, tls: true, note: 'fra accepts exactly one key from this address: the one its peers file lists for iad. Anything else is not believed.' }); partial('the machine there did not prove the key listed for it'); return list; }
+    list.push({ from: 'i', to: 'a', text: 'iad\'s key + proof it holds it ✓', tls: true, note: 'iad signs the handshake with its private key. fra checks the signature against the key listed for iad.' });
+    if (!listed) { list.push({ from: 'a', to: 'i', text: 'fra\'s key + proof → not in iad\'s peers file', fail: true, tls: true, note: 'iad answers only callers whose key it lists. fra never gets to send its question.' }); partial('refused: that machine does not list this machine\'s key'); return list; }
+    list.push({ from: 'a', to: 'i', text: 'fra\'s key + proof it holds it ✓', tls: true, note: 'Now both sides know who the other is, without any authority in between.' });
+    list.push({ from: 'a', to: 'i', text: 'GET /peer/replicas', tls: true, note: 'One question per connection. Under /peer/ a monitor speaks about its own files only.' });
+    list.push({ from: 'i', to: 'a', text: '200 · iad\'s own files (JSON)', tls: true, note: 'iad does not ask its own peers in turn: a request never travels further than one machine.' });
+    list.push({ from: 'a', to: 'b', text: '200 · files of fra and iad, one list', note: 'fra marks each of iad\'s files with "machine": "iad" (its own name for that peer) and joins the lists. The page groups them by network id.' });
+    return list;
+  }
+  function draw() {
+    timers.forEach(clearTimeout); timers = []; svg.replaceChildren();
+    const defs = make('defs', {}); defs.innerHTML = '<marker id="lk-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="context-stroke"/></marker>';
+    const list = scenario(), top = 64, gap = 30;
+    const firstTls = list.findIndex(m => m.tls), lastTls = list.map(m => !!m.tls).lastIndexOf(true);
+    if (firstTls >= 0) { make('rect', { class: 'tls', x: X.a + 8, y: top + firstTls * gap - 20, width: X.i - X.a - 16, height: (lastTls - firstTls) * gap + 32, rx: 8 }); make('text', { class: 't-soft', x: X.i - 14, y: top + firstTls * gap - 6, 'text-anchor': 'end' }, 'encrypted link, TLS 1.3'); }
+    [['b', 'browser', 'your page'], ['a', 'monitor fra', '127.0.0.1 + token'], ['i', 'monitor iad', '--listen 0.0.0.0:7701']].forEach(([k, title, sub]) => {
+      make('line', { class: 'lifeline', x1: X[k], y1: 44, x2: X[k], y2: 320 });
+      make('rect', { class: 'box', x: X[k] - 78, y: 4, width: 156, height: 40, rx: 6 });
+      make('text', { class: 't-title t-mid', x: X[k], y: 21 }, title); make('text', { class: 't-soft t-mid', x: X[k], y: 37 }, sub);
+    });
+    const parts = list.map((m, i) => {
+      const y = top + i * gap;
+      if (m.from === m.to) return [make('circle', { class: 'msg', cx: X[m.from], cy: y, r: 5 }), make('text', { class: 'lbl', x: X[m.from] + 12, y: y + 4 }, m.text)];
+      const a = X[m.from], b = X[m.to], dir = b > a ? 1 : -1;
+      return [make('line', { class: 'msg', x1: a + 6 * dir, y1: y, x2: b - 6 * dir, y2: y, 'marker-end': 'url(#lk-arrow)' }),
+        make('text', { class: 'lbl t-mid', x: (a + b) / 2, y: y - 6 }, m.text)];
+    });
+    return { list, parts };
+  }
+  function show(scene, upTo) {
+    scene.parts.forEach((p, i) => p.forEach(e => { e.classList.toggle('done', i <= upTo && !scene.list[i].fail); e.classList.toggle('fail', i <= upTo && !!scene.list[i].fail); }));
+    const m = scene.list[upTo], log = $('lk-log'); log.replaceChildren(el('b', '', `${upTo + 1}. ${m.text}`), el('span', '', m.note));
+  }
+  function play() {
+    const scene = draw();
+    scene.list.forEach((_, i) => timers.push(setTimeout(() => show(scene, i), still ? 0 : 850 * i)));
+  }
+  ['lk-token', 'lk-up', 'lk-real', 'lk-listed'].forEach(id => $(id).addEventListener('input', play));
+  $('lk-play').addEventListener('click', play);
+  const scene = draw(); show(scene, scene.list.length - 1);
+})();
+
+// ---------------------------------------------------------------- 14 · stitching
+(() => {
+  const TOTAL = 384, PARTS = [['fra', 'f2', '--accent'], ['iad', 'f1', '--warm'], ['sgp', 'f3', '--violet']].map(([machine, cls, colour], k) => ({ machine, cls, colour, shard: k, first: TOTAL * k / 3, count: TOTAL / 3, name: `net.${k}of3.bin` }));
+  const canvas = $('st-canvas'), ctx = canvas.getContext('2d');
+  function pieces(parts, first, count) {
+    // The same walk as piecesOf in web/src/domain/network: parts in order, gaps where nobody holds.
+    const end = Math.min(first + count, TOTAL), out = []; let at = first;
+    for (const part of parts) {
+      if (at >= end) break;
+      const partEnd = part.first + part.count;
+      if (partEnd <= at) continue;
+      if (part.first > at) { const gapEnd = Math.min(part.first, end); out.push({ part: null, first: 0, count: gapEnd - at }); at = gapEnd; if (at >= end) break; }
+      const pieceEnd = Math.min(partEnd, end); out.push({ part, first: at - part.first, count: pieceEnd - at }); at = pieceEnd;
+    }
+    if (at < end) out.push({ part: null, first: 0, count: end - at });
+    return out;
+  }
+  function render() {
+    const held = PARTS.filter(p => $('st-' + p.machine).checked);
+    const first = +$('st-first').value, count = Math.min(+$('st-count').value, TOTAL - first);
+    $('st-fv').textContent = `· ${first}`; $('st-cv').textContent = `· ${count}`;
+    const bar = $('st-bar'); bar.replaceChildren();
+    PARTS.forEach(p => { const on = held.includes(p); const d = el('div', on ? p.cls : 'gone', on ? `shard ${p.shard} on ${p.machine} · neurons ${p.first}–${p.first + p.count - 1}` : `shard ${p.shard}: nobody answers`); d.style.flex = '1'; bar.append(d); });
+    const W = canvas.width, H = canvas.height, cols = 64, rows = TOTAL / cols, sx = (W - 16) / cols, sy = (H - 16) / rows;
+    ctx.clearRect(0, 0, W, H);
+    for (let i = 0; i < TOTAL; i++) {
+      const part = held.find(p => i >= p.first && i < p.first + p.count);
+      const x = 8 + (i % cols + .5) * sx, y = 8 + (Math.floor(i / cols) + .5) * sy, inRange = i >= first && i < first + count;
+      ctx.globalAlpha = inRange ? 1 : .35;
+      ctx.beginPath(); ctx.arc(x, y, inRange ? 5 : 3.5, 0, 7);
+      if (part) { ctx.fillStyle = css(part.colour); ctx.fill(); } else { ctx.strokeStyle = css('--bad'); ctx.lineWidth = 1.2; ctx.stroke(); }
+    }
+    ctx.globalAlpha = 1;
+    const out = $('st-out'); out.style.whiteSpace = 'pre-wrap';
+    const lines = pieces(held, first, count).map(p => p.part
+      ? `ask ${p.part.machine.padEnd(3)}  GET /api/replicas/${p.part.name}/bytes?machine=${p.part.machine}&section=neurons&first=${p.first}&count=${p.count}     (neurons ${p.part.first + p.first}–${p.part.first + p.first + p.count - 1})`
+      : `gap      ${p.count} records nobody holds: zeros keep their place`);
+    out.textContent = `neurons ${first}–${first + count - 1} of the network become ${lines.length} piece${lines.length === 1 ? '' : 's'}:\n` + lines.join('\n');
+  }
+  ['st-fra', 'st-iad', 'st-sgp', 'st-first', 'st-count'].forEach(id => $(id).addEventListener('input', render)); render();
+})();
+
+// ---------------------------------------------------------------- 15 · projection
+(() => {
+  const canvas = $('pj-canvas'), ctx = canvas.getContext('2d');
+  let space = parseSpace('4x4x3x3x2'), yaw = 0.6, visible = true;
+  new IntersectionObserver(entries => { visible = entries[0].isIntersecting; }).observe(canvas);
+  function matrix(angle) {
+    const first = space.used > 3 ? angle : 0, second = space.used > 4 ? angle * 0.7 : 0;
+    return [[Math.cos(first), 0, 0, -Math.sin(first), 0], [0, Math.cos(second), 0, 0, -Math.sin(second)], [0, 0, 1, 0, 0]];
+  }
+  function draw() {
+    const angle = +$('pj-angle').value * Math.PI / 180, m = matrix(angle);
+    $('pj-av').textContent = `· ${$('pj-angle').value}°`;
+    $('pj-matrix').textContent = 'P =\n' + m.map(r => '  [ ' + r.map(v => v.toFixed(2).padStart(5)).join('  ') + ' ]').join('\n') + '\n\n      d0     d1     d2     d3     d4';
+    const W = canvas.width, H = canvas.height, total = Math.min(Number(space.total), 4096), stride = Math.max(1, Math.ceil(Number(space.total) / 4096));
+    const extent = Math.max(...space.sizes.slice(0, 3)) + (space.used > 3 ? 2 : 0), zoom = Math.min(W, H) * 0.8 / extent;
+    const colours = ['--accent', '--warm', '--violet', '--blue', '--bad'].map(css), points = [];
+    for (let k = 0; k < total; k++) {
+      const pos = positionOf(space.sizes, k * stride), p = [0, 0, 0];
+      for (let d = 0; d < 5; d++) { const c = pos[d] - (space.sizes[d] - 1) / 2; p[0] += m[0][d] * c; p[1] += m[1][d] * c; p[2] += m[2][d] * c; }
+      const x = p[0] * Math.cos(yaw) + p[2] * Math.sin(yaw), z = -p[0] * Math.sin(yaw) + p[2] * Math.cos(yaw);
+      const y = p[1] * Math.cos(0.35) - z * Math.sin(0.35), depth = p[1] * Math.sin(0.35) + z * Math.cos(0.35), scale = 14 / (14 + depth);
+      points.push([W / 2 + x * zoom * scale, H / 2 - y * zoom * scale, depth, scale, pos[3]]);
+    }
+    points.sort((a, b) => b[2] - a[2]); ctx.clearRect(0, 0, W, H);
+    for (const [x, y, , scale, c3] of points) { ctx.fillStyle = colours[c3 % colours.length]; ctx.globalAlpha = .8; ctx.beginPath(); ctx.arc(x, y, 3.2 * scale, 0, 7); ctx.fill(); }
+    ctx.globalAlpha = 1;
+  }
+  function frame() { if (visible && $('pj-spin').checked && !still) { yaw += 0.006; draw(); } requestAnimationFrame(frame); }
+  $('pj-space').addEventListener('input', () => { try { space = parseSpace($('pj-space').value); draw(); } catch (e) { $('pj-matrix').textContent = e.message; } });
+  $('pj-angle').addEventListener('input', draw); draw(); requestAnimationFrame(frame);
+})();
+
+// ---------------------------------------------------------------- the list on the left follows the page
+(() => {
+  const links = [...document.querySelectorAll('#toc a')], byId = new Map(links.map(a => [a.getAttribute('href').slice(1), a]));
+  const seen = new IntersectionObserver(entries => {
+    for (const entry of entries) if (entry.isIntersecting) { links.forEach(a => a.classList.remove('here')); byId.get(entry.target.id)?.classList.add('here'); }
+  }, { rootMargin: '0px 0px -75% 0px' });
+  byId.forEach((_, id) => { const target = document.getElementById(id); if (target) seen.observe(target); });
+})();
+</script>
+</body>
+</html>

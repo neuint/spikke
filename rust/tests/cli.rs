@@ -22,26 +22,31 @@ const EDGE_BYTES: usize = 16;
 const SPACE: &str = "7x11x13";
 const SPACE_NODES: usize = 1001;
 /// Offset of the edge section of a `SPACE` graph file.
-const EDGE_OFFSET: usize = 64 + NODE_BYTES * SPACE_NODES;
+/// Size of the file header.
+const HEADER: usize = 80;
+const EDGE_OFFSET: usize = HEADER + NODE_BYTES * SPACE_NODES;
 /// Length of a `SPACE` graph file with 3 edges per node.
 const SPACE_FILE_LEN: usize = EDGE_OFFSET + SPACE_NODES * 3 * EDGE_BYTES;
 
 /// Version byte of node `node`, read from a whole graph file.
 fn node_version(file: &[u8], node: usize) -> u8 {
-    file[64 + NODE_BYTES * node]
+    file[HEADER + NODE_BYTES * node]
 }
 
 /// Asserts that every node and edge record of a graph file of `nodes` nodes and
 /// `edges_per_node` edges per node has version `version` and zeros elsewhere, as after `version`
 /// runs over a new file.
 fn assert_versions(file: &[u8], nodes: usize, edges_per_node: usize, version: u8, label: &str) {
-    let edge_offset = 64 + NODE_BYTES * nodes;
+    let edge_offset = HEADER + NODE_BYTES * nodes;
     assert_eq!(
         file.len(),
         edge_offset + nodes * edges_per_node * EDGE_BYTES,
         "{label}: file length"
     );
-    for (node, record) in file[64..edge_offset].chunks_exact(NODE_BYTES).enumerate() {
+    for (node, record) in file[HEADER..edge_offset]
+        .chunks_exact(NODE_BYTES)
+        .enumerate()
+    {
         assert_eq!(record[0], version, "{label}: version of node {node}");
         assert!(
             record[1..].iter().all(|&b| b == 0),
@@ -117,8 +122,21 @@ fn all_tiers_write_identical_files() {
     let bytes_b = fs::read(&b).expect("read b");
     let bytes_c = fs::read(&c).expect("read c");
     assert_eq!(bytes_a.len(), SPACE_FILE_LEN);
-    assert!(bytes_a == bytes_b, "gpu and ram tier files differ");
-    assert!(bytes_a == bytes_c, "gpu and file tier files differ");
+    // Each file is a network of its own: only the network id (bytes 72..80) may differ.
+    let without_id = |bytes: &[u8]| [&bytes[..72], &bytes[HEADER..]].concat();
+    assert!(
+        without_id(&bytes_a) == without_id(&bytes_b),
+        "gpu and ram tier files differ"
+    );
+    assert!(
+        without_id(&bytes_a) == without_id(&bytes_c),
+        "gpu and file tier files differ"
+    );
+    assert_ne!(
+        bytes_a[72..80],
+        bytes_b[72..80],
+        "two new networks share an id"
+    );
     assert_eq!(bytes_a[12..16], [0, 0, 0, 0], "status must be complete");
     assert_success_with(&output, "nodes processed (GPU time ");
     assert_versions(&bytes_a, SPACE_NODES, 3, 1, "new file");
@@ -133,7 +151,7 @@ fn five_dimensional_space_in_ram_and_file_tiers() {
         ("f.bin", &FILE_TIER),
     ] {
         let out = dir.path().join(name);
-        let mut args = vec!["2x3x5x7x11", "2", path_str(&out)];
+        let mut args = vec!["2x3x5x7x11", "2", path_str(&out), "--network", "7"];
         args.extend(options);
         assert_success_with(&spikke(&args, &[]), "2310 nodes (2x3x5x7x11 space)");
         files.push(fs::read(&out).expect("read"));
@@ -282,7 +300,7 @@ fn pattern_byte(k: usize) -> u8 {
 /// Rewrites both sections of a `SPACE` graph file with [`pattern_byte`], so a run that drops or
 /// misplaces any byte is caught.
 fn fill_with_pattern(bytes: &mut [u8]) {
-    for (k, byte) in bytes[64..].iter_mut().enumerate() {
+    for (k, byte) in bytes[HEADER..].iter_mut().enumerate() {
         *byte = pattern_byte(k);
     }
 }
@@ -295,15 +313,15 @@ fn assert_pattern_processed_once(bytes: &[u8], label: &str) {
         [0, 0, 0, 0],
         "{label}: status must be complete"
     );
-    let mut expected: Vec<u8> = (0..bytes.len() - 64).map(pattern_byte).collect();
-    let (nodes, edges) = expected.split_at_mut(EDGE_OFFSET - 64);
+    let mut expected: Vec<u8> = (0..bytes.len() - HEADER).map(pattern_byte).collect();
+    let (nodes, edges) = expected.split_at_mut(EDGE_OFFSET - HEADER);
     for record in nodes.chunks_exact_mut(NODE_BYTES) {
         record[0] = record[0].wrapping_add(1);
     }
     for record in edges.chunks_exact_mut(EDGE_BYTES) {
         record[0] = record[0].wrapping_add(1);
     }
-    for (k, (&got, &want)) in bytes[64..].iter().zip(&expected).enumerate() {
+    for (k, (&got, &want)) in bytes[HEADER..].iter().zip(&expected).enumerate() {
         assert_eq!(got, want, "{label}: byte {k} of the sections");
     }
 }
@@ -625,4 +643,441 @@ fn refuses_directory_as_path() {
 
     let output = spikke(&[path_str(&folder)], &[]);
     assert_failure_with(&output, "graphs: Is a directory");
+}
+
+/// A running `spikke monitor`, killed when dropped.
+struct RunningMonitor {
+    child: std::process::Child,
+    /// `127.0.0.1:PORT`.
+    address: String,
+    token: String,
+}
+
+impl RunningMonitor {
+    /// Starts the monitor on a free port over `paths` (and any options among them) and reads
+    /// its link from the output.
+    fn start(paths: &[&str]) -> RunningMonitor {
+        use std::io::{BufRead, BufReader};
+        use std::process::Stdio;
+
+        let mut child = Command::new(env!("CARGO_BIN_EXE_spikke"))
+            .arg("monitor")
+            .args(paths)
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("spikke binary runs");
+        let stdout = child.stdout.take().expect("stdout is piped");
+        let link = BufReader::new(stdout)
+            .lines()
+            .map_while(Result::ok)
+            .find_map(|line| line.strip_prefix("open http://").map(str::to_string))
+            .expect("the monitor prints its link");
+        let (address, token) = link
+            .split_once("/?token=")
+            .expect("the link carries the token");
+        RunningMonitor {
+            child,
+            address: address.to_string(),
+            token: token.to_string(),
+        }
+    }
+
+    /// Sends one GET request and returns the status code and the body.
+    fn get(&self, path: &str, token: Option<&str>) -> (u16, Vec<u8>) {
+        use std::io::{Read, Write};
+        use std::net::TcpStream;
+
+        let mut stream = TcpStream::connect(&self.address).expect("the monitor listens");
+        let authorization = token.map_or(String::new(), |token| {
+            format!("Authorization: Bearer {token}\r\n")
+        });
+        let request = format!(
+            "GET {path} HTTP/1.1\r\nHost: {}\r\n{authorization}Connection: close\r\n\r\n",
+            self.address
+        );
+        stream.write_all(request.as_bytes()).expect("send");
+        let mut response = Vec::new();
+        stream.read_to_end(&mut response).expect("receive");
+        let head_end = response
+            .windows(4)
+            .position(|window| window == b"\r\n\r\n")
+            .expect("a complete response head");
+        let head = text(&response[..head_end]);
+        let status: u16 = head
+            .split_whitespace()
+            .nth(1)
+            .and_then(|code| code.parse().ok())
+            .unwrap_or_else(|| panic!("no status code in response head: {head}"));
+        (status, response[head_end + 4..].to_vec())
+    }
+}
+
+impl Drop for RunningMonitor {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+#[test]
+fn monitor_serves_the_page_and_the_bytes_of_a_file() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let graph = dir.path().join("g.bin");
+    assert_success_with(&spikke(&[SPACE, "3", path_str(&graph)], &[]), "tier: gpu");
+    let file = fs::read(&graph).expect("read graph");
+
+    let monitor = RunningMonitor::start(&[path_str(&graph)]);
+    let token = Some(monitor.token.as_str());
+    assert_eq!(monitor.token.len(), 32, "token: {}", monitor.token);
+
+    let (status, page) = monitor.get("/", None);
+    assert_eq!(status, 200);
+    assert!(
+        text(&page).contains("<!doctype html>"),
+        "page: {}",
+        text(&page)
+    );
+
+    let (status, list) = monitor.get("/api/replicas", token);
+    assert_eq!(status, 200);
+    let list = text(&list);
+    assert!(list.contains("\"name\":\"g.bin\""), "list: {list}");
+    assert!(list.contains("\"sizes\":[7,11,13]"), "list: {list}");
+    assert!(list.contains("\"edgesPerNode\":3"), "list: {list}");
+
+    let (status, neurons) = monitor.get(
+        "/api/replicas/g.bin/bytes?section=neurons&first=1000&count=5",
+        token,
+    );
+    assert_eq!(status, 200);
+    assert_eq!(
+        neurons,
+        file[HEADER + 1000 * NODE_BYTES..EDGE_OFFSET],
+        "last neuron"
+    );
+
+    let (status, synapses) = monitor.get(
+        "/api/replicas/g.bin/bytes?section=synapses&first=7&count=2",
+        token,
+    );
+    assert_eq!(status, 200);
+    let from = EDGE_OFFSET + 7 * EDGE_BYTES;
+    assert_eq!(synapses, file[from..from + 2 * EDGE_BYTES]);
+
+    assert_eq!(monitor.get("/api/replicas", None).0, 401);
+    assert_eq!(monitor.get("/api/replicas", Some("wrong")).0, 401);
+    assert_eq!(
+        fs::read(&graph).expect("read graph"),
+        file,
+        "the monitor only reads"
+    );
+}
+
+#[test]
+fn monitor_does_not_keep_a_run_off_the_file() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let graph = dir.path().join("g.bin");
+    assert_success_with(&spikke(&[SPACE, "3", path_str(&graph)], &[]), "tier: gpu");
+
+    let monitor = RunningMonitor::start(&[path_str(&graph)]);
+    let token = Some(monitor.token.as_str());
+    assert_eq!(monitor.get("/api/replicas", token).0, 200);
+
+    // The monitor holds no lock between requests, so a run can take the file.
+    assert_success_with(&spikke(&[path_str(&graph)], &[]), "nodes processed");
+    let (status, neuron) = monitor.get(
+        "/api/replicas/g.bin/bytes?section=neurons&first=0&count=1",
+        token,
+    );
+    assert_eq!(status, 200);
+    assert_eq!(neuron[0], 2, "the monitor reads what the run wrote");
+}
+
+#[test]
+fn monitor_refuses_a_port_in_use() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a free port");
+    let port = listener.local_addr().expect("address").port().to_string();
+    let output = spikke(&["monitor", "--port", &port], &[]);
+    assert_failure_with(&output, &format!("listening on 127.0.0.1:{port}"));
+}
+
+/// A loopback address nothing listens on right now.
+fn free_address() -> String {
+    let socket = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    socket.local_addr().expect("address").to_string()
+}
+
+/// Makes a key pair in `path` and returns its public key.
+fn new_key(path: &Path) -> String {
+    let output = spikke(&["key", "new", path_str(path)], &[]);
+    assert_success_with(&output, "keep it secret");
+    let key = text(&output.stdout)
+        .lines()
+        .find(|line| line.starts_with("ed25519:"))
+        .expect("the public key is printed")
+        .to_string();
+    assert_success_with(&spikke(&["key", "show", path_str(path)], &[]), &key);
+    key
+}
+
+#[test]
+fn shards_are_parts_of_one_network() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let whole = dir.path().join("whole.bin");
+    assert_success_with(
+        &spikke(&[SPACE, "3", path_str(&whole), "--network", "ab"], &[]),
+        "network 00000000000000ab",
+    );
+    let whole = fs::read(&whole).expect("read");
+    // 1001 nodes in 3 shards: 333, 334 and 334.
+    let mut nodes: Vec<u8> = Vec::new();
+    let mut edges: Vec<u8> = Vec::new();
+    for (shard, range) in [(0, "0..333"), (1, "333..667"), (2, "667..1001")] {
+        let path = dir.path().join(format!("part{shard}.bin"));
+        let shard = format!("{shard}/3");
+        let output = spikke(
+            &[
+                SPACE,
+                "3",
+                path_str(&path),
+                "--shard",
+                &shard,
+                "--network",
+                "ab",
+            ],
+            &[],
+        );
+        let line = format!("network 00000000000000ab, shard {shard}: nodes {range} of 1001");
+        assert_success_with(&output, &line);
+        // A part can be processed in place like a whole file.
+        assert_success_with(&spikke(&[path_str(&path)], &[]), "done:");
+        let bytes = fs::read(&path).expect("read");
+        assert_eq!(
+            bytes[40..60],
+            whole[40..60],
+            "a part records the whole space"
+        );
+        assert_eq!(
+            bytes[72..80],
+            whole[72..80],
+            "the parts share the network id"
+        );
+        let count = u64::from_le_bytes(bytes[16..24].try_into().expect("8 bytes")) as usize;
+        let edge_offset = HEADER + count * NODE_BYTES;
+        nodes.extend_from_slice(&bytes[HEADER..edge_offset]);
+        edges.extend_from_slice(&bytes[edge_offset..]);
+    }
+    // Together the parts are the whole network, one run ahead of the whole file.
+    let stitched = [&whole[..HEADER], &nodes[..], &edges[..]].concat();
+    assert_eq!(
+        stitched.len(),
+        whole.len(),
+        "the parts cover the space exactly"
+    );
+    assert_versions(&stitched, SPACE_NODES, 3, 2, "stitched parts");
+
+    assert_failure_with(
+        &spikke(
+            &[
+                "2",
+                "1",
+                path_str(&dir.path().join("x.bin")),
+                "--shard",
+                "0/3",
+            ],
+            &[],
+        ),
+        "would be empty",
+    );
+}
+
+#[test]
+fn two_monitors_show_each_other_the_parts_of_a_network() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let part = |shard: &str| {
+        let path = dir.path().join(format!("part{}.bin", &shard[..1]));
+        let output = spikke(
+            &[
+                SPACE,
+                "3",
+                path_str(&path),
+                "--shard",
+                shard,
+                "--network",
+                "c0ffee",
+            ],
+            &[],
+        );
+        assert_success_with(&output, "done:");
+        path
+    };
+    let (part0, part1) = (part("0/2"), part("1/2"));
+    let (key_a, key_b) = (dir.path().join("a.key"), dir.path().join("b.key"));
+    let (public_a, public_b) = (new_key(&key_a), new_key(&key_b));
+    let (listen_a, listen_b) = (free_address(), free_address());
+    let (peers_a, peers_b) = (dir.path().join("a.peers"), dir.path().join("b.peers"));
+    fs::write(&peers_a, format!("b {listen_b} {public_b}\n")).expect("write peers");
+    fs::write(
+        &peers_b,
+        format!("a {listen_a} {public_a} # the other one\n"),
+    )
+    .expect("write");
+
+    let start = |file: &Path, key: &Path, listen: &str, peers: &Path, name: &str| {
+        RunningMonitor::start(&[
+            path_str(file),
+            "--identity",
+            path_str(key),
+            "--listen",
+            listen,
+            "--peers",
+            path_str(peers),
+            "--name",
+            name,
+        ])
+    };
+    let a = start(&part0, &key_a, &listen_a, &peers_a, "a");
+    let b = start(&part1, &key_b, &listen_b, &peers_b, "b");
+
+    // Either monitor lists both parts, each under the machine that holds it.
+    for monitor in [&a, &b] {
+        let (status, list) = monitor.get("/api/replicas", Some(&monitor.token));
+        assert_eq!(status, 200);
+        let list = text(&list);
+        for expected in [
+            r#""name":"part0.bin""#,
+            r#""name":"part1.bin""#,
+            r#""machine":"a""#,
+            r#""machine":"b""#,
+            r#""network":"0000000000c0ffee""#,
+            r#""firstNode":500"#,
+            r#""shardCount":2"#,
+        ] {
+            assert!(list.contains(expected), "no {expected} in {list}");
+        }
+        let (status, machines) = monitor.get("/api/machines", Some(&monitor.token));
+        assert_eq!(status, 200);
+        let machines = text(&machines);
+        assert!(!machines.contains(r#""reachable":false"#), "{machines}");
+        assert!(
+            machines.contains(&public_a) && machines.contains(&public_b),
+            "{machines}"
+        );
+    }
+
+    // Monitor a serves the bytes of the part on machine b: the last neuron of the network.
+    let file = fs::read(&part1).expect("read part");
+    let (status, neuron) = a.get(
+        "/api/replicas/part1.bin/bytes?machine=b&section=neurons&first=500&count=1",
+        Some(&a.token),
+    );
+    assert_eq!(status, 200);
+    assert_eq!(
+        neuron,
+        file[HEADER + 500 * NODE_BYTES..HEADER + 501 * NODE_BYTES]
+    );
+    // Its own part needs no machine, and a part it doesn't hold is not found locally.
+    let (status, _) = a.get(
+        "/api/replicas/part0.bin/bytes?machine=a&section=neurons&first=0&count=1",
+        Some(&a.token),
+    );
+    assert_eq!(status, 200);
+    let (status, _) = a.get(
+        "/api/replicas/part1.bin/bytes?section=neurons&first=0&count=1",
+        Some(&a.token),
+    );
+    assert_eq!(status, 404);
+
+    // With b gone, a still shows its own part and says that b can't be reached.
+    drop(b);
+    let (status, list) = a.get("/api/replicas", Some(&a.token));
+    assert_eq!(status, 200);
+    let list = text(&list);
+    assert!(
+        list.contains("part0.bin") && !list.contains("part1.bin"),
+        "{list}"
+    );
+    let (_, machines) = a.get("/api/machines", Some(&a.token));
+    assert!(
+        text(&machines).contains(r#""reachable":false"#),
+        "{}",
+        text(&machines)
+    );
+    let (status, _) = a.get(
+        "/api/replicas/part1.bin/bytes?machine=b&section=neurons&first=0&count=1",
+        Some(&a.token),
+    );
+    assert_eq!(status, 502);
+}
+
+#[test]
+fn a_monitor_without_the_listed_key_is_shown_nothing() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let graph = dir.path().join("g.bin");
+    assert_success_with(&spikke(&["10", "2", path_str(&graph)], &[]), "done:");
+    let (key_a, key_b, key_c) = (
+        dir.path().join("a.key"),
+        dir.path().join("b.key"),
+        dir.path().join("c.key"),
+    );
+    let (public_a, public_b) = (new_key(&key_a), new_key(&key_b));
+    new_key(&key_c);
+    let listen_a = free_address();
+    let peers_a = dir.path().join("a.peers");
+    fs::write(&peers_a, format!("b 127.0.0.1:1 {public_b}\n")).expect("write peers");
+    let peers_c = dir.path().join("c.peers");
+    fs::write(&peers_c, format!("a {listen_a} {public_a}\n")).expect("write peers");
+
+    let a = RunningMonitor::start(&[
+        path_str(&graph),
+        "--identity",
+        path_str(&key_a),
+        "--listen",
+        &listen_a,
+        "--peers",
+        path_str(&peers_a),
+    ]);
+    // c knows a's address and real key, but a lists only b.
+    let c = RunningMonitor::start(&[
+        "--identity",
+        path_str(&key_c),
+        "--peers",
+        path_str(&peers_c),
+    ]);
+    let (status, list) = c.get("/api/replicas", Some(&c.token));
+    assert_eq!(status, 200);
+    assert_eq!(text(&list), "[]");
+    let (_, machines) = c.get("/api/machines", Some(&c.token));
+    let machines = text(&machines);
+    assert!(
+        machines.contains("does not list this machine's key"),
+        "{machines}"
+    );
+    drop(a);
+}
+
+#[test]
+fn monitor_refuses_bad_link_setups() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let key = dir.path().join("a.key");
+    let public = new_key(&key);
+    assert_failure_with(&spikke(&["key", "new", path_str(&key)], &[]), "creating");
+    let peers = dir.path().join("peers");
+
+    fs::write(&peers, format!("me 127.0.0.1:1 {public}\n")).expect("write peers");
+    let args = [
+        "monitor",
+        "--identity",
+        path_str(&key),
+        "--peers",
+        path_str(&peers),
+    ];
+    assert_failure_with(&spikke(&args, &[]), "lists this machine's own key");
+
+    fs::write(&peers, "b 127.0.0.1:1 ed25519:00\n").expect("write peers");
+    assert_failure_with(&spikke(&args, &[]), "peers: line 1: a public key is");
+
+    let missing = dir.path().join("missing.key");
+    let args = ["monitor", "--identity", path_str(&missing)];
+    assert_failure_with(&spikke(&args, &[]), "missing.key");
 }

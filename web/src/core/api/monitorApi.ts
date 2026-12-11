@@ -1,5 +1,5 @@
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
-import { MONITOR_URL } from '../constants';
+import { MONITOR_URL, USES_EXAMPLE_DATA } from '../constants';
 import { mockBaseQuery } from './mockBaseQuery';
 
 /** The token `spikke monitor` prints in its link; every request must carry it. */
@@ -17,11 +17,11 @@ const monitorBaseQuery = fetchBaseQuery({
 
 /**
  * The one API of the page. Features add their endpoints with `monitorApi.injectEndpoints`.
- * Without `PUBLIC_MONITOR_URL` it answers from generated example data.
+ * With `PUBLIC_MONITOR_URL=mock` it answers from generated example data.
  */
 export const monitorApi = createApi({
   reducerPath: 'monitorApi',
-  baseQuery: MONITOR_URL ? monitorBaseQuery : mockBaseQuery,
+  baseQuery: USES_EXAMPLE_DATA ? mockBaseQuery : monitorBaseQuery,
   tagTypes: ['Replica'],
   endpoints: () => ({}),
 });
