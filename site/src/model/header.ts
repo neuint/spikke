@@ -1,8 +1,8 @@
-import { type Space, shardRange } from './space';
+import { HEADER_BYTES, MAX_DIMENSIONS, type Space, shardRange } from './space';
 
 export type HeaderField = { name: string; from: number; to: number; tone: number; about: string };
 
-/** The fields of the 104-byte header, as rust/src/format.rs lays them out. */
+/** The fields of the 360-byte header, as rust/src/format.rs lays them out. */
 export const HEADER_FIELDS: HeaderField[] = [
   {
     name: 'magic',
@@ -17,7 +17,7 @@ export const HEADER_FIELDS: HeaderField[] = [
     to: 12,
     tone: 2,
     about:
-      'The format version, 5. Bumped on any change to the layout, so old files are refused, not misread.',
+      'The format version, 6. Bumped on any change to the layout, so old files are refused, not misread.',
   },
   {
     name: 'status',
@@ -48,15 +48,17 @@ export const HEADER_FIELDS: HeaderField[] = [
     to: 40,
     tone: 1,
     about:
-      'Two u32: the neuron record size, 17, and the synapse record size, 6 + 2 for each dimension of the space (8 to 16). A file whose sizes differ is refused.',
+      'Two u32: the neuron record size, 17, and the synapse record size, 6 + 2 for each dimension of the space (8 in a line, 26 in 10 dimensions). A file whose sizes differ is refused.',
   },
   {
-    name: 'dimensions',
+    name: 'dimension count',
     from: 40,
-    to: 60,
+    to: 44,
     tone: 2,
-    about: 'Five u32: the size of dimensions 0 to 4. Dimensions that were not given are 1.',
+    about:
+      'A u32: how many dimensions the space uses, D. The synapse record size and the sizes at byte 104 must agree with it, or the file is refused.',
   },
+  { name: 'reserved', from: 44, to: 60, tone: 0, about: 'Zeros.' },
   {
     name: 'shard',
     from: 60,
@@ -65,7 +67,7 @@ export const HEADER_FIELDS: HeaderField[] = [
     about:
       'Two u32: which part of the network this file is, from 0, and how many parts there are. 0 of 1 is the whole network.',
   },
-  { name: 'reserved', from: 68, to: 72, tone: 0, about: 'Zeros.' },
+  { name: 'reserved ', from: 68, to: 72, tone: 0, about: 'Zeros.' },
   {
     name: 'network id',
     from: 72,
@@ -90,13 +92,21 @@ export const HEADER_FIELDS: HeaderField[] = [
     about:
       "A u32, 1 to 16: the inbox values every neuron has, the model's CHANNELS. It sets the size of the inbox section.",
   },
-  { name: 'reserved ', from: 92, to: 96, tone: 0, about: 'Zeros.' },
+  { name: 'reserved  ', from: 92, to: 96, tone: 0, about: 'Zeros.' },
   {
     name: 'model',
     from: 96,
     to: 104,
     tone: 1,
     about: "A u64: a hash of the model's source. A file runs only with the model that created it.",
+  },
+  {
+    name: 'dimension sizes',
+    from: 104,
+    to: 360,
+    tone: 2,
+    about:
+      'Room for 64 u32: the size of dimension 0, of dimension 1 and so on for the D dimensions the space uses, then 1 for the rest. 64 is not a limit of its own: a network has fewer than 2^64 neurons, so no space has more than 63 dimensions of 2 or more points.',
   },
 ];
 
@@ -150,19 +160,20 @@ export function encodeHeader(
     throw new Error(`${channels} channels: a model has 1 to 16 inbox values per node`);
   }
   if (!/^[0-9a-f]{1,16}$/i.test(model)) throw new Error('a model hash is up to 16 hex digits');
-  const bytes: number[] = new Array(104).fill(0);
+  const bytes: number[] = new Array(Number(HEADER_BYTES)).fill(0);
   [...'SPIKKEGR'].forEach((letter, i) => {
     bytes[i] = letter.charCodeAt(0);
   });
-  put(bytes, 8, 5, 4);
+  put(bytes, 8, 6, 4);
   put(bytes, 12, status, 4);
   put(bytes, 16, nodes, 8);
   put(bytes, 24, edges, 8);
   put(bytes, 32, 17, 4);
   put(bytes, 36, space.edge, 4);
-  space.sizes.forEach((size, dimension) => {
-    put(bytes, 40 + 4 * dimension, size, 4);
-  });
+  put(bytes, 40, space.used, 4);
+  for (let dimension = 0; dimension < MAX_DIMENSIONS; dimension++) {
+    put(bytes, 104 + 4 * dimension, space.sizes[dimension] ?? 1, 4);
+  }
   put(bytes, 60, k, 4);
   put(bytes, 64, n, 4);
   put(bytes, 72, BigInt(`0x${network}`), 8);

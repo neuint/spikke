@@ -52,7 +52,8 @@ const RUNNING = {
   adapter: 'example GPU',
   tick: 18233,
   running: true,
-  sizes: [5, 5, 4, 3, 3],
+  // Six dimensions: three drawn, three turned into view or sliced.
+  sizes: [5, 5, 3, 3, 2, 2],
   edgesPerNode: 3,
   channels: 1,
   error: null,

@@ -152,9 +152,9 @@ fn tick(
                 // Where the synapse leads, then its version and its info bytes.
                 var kept = learned;
                 var to = destination;
-                e = mix(e, to[0] | (to[1] << 16u));
-                e = mix(e, to[2] | (to[3] << 16u));
-                e = mix(e, to[4]);
+                for (var d = 0u; d < DIMENSIONS_COUNT; d++) {
+                    e = mix(e, to[d]);
+                }
                 e = mix(e, synapseVersion | ((kept[0] & 0xFFu) << 8u) | ((kept[1] & 0xFFu) << 16u) | ((kept[2] & 0xFFu) << 24u));
                 e = mix(e, (kept[3] & 0xFFu) | ((kept[4] & 0xFFu) << 8u));
                 if (i + 1u == params.edgesPerNode) {
@@ -179,11 +179,11 @@ fn tick(
             if (record < params.outboxCapacity) {
                 var to = destination;
                 let at = 1u + record * OUTBOX_RECORD_SIZE;
-                atomicStore(&outbox[at], to[0] | (to[1] << 16u));
-                atomicStore(&outbox[at + 1u], to[2] | (to[3] << 16u));
-                atomicStore(&outbox[at + 2u], to[4]);
-                atomicStore(&outbox[at + 3u], signal.channel);
-                atomicStore(&outbox[at + 4u], bitcast<u32>(signal.amount));
+                for (var d = 0u; d < DIMENSIONS_COUNT; d++) {
+                    atomicStore(&outbox[at + d], to[d]);
+                }
+                atomicStore(&outbox[at + DIMENSIONS_COUNT], signal.channel);
+                atomicStore(&outbox[at + DIMENSIONS_COUNT + 1u], bitcast<u32>(signal.amount));
             }
         }
     }

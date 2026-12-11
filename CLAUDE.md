@@ -24,15 +24,16 @@ Rust through the [`wgpu`](https://crates.io/crates/wgpu) crate, with a WGSL comp
 is application code, not a library: API-design rules below are strong recommendations, and
 simplicity beats generality. macOS and Linux only (`std::os::unix::fs::FileExt`).
 
-A graph's nodes live in a space of up to 5 dimensions (sizes up to 65 536, `SPACE` like
-`64x64x16`), one node per point, numbered in mixed radix with dimension 0 the least significant.
-A node record is 17 bytes (version byte + 16 info bytes) and an edge record 8 to 16 bytes
+A graph's nodes live in a space of any number of dimensions (sizes up to 65 536, `SPACE` like
+`64x64x16`; the only bound is fewer than 2^64 nodes, so a header has room for 64 sizes,
+`MAX_DIMENSIONS`: never add a limit of its own), one node per point, numbered in mixed radix with dimension 0 the least significant.
+A node record is 17 bytes (version byte + 16 info bytes) and an edge record 8 bytes or more
 (version byte + "to", the target's position as a u16 for each dimension the space uses, + 5 info
 bytes: `6 + 2·D`, so never use a constant for it: `Shape::edge_bytes`, `getSynapseSize()` in the
 shader, `edgeBytes(dimensions)` on the page), `EDGES` per node. Positions and
 an edge's "from" aren't stored: they follow from the record's index. All in one binary graph file
-(format v5: 104-byte header with the dimension sizes, the shard, the network id, the tick count,
-the model's channels and hash, then the node, edge and inbox sections; see the guide's "file"
+(format v6: 360-byte header with the dimension count, the shard, the network id, the tick count,
+the model's channels and hash and the 64 dimension sizes, then the node, edge and inbox sections; see the guide's "file"
 section). A file holds one shard of a network: a run of consecutive nodes,
 `Shape::first_node` on; record `r` of the file is node `first_node + r`.
 `spikke SPACE EDGES [OUT]` creates a graph file; `spikke PATH [--ticks N]` runs ticks of one in
@@ -52,8 +53,8 @@ version after `synapse` read the old info, and the host reads the edges back and
 with the nodes (`ChunkProcessor::tick_chunk_learning`, `read_edges`).
 
 `spikke A.bin B.bin … --ticks N` runs all the shards of one network together (`run_shards`):
-what an edge sends to a node of another shard goes to the `outbox` (room for every edge of a
-chunk, drained by the host after every dispatch), and at the barrier (every part has run the
+what an edge sends to a node of another shard goes to the `outbox` (a record of `D + 2` words:
+the position, the channel, the amount; room for every edge of a chunk, drained by the host after every dispatch), and at the barrier (every part has run the
 tick) `route` sums it per node and channel in a fixed order and each part's `deliver` adds it to
 its `nextInbox`; only then does every part end the tick. The parts together must give the same
 bytes as the whole network in one file: a test holds that. Each part has its own plan; one in
@@ -90,6 +91,11 @@ has the details):
 - A replica whose shard doesn't fit in RAM runs in the `file` tier: its file is "being written"
   between barriers, the result it serves the others is an unlinked copy beside the shard
   (`keep_in_file`), and `retries` is refused with it.
+- A replica that gets no answer from another asks a third to pass the question on
+  (`Client::through_relay`, `Shared::relay`, `/replica/relay/NAME/replica/…`), which passes it
+  on again if it can't reach `NAME` either (`…/NAME/via/A,B/replica/…`: where the question has
+  been, never sent there again), through at most `MAX_RELAYS` replicas: keep that bound, since
+  the list is only what the senders say. The answer is believed no more than any other.
 - The replicas of a run change only through `<manifest>.next`: a manifest with a `from TICK`
   line, which every replica of both manifests must show (`/replica/status`) before the tick.
   Each tick is judged by the manifest that held for it (`Members`, `Shared::rule`): never judge
@@ -101,7 +107,10 @@ has the details):
   (`$OUT_DIR/graph.wgsl`), so a mistake stops the build. Shader files are `.wesl`, and
   `wesl.toml` is the project file wgsl-analyzer needs to resolve the imports in the editor.
   `navigate.wesl` holds the record and space helpers, `bindings.wesl` the buffers (declared once,
-  imported elsewhere), `constants.wesl` the record layout (must match `format.rs`), `api.wesl`
+  imported elsewhere), `constants.wesl` the record layout (must match `format.rs`) and `DIMENSIONS_COUNT`, the
+  dimensions the shader is compiled for: `Model::wgsl_for` replaces that line's text for the
+  file's space (`DIMENSIONS_LINE` in `model.rs`: keep the two the same), and `build.rs` and the
+  shader tests compile it as written, with 5, `api.wesl`
   what a model is written with, `model.wesl` the built-in model, `learning.wesl` the `learn`
   of a model without one (`model.rs` replaces it with `LEARNING` for a model that has one). A new framework module must be
   added to `MODULES` in `model.rs`.
@@ -141,8 +150,12 @@ has the details):
   `Shared::tell` (prints it too) or `note`: neither may be called while the state's lock is
   held.
 - `rust/src/live.rs`: the Unix socket a run answers the monitor of its machine on (status,
-  traffic, events, records between two ticks), and the monitor's side of it. Read-only: never add a
-  request that changes a run.
+  traffic, events, records between two ticks), and the monitor's side of it; and the `.kept`
+  file in the user's state directory where a run leaves its traffic history and events for the
+  monitor and for the next run of the file (`keep` and `take_up` are the run's, `kept` the
+  monitor's and only reads; found again for a file that was moved, by what the file is on disk:
+  `Identity::moved_from`). Read-only: never add a request that changes a run. The tests give
+  every run `SPIKKE_STATE_DIR`, so none writes into the home directory.
 - `rust/src/watch.rs`: what a run of one process (one file, or each part of shards run
   together) answers there: `Watch`, and the view `run.rs` makes between two ticks (`show`). A
   run in the `file` tier makes none.
@@ -153,9 +166,11 @@ has the details):
   with `--identity`, the socket peers connect to (a thread per connection).
 - `rust/src/identity.rs`: a machine's Ed25519 key pair (`spikke key new`) and public keys.
 - `rust/src/link.rs`: the encrypted link between machines: TLS 1.3 (`rustls`) where each side
-  accepts only the keys it was given (a peers file, or a run's manifest), carrying one question
-  (`GET`, or `POST` with a body) and its answer per connection. The monitor's side takes only
-  `GET` (`Link::answer`); replicas use `Link::answer_question`.
+  accepts only the keys it was given (a peers file, or a run's manifest), carrying questions
+  (`GET`, or `POST` with a body) and their answers one after the other; a connection is kept
+  for the next question, and a question on a kept connection that was closed is asked again, so
+  every question must be harmless when it arrives twice. The monitor's side takes only `GET`
+  (`Link::answer`); replicas use `Link::answer_questions`.
 - `rust/src/web_assets.rs`: the web build embedded by `build.rs` from `web/build`, and the page
   served without one.
 - `rust/src/shader_tests.rs`: GPU tests of the `navigate.wesl` helpers, each through one entry point
@@ -224,6 +239,7 @@ Test-only environment hooks (for the integration tests; never set them in real r
 - `SPIKKE_TEST_REPLICA_DELAY_MS=<n>` makes a replica wait before it computes each tick;
   `SPIKKE_TEST_REPLICA_LIE_FROM_TICK=<t>` makes it vote for a result it didn't compute;
   `SPIKKE_TEST_REPLICA_FAULT_AT_TICK=<t>` flips one bit of what it computed in that tick, once;
+  `SPIKKE_TEST_REPLICA_UNREACHABLE=<names>` makes its own connections to those replicas fail;
   `SPIKKE_TEST_START_GRACE_MS` and `SPIKKE_TEST_GIVE_UP_MS` shorten a replica's waits.
 
 ## Commit messages
@@ -257,14 +273,16 @@ with a scope: `<type>(<scope>): <message>`.
   word-aligned: neighbouring nodes share a word. Writes to a shared word from
   different invocations race; use atomics or give each invocation whole words
   (`create` and `tick` take 4 nodes = 17 words, plus their edges, per invocation: edges
-  of 10 and 14 bytes share words too, but the edges of 4 nodes are always
-  whole words).
+  of a space with an even number of dimensions share words too, but the edges of 4 nodes are
+  always whole words).
 - An entry point's pipeline has only the bindings it uses: `Gpu::dispatch_bindings` takes each
   buffer with its binding number (`create` 0 to 4, `tick` 0 to 8, 10 and 11, `deliver` 2, 6 and 9,
   `seal` 2, 6 and 10).
 - Declare bindings once, in `bindings.wesl`, and import them. naga's Metal
   backend can't pass a storage array where a function expects a value array
-  (`Position`): copy it element by element (`getFirstPosition`).
+  (`Position`): copy it element by element (`getFirstPosition`). A `Position` has
+  `DIMENSIONS_COUNT` elements: loop over them, never index one by a constant (a model uses
+  `getCoordinate` and `setCoordinate` of `api.wesl` for that).
 - `target` is a reserved word in WGSL; don't use it as a name.
 - Workgroup barriers must be in uniform control flow: every invocation
   reaches them.
@@ -392,7 +410,9 @@ asks that monitor, which must be started with `--dev-origin`. The request paths 
 of `mockBaseQuery.ts` and `rust/src/monitor.rs` must stay the same.
 
 The monitor only reads, and must stay that way: no request may change a file or a run. It never
-holds a file lock between requests. A file that a run holds is answered for by the run
+holds a file lock between requests. A request for events may wait for one (`wait=`, at most
+`MAX_WAIT_SECONDS`): the monitor polls the run's socket meanwhile, the run never waits, and the
+HTTP loop answers such a request on a thread of its own (`Monitor::may_wait`). A file that a run holds is answered for by the run
 (`live.rs`; `Shared::live` in `replica.rs`, `Watch` in `watch.rs`), which copies its records for
 the monitor only between two ticks (`keep_view`, `show`) and only while the monitor asks. The states the page names
 (`domain/replica/enums`) are those of `page_state` in `replica.rs`. The kinds of event it
@@ -402,7 +422,8 @@ The browser's side of the monitor stays on `127.0.0.1` behind the token. Machine
 other only over the link (`link.rs`): never add a second way in, and never let a peer's answer
 reach the browser as anything but JSON or bytes. Monitors are equals: a peer is answered about
 this machine's own files only (`/peer/…`), so a request is never passed on twice. The page puts
-the shards of a network together (`domain/network`); a record index in a request counts within
+the shards of a network together (`domain/network`) and draws a space of any number of
+dimensions (`domain/space`: every dimension past the third is turned into view or sliced); a record index in a request counts within
 one file, a neuron index on the page within the whole network.
 
 ```bash

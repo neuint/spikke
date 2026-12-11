@@ -6,7 +6,7 @@ struct Params {
     nodeCount: u32,
     // Synapses per neuron.
     edgesPerNode: u32,
-    // Dimensions the space uses, 1 to `DIMENSIONS_COUNT`: a synapse stores a coordinate for each.
+    // Dimensions the space uses, `DIMENSIONS_COUNT`: a synapse stores a coordinate for each.
     dimensionCount: u32,
     // Index within the file (the shard) of the chunk's first neuron.
     firstNode: u32,

@@ -169,6 +169,14 @@ body {
 .table-scroll td:last-child {
   min-width: 26ch;
 }
+/* A long request or command in the first column breaks where it must, so the column beside it
+   keeps room for its sentences. Short names are narrower than this and stay on one line. */
+.table-scroll td:first-child code {
+  display: inline-block;
+  max-width: 48ch;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .lab {
   margin: 18px 0;
 }

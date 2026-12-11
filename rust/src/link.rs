@@ -2,16 +2,23 @@
 //!
 //! Both ends of a connection prove an Ed25519 key over TLS 1.3, and each accepts only the keys
 //! it was given in its peers file: there is no certificate authority and no trust in names or
-//! addresses. Over the connection goes one question and one answer, written as a small subset of
-//! HTTP/1.1 (`GET`, or `POST` with a body; a status, a content type, a length). Monitors only
-//! ask (`GET`); replicas of a run also send each other votes (`POST`).
+//! addresses. Over the connection go questions and their answers, one after the other, written
+//! as a small subset of HTTP/1.1 (`GET`, or `POST` with a body; a status, a content type, a
+//! length). Monitors only ask (`GET`); replicas of a run also send each other votes (`POST`).
+//!
+//! A connection is kept after an answer and used for the next question to the same machine, so
+//! the handshake is paid once: the asking side keeps a few idle ones per peer (`MAX_IDLE`) for
+//! a while (`IDLE_REUSE`), the answering side closes one nobody asked on for longer
+//! (`IDLE_CLOSE`), or as soon as it is told to stop keeping them. A question on a kept
+//! connection that turns out to be closed is asked again on a new one: every question on the
+//! link may be asked twice (a vote counts once, a stop is a stop).
 //!
 //! No machine is special: every one has the same file of the others and can both ask and answer.
 
 use std::io::{self, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs as _};
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::{CryptoProvider, WebPkiSupportedAlgorithms, aws_lc_rs};
@@ -31,6 +38,15 @@ use crate::monitor::Peers;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 /// How long one read or write on a connection may stall.
 const IO_TIMEOUT: Duration = Duration::from_secs(10);
+/// How many connections to one peer are kept for the next question.
+const MAX_IDLE: usize = 4;
+/// How long the asking side uses a kept connection again: shorter than `IDLE_CLOSE`, so the
+/// other side has rarely closed it.
+const IDLE_REUSE: Duration = Duration::from_secs(10);
+/// How long the answering side keeps a connection nobody asks on.
+const IDLE_CLOSE: Duration = Duration::from_secs(20);
+/// How often the answering side looks whether it should still keep an idle connection.
+const IDLE_POLL: Duration = Duration::from_millis(100);
 /// The most bytes of a question or of an answer's head that are read.
 const MAX_HEAD_BYTES: usize = 8 << 10;
 /// The largest answer body accepted from a peer: above the monitor's 1 MiB of records per
@@ -143,6 +159,47 @@ struct LinkedPeer {
     peer: Peer,
     /// Accepts this peer's key only, so an answer can only come from it.
     client: Arc<ClientConfig>,
+    /// Connections to it that an answer came on and no question is on, newest last.
+    idle: Mutex<Vec<Idle>>,
+}
+
+type ClientStream = StreamOwned<ClientConnection, TcpStream>;
+
+/// A connection kept for the next question.
+struct Idle {
+    stream: Box<ClientStream>,
+    since: Instant,
+}
+
+impl LinkedPeer {
+    /// A kept connection that is still young enough to use; older ones are closed.
+    fn take_idle(&self) -> Option<Box<ClientStream>> {
+        let mut idle = self.idle.lock().unwrap_or_else(PoisonError::into_inner);
+        while let Some(kept) = idle.pop() {
+            if kept.since.elapsed() < IDLE_REUSE {
+                return Some(kept.stream);
+            }
+            close(kept.stream);
+        }
+        None
+    }
+
+    fn keep(&self, stream: Box<ClientStream>) {
+        let mut idle = self.idle.lock().unwrap_or_else(PoisonError::into_inner);
+        if idle.len() >= MAX_IDLE {
+            close(idle.remove(0).stream);
+        }
+        idle.push(Idle {
+            stream,
+            since: Instant::now(),
+        });
+    }
+}
+
+/// Ends a connection the polite way; the other side going first is fine.
+fn close(mut stream: Box<ClientStream>) {
+    stream.conn.send_close_notify();
+    let _ = stream.flush();
 }
 
 impl Link {
@@ -172,6 +229,7 @@ impl Link {
             linked.push(LinkedPeer {
                 peer,
                 client: Arc::new(client),
+                idle: Mutex::new(Vec::new()),
             });
         }
         Ok(Link {
@@ -212,102 +270,185 @@ impl Link {
         if body.is_some_and(|body| body.len() > MAX_BODY_BYTES) {
             return Err("more bytes than one question may carry".to_string());
         }
-        let stream = connect(address).map_err(|e| format!("{address}: {e}"))?;
-        // The name is not what is checked: the verifier accepts this peer's key and nothing
-        // else, whatever the certificate calls itself.
-        let server_name = ServerName::try_from("spikke").expect("a valid DNS name");
-        let connection = ClientConnection::new(Arc::clone(&linked.client), server_name)
-            .map_err(|e| format!("{address}: {e}"))?;
-        let mut stream = StreamOwned::new(connection, stream);
-        let exchange = |stream: &mut StreamOwned<ClientConnection, TcpStream>| {
-            match body {
-                None => write!(
-                    stream,
-                    "GET {url} HTTP/1.1\r\nHost: spikke\r\nConnection: close\r\n\r\n"
-                )?,
-                Some(body) => {
-                    write!(
-                        stream,
-                        "POST {url} HTTP/1.1\r\nHost: spikke\r\nContent-Length: {}\r\n\
-                         Connection: close\r\n\r\n",
-                        body.len()
-                    )?;
-                    stream.write_all(body)?;
+        loop {
+            // A kept connection first: no handshake. If it fails, the other side closed it
+            // in the meantime, and the question is asked again on the next one or a new one.
+            let (mut stream, kept) = match linked.take_idle() {
+                Some(stream) => (stream, true),
+                None => (Box::new(open(linked)?), false),
+            };
+            match ask_on(&mut stream, url, body) {
+                Ok((answer, keep)) => {
+                    if keep {
+                        linked.keep(stream);
+                    } else {
+                        close(stream);
+                    }
+                    return Ok(answer);
                 }
+                Err(_) if kept => {}
+                Err(e) => return Err(format!("{address}: {}", explain(&e))),
             }
-            stream.flush()?;
-            read_answer(stream)
-        };
-        let answer = exchange(&mut stream).map_err(|e| format!("{address}: {}", explain(&e)))?;
-        stream.conn.send_close_notify();
-        let _ = stream.flush();
-        Ok(answer)
+        }
     }
 
-    /// Serves one incoming connection: checks the caller's key, reads its question and sends
-    /// what `respond` answers to the path and query. Only a `GET` is answered: this is the
-    /// monitor's side, which never takes anything in. Callers that prove no listed key never
-    /// get as far as `respond`.
+    /// Serves one incoming connection: checks the caller's key, then reads its questions one
+    /// after the other and sends what `respond` answers to the path and query of each. Only a
+    /// `GET` is answered: this is the monitor's side, which never takes anything in. Callers
+    /// that prove no listed key never get as far as `respond`. The connection is served for as
+    /// long as the caller keeps it and `keep` says to.
     pub fn answer(
         &self,
         stream: TcpStream,
-        respond: impl FnOnce(&str) -> Answer,
+        keep: &dyn Fn() -> bool,
+        mut respond: impl FnMut(&str) -> Answer,
     ) -> io::Result<()> {
-        self.answer_question(stream, |question| match question.body {
+        self.answer_questions(stream, keep, |question| match question.body {
             None => respond(&question.url),
             Some(_) => only_get(),
         })
     }
 
-    /// Serves one incoming connection like [`Link::answer`], for a `GET` or a `POST` with its
-    /// body, and tells `respond` which key the caller proved.
-    pub fn answer_question(
+    /// Serves one incoming connection like [`Link::answer`], for `GET`s and `POST`s with their
+    /// bodies, and tells `respond` which key the caller proved. `keep` is asked after every
+    /// answer and while the connection is idle: when it says no, the answer under way is the
+    /// last one and an idle connection is closed.
+    pub fn answer_questions(
         &self,
         stream: TcpStream,
-        respond: impl FnOnce(Question) -> Answer,
+        keep: &dyn Fn() -> bool,
+        mut respond: impl FnMut(Question) -> Answer,
     ) -> io::Result<()> {
         stream.set_read_timeout(Some(IO_TIMEOUT))?;
         stream.set_write_timeout(Some(IO_TIMEOUT))?;
         let connection =
             ServerConnection::new(Arc::clone(&self.server)).map_err(io::Error::other)?;
         let mut stream = StreamOwned::new(connection, stream);
-        let (head, rest) = read_head(&mut stream)?;
-        let from = stream
-            .conn
-            .peer_certificates()
-            .and_then(|certificates| certificates.first())
-            .and_then(public_key_of);
-        let answer = match question(&head) {
-            Some((url, None)) => respond(Question {
-                url: url.to_string(),
-                body: None,
-                from,
-            }),
-            Some((url, Some(length))) if length <= MAX_BODY_BYTES && rest.len() <= length => {
-                let mut body = rest;
-                let read = body.len();
-                body.resize(length, 0);
-                stream.read_exact(&mut body[read..])?;
-                respond(Question {
+        let mut first = true;
+        loop {
+            let (head, rest) = if first {
+                read_head(&mut stream, Vec::new())?
+            } else {
+                // Between two questions: wait for the first bytes of the next one, looking
+                // now and then whether the connection should still be kept.
+                let Some(begun) = await_question(&mut stream, keep)? else {
+                    stream.conn.send_close_notify();
+                    return stream.flush();
+                };
+                read_head(&mut stream, begun)?
+            };
+            first = false;
+            let from = stream
+                .conn
+                .peer_certificates()
+                .and_then(|certificates| certificates.first())
+                .and_then(public_key_of);
+            let wants_more = !head.lines().any(|line| line == "Connection: close");
+            let mut understood = true;
+            let answer = match question(&head) {
+                Some((url, None)) if rest.is_empty() => respond(Question {
                     url: url.to_string(),
-                    body: Some(body),
+                    body: None,
                     from,
-                })
+                }),
+                Some((url, Some(length))) if length <= MAX_BODY_BYTES && rest.len() <= length => {
+                    let mut body = rest;
+                    let read = body.len();
+                    body.resize(length, 0);
+                    stream.read_exact(&mut body[read..])?;
+                    respond(Question {
+                        url: url.to_string(),
+                        body: Some(body),
+                        from,
+                    })
+                }
+                _ => {
+                    // What follows on the connection can't be told from the next question.
+                    understood = false;
+                    only_get()
+                }
+            };
+            let more = wants_more && understood && keep();
+            write!(
+                stream,
+                "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: {}\r\n\r\n",
+                answer.status,
+                if answer.status < 400 { "OK" } else { "Error" },
+                answer.content_type,
+                answer.body.len(),
+                if more { "keep-alive" } else { "close" }
+            )?;
+            stream.write_all(&answer.body)?;
+            if !more {
+                stream.conn.send_close_notify();
+                return stream.flush();
             }
-            _ => only_get(),
-        };
-        write!(
-            stream,
-            "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-            answer.status,
-            if answer.status < 400 { "OK" } else { "Error" },
-            answer.content_type,
-            answer.body.len()
-        )?;
-        stream.write_all(&answer.body)?;
-        stream.conn.send_close_notify();
-        stream.flush()
+            stream.flush()?;
+        }
     }
+}
+
+/// Waits on a kept connection for the next question: its first bytes, or `None` when the
+/// caller closed it, nobody asked for `IDLE_CLOSE`, or `keep` says no.
+fn await_question(
+    stream: &mut StreamOwned<ServerConnection, TcpStream>,
+    keep: &dyn Fn() -> bool,
+) -> io::Result<Option<Vec<u8>>> {
+    let since = Instant::now();
+    stream.sock.set_read_timeout(Some(IDLE_POLL))?;
+    let mut buffer = [0u8; 1024];
+    let begun = loop {
+        if !keep() || since.elapsed() > IDLE_CLOSE {
+            break None;
+        }
+        match stream.read(&mut buffer) {
+            Ok(0) => break None,
+            Ok(count) => break Some(buffer[..count].to_vec()),
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) => {}
+            // The caller went away without a goodbye: nothing to answer.
+            Err(_) => break None,
+        }
+    };
+    stream.sock.set_read_timeout(Some(IO_TIMEOUT))?;
+    Ok(begun)
+}
+
+/// A new connection to `linked`, which must prove its key before anything is sent.
+fn open(linked: &LinkedPeer) -> Result<ClientStream, String> {
+    let address = &linked.peer.address;
+    let stream = connect(address).map_err(|e| format!("{address}: {e}"))?;
+    // The name is not what is checked: the verifier accepts this peer's key and nothing
+    // else, whatever the certificate calls itself.
+    let server_name = ServerName::try_from("spikke").expect("a valid DNS name");
+    let connection = ClientConnection::new(Arc::clone(&linked.client), server_name)
+        .map_err(|e| format!("{address}: {e}"))?;
+    Ok(StreamOwned::new(connection, stream))
+}
+
+/// Writes one question on `stream` and reads its answer, and whether the other side keeps the
+/// connection for another.
+fn ask_on(stream: &mut ClientStream, url: &str, body: Option<&[u8]>) -> io::Result<(Answer, bool)> {
+    match body {
+        None => write!(
+            stream,
+            "GET {url} HTTP/1.1\r\nHost: spikke\r\nConnection: keep-alive\r\n\r\n"
+        )?,
+        Some(body) => {
+            write!(
+                stream,
+                "POST {url} HTTP/1.1\r\nHost: spikke\r\nContent-Length: {}\r\n\
+                 Connection: keep-alive\r\n\r\n",
+                body.len()
+            )?;
+            stream.write_all(body)?;
+        }
+    }
+    stream.flush()?;
+    read_answer(stream)
 }
 
 /// What a question that isn't understood is answered.
@@ -357,10 +498,10 @@ fn explain(error: &io::Error) -> String {
     }
 }
 
-/// Reads up to the blank line that ends a head. Returns the head as text and the bytes already
+/// Reads up to the blank line that ends a head, of which `begun` was read already. Returns the head as text and the bytes already
 /// read past it.
-fn read_head(stream: &mut impl Read) -> io::Result<(String, Vec<u8>)> {
-    let mut bytes: Vec<u8> = Vec::new();
+fn read_head(stream: &mut impl Read, begun: Vec<u8>) -> io::Result<(String, Vec<u8>)> {
+    let mut bytes = begun;
     let mut buffer = [0u8; 1024];
     loop {
         if let Some(end) = bytes.windows(4).position(|window| window == b"\r\n\r\n") {
@@ -408,10 +549,11 @@ fn question(head: &str) -> Option<(&str, Option<usize>)> {
     }
 }
 
-/// Reads an answer: its head, then exactly the body length the head gives.
-fn read_answer(stream: &mut impl Read) -> io::Result<Answer> {
+/// Reads an answer: its head, then exactly the body length the head gives. Also says whether
+/// the other side keeps the connection for another question.
+fn read_answer(stream: &mut impl Read) -> io::Result<(Answer, bool)> {
     let bad = |what: &str| io::Error::new(io::ErrorKind::InvalidData, what.to_string());
-    let (head, mut body) = read_head(stream)?;
+    let (head, mut body) = read_head(stream, Vec::new())?;
     let mut lines = head.lines();
     let status: u16 = lines
         .next()
@@ -421,8 +563,10 @@ fn read_answer(stream: &mut impl Read) -> io::Result<Answer> {
         .ok_or_else(|| bad("the answer has no status"))?;
     let mut content_type: Option<&str> = None;
     let mut length: Option<usize> = None;
+    let mut keep = false;
     for line in lines {
         match line.split_once(": ") {
+            Some(("Connection", value)) => keep = value == "keep-alive",
             Some(("Content-Type", value)) => content_type = Some(value),
             Some(("Content-Length", value)) => length = value.parse().ok(),
             _ => {}
@@ -437,11 +581,12 @@ fn read_answer(stream: &mut impl Read) -> io::Result<Answer> {
     let read = body.len();
     body.resize(length, 0);
     stream.read_exact(&mut body[read..])?;
-    Ok(Answer {
+    let answer = Answer {
         status,
         content_type: content_type.to_string(),
         body,
-    })
+    };
+    Ok((answer, keep))
 }
 
 /// Accepts a certificate when the key in it is one of `allowed` and the other side proves it
@@ -616,8 +761,9 @@ mod tests {
                 for _ in 0..connections {
                     let (stream, _) = listener.accept().expect("accept");
                     // A refused caller is an error here, and that is the point of some tests.
-                    let _ =
-                        server.answer(stream, |url| json(200, &format!("{{\"asked\":\"{url}\"}}")));
+                    let _ = server.answer(stream, &|| true, |url| {
+                        json(200, &format!("{{\"asked\":\"{url}\"}}"))
+                    });
                 }
             });
             ask(&address)
@@ -658,7 +804,7 @@ mod tests {
                 let (stream, _) = listener.accept().expect("accept");
                 let mut seen: Option<Question> = None;
                 server
-                    .answer_question(stream, |question| {
+                    .answer_questions(stream, &|| false, |question| {
                         seen = Some(question);
                         json(200, "{}")
                     })
@@ -673,6 +819,55 @@ mod tests {
         assert_eq!(seen.url, "/replica/vote");
         assert_eq!(seen.body.as_deref(), Some(sent.as_slice()));
         assert_eq!(seen.from, Some(a.public_key()));
+    }
+
+    #[test]
+    fn a_connection_is_kept_for_the_next_questions() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (a, b) = (identity(dir.path(), "a.key"), identity(dir.path(), "b.key"));
+        let server = Link::try_new(&b, vec![peer("a", "127.0.0.1:1", &a)]).expect("link");
+        // The server takes one connection only: three answers must come on it.
+        let answers = exchange(&server, 1, |address| {
+            let client = Link::try_new(&a, vec![peer("b", address, &b)]).expect("link");
+            let first = client.ask("b", "/one").expect("an answer");
+            let second = client.send("b", "/two", b"x").expect("an answer");
+            let third = client.ask("b", "/three").expect("an answer");
+            (first, second.status, third)
+        });
+        assert_eq!(answers.0, json(200, r#"{"asked":"/one"}"#));
+        // The monitor's side still takes nothing in, and the connection survives that.
+        assert_eq!(answers.1, 400);
+        assert_eq!(answers.2, json(200, r#"{"asked":"/three"}"#));
+    }
+
+    #[test]
+    fn a_kept_connection_that_was_closed_is_replaced() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (a, b) = (identity(dir.path(), "a.key"), identity(dir.path(), "b.key"));
+        let server = Link::try_new(&b, vec![peer("a", "127.0.0.1:1", &a)]).expect("link");
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let address = listener.local_addr().expect("address").to_string();
+        let keeping = std::sync::atomic::AtomicBool::new(true);
+        let answers = thread::scope(|scope| {
+            scope.spawn(|| {
+                for _ in 0..2 {
+                    let (stream, _) = listener.accept().expect("accept");
+                    let keep = || keeping.load(std::sync::atomic::Ordering::SeqCst);
+                    let _ = server.answer(stream, &keep, |_| json(200, "{}"));
+                }
+            });
+            let client = Link::try_new(&a, vec![peer("b", &address, &b)]).expect("link");
+            let first = client.ask("b", "/one").expect("an answer");
+            // The server stops keeping: it closes the idle connection, which the client
+            // still holds, and the next question goes over a new one.
+            keeping.store(false, std::sync::atomic::Ordering::SeqCst);
+            thread::sleep(IDLE_POLL * 5);
+            let second = client
+                .ask("b", "/two")
+                .expect("an answer on a new connection");
+            (first.status, second.status)
+        });
+        assert_eq!(answers, (200, 200));
     }
 
     #[test]

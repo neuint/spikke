@@ -34,12 +34,12 @@ function locate(header: Header, neuronText: string, synapseText: string): string
   const offset = HEADER_BYTES + nodes * NODE_BYTES + synapseRecord * space.edge;
   return [
     `neuron ${num(neuron)} at (${position})`,
-    `  record ${num(record)} of this file   → byte 104 + ${num(record)}·17 = ${num(HEADER_BYTES + record * NODE_BYTES)}`,
-    `  its synapse ${synapse} is record ${num(record)}·${edges} + ${synapse} = ${num(synapseRecord)}   → byte 104 + ${num(nodes)}·17 + ${num(synapseRecord)}·${space.edge} = ${num(offset)}`,
+    `  record ${num(record)} of this file   → byte 360 + ${num(record)}·17 = ${num(HEADER_BYTES + record * NODE_BYTES)}`,
+    `  its synapse ${synapse} is record ${num(record)}·${edges} + ${synapse} = ${num(synapseRecord)}   → byte 360 + ${num(nodes)}·17 + ${num(synapseRecord)}·${space.edge} = ${num(offset)}`,
   ].join('\n');
 }
 
-/** The 104 bytes at the start of a file, live, and where records are after them. */
+/** The 360 bytes at the start of a file, live, and where records are after them. */
 export function HeaderLab() {
   const [space, setSpace] = useState('7x11x13');
   const [edges, setEdges] = useState('3');
@@ -103,8 +103,8 @@ export function HeaderLab() {
       </Controls>
       {encoded.error && <Out error={encoded.error} />}
       <div className="bar">
-        <div className="t1" style={{ flexGrow: grow(104n) }}>
-          header · 104 B
+        <div className="t1" style={{ flexGrow: grow(HEADER_BYTES) }}>
+          header · 360 B
         </div>
         <div className="t2" style={{ flexGrow: grow(nodeBytes) }}>
           neurons · {num(header.nodes)} × 17 = {human(nodeBytes)}

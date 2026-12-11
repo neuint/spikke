@@ -7,7 +7,7 @@
 //! nobody looks at nothing. A run in the `file` tier makes none: its records are in the file,
 //! which is whole only between two ticks.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -20,7 +20,7 @@ use crate::events::{self, Events};
 use crate::format::Shape;
 use crate::gpu;
 use crate::graph_file::Section;
-use crate::live::{Listener, Reply};
+use crate::live::{self, Listener, Reply};
 use crate::monitor;
 use crate::plan::Tier;
 use crate::traffic::{self, Traffic};
@@ -85,6 +85,8 @@ pub struct Watch {
     end: u64,
     /// `None` if the socket couldn't be opened: the run goes on unseen.
     listener: Option<Listener>,
+    /// The file the run holds: its events are kept under its name for after the run.
+    path: PathBuf,
 }
 
 impl Watch {
@@ -107,6 +109,12 @@ impl Watch {
             }
         };
         let mut events = Events::default();
+        // The events of the run before, if it was a run of this network, come first.
+        if let Some(kept) = live::take_up(path, &shape)
+            && kept["network"].as_str() == Some(&format!("{:016x}", shape.network))
+        {
+            events.restore(&kept["events"]);
+        }
         let started =
             format!("the run started at tick {tick}, in the {tier} tier: until tick {end}");
         events.add(events::Kind::Run, tick, started);
@@ -126,6 +134,7 @@ impl Watch {
             adapter,
             end,
             listener,
+            path: path.to_path_buf(),
         }
     }
 
@@ -144,6 +153,14 @@ impl Watch {
                 Phase::Writing => format!("writing the file at tick {tick}"),
             };
             state.events.add(events::Kind::Run, tick, text);
+            // Kept for the monitor to show after the run, and for the next run to go on
+            // from. Best effort: the monitor is a convenience.
+            let kept = json!({
+                "network": format!("{:016x}", self.shape.network),
+                "traffic": Traffic::default().history(traffic::now_ms()),
+                "events": state.events.page(0),
+            });
+            let _ = live::keep(&self.path, &self.shape, &kept);
         }
         state.tick = tick;
         state.phase = phase;

@@ -25,14 +25,14 @@ export function decodeNeuron(record: number[]): Neuron {
 
 /**
  * Decodes a synapse record. Its "to" holds a coordinate for each dimension the space uses, which
- * follows from the record's length; the other coordinates are 0.
+ * follows from the record's length.
  */
 export function decodeSynapse(record: number[]): Synapse {
   const infoAt = record.length - EDGE_INFO_BYTES;
-  const to: Position = [0, 0, 0, 0, 0];
-  const stored = Math.min(to.length, Math.floor((infoAt - EDGE_VERSION_BYTES) / COORDINATE_BYTES));
+  const stored = Math.floor((infoAt - EDGE_VERSION_BYTES) / COORDINATE_BYTES);
+  const to: Position = [];
   for (let dimension = 0; dimension < stored; dimension++) {
-    to[dimension] = readU16(record, EDGE_VERSION_BYTES + COORDINATE_BYTES * dimension);
+    to.push(readU16(record, EDGE_VERSION_BYTES + COORDINATE_BYTES * dimension));
   }
   return { version: record[0], to, info: record.slice(infoAt) };
 }

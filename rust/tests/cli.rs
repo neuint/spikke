@@ -34,10 +34,18 @@ fn spikke(args: &[&str], env: &[(&str, &str)]) -> Output {
     }
     let mut command = Command::new(env!("CARGO_BIN_EXE_spikke"));
     command.args(args);
+    command.env(STATE_DIR, state_dir());
     for (key, value) in env {
         command.env(key, value);
     }
     command.output().expect("spikke binary runs")
+}
+
+/// Where runs started by the tests keep their history, in place of the user's state directory.
+const STATE_DIR: &str = "SPIKKE_STATE_DIR";
+
+fn state_dir() -> std::path::PathBuf {
+    std::env::temp_dir().join("spikke-test-state")
 }
 
 /// Bytes of a node record: a version byte, then 16 info bytes.
@@ -50,7 +58,7 @@ const SPACE: &str = "7x11x13";
 const SPACE_NODES: usize = 1001;
 /// Offset of the edge section of a `SPACE` graph file.
 /// Size of the file header.
-const HEADER: usize = 104;
+const HEADER: usize = 360;
 const EDGE_OFFSET: usize = HEADER + NODE_BYTES * SPACE_NODES;
 /// Offset of the inbox section of a `SPACE` graph file with 3 edges per node.
 const INBOX_OFFSET: usize = EDGE_OFFSET + SPACE_NODES * 3 * EDGE_BYTES;
@@ -157,7 +165,7 @@ fn all_tiers_write_identical_files() {
     let bytes_c = fs::read(&c).expect("read c");
     assert_eq!(bytes_a.len(), SPACE_FILE_LEN);
     // Each file is a network of its own: only the network id (bytes 72..80) may differ.
-    let without_id = |bytes: &[u8]| [&bytes[..72], &bytes[HEADER..]].concat();
+    let without_id = |bytes: &[u8]| [&bytes[..72], &bytes[80..]].concat();
     assert!(
         without_id(&bytes_a) == without_id(&bytes_b),
         "gpu and ram tier files differ"
@@ -191,10 +199,15 @@ fn five_dimensional_space_in_ram_and_file_tiers() {
         files.push(fs::read(&out).expect("read"));
     }
     assert!(files[0] == files[1], "ram and file tier files differ");
+    // The number of dimensions, then a size for each of them and 1 for the rest of the room.
+    assert_eq!(&files[0][40..44], &[5, 0, 0, 0]);
     assert_eq!(
-        &files[0][40..60],
+        &files[0][104..124],
         &[2, 0, 0, 0, 3, 0, 0, 0, 5, 0, 0, 0, 7, 0, 0, 0, 11, 0, 0, 0]
     );
+    for size in files[0][124..HEADER].chunks_exact(4) {
+        assert_eq!(size, &[1, 0, 0, 0], "a dimension the space doesn't use");
+    }
     assert_versions(&files[0], 2310, 2, 0, "5-D file");
 }
 
@@ -205,7 +218,11 @@ fn refuses_bad_space() {
     for (space, expected) in [
         ("7x0", "outside 1..=65536"),
         ("70000", "outside 1..=65536"),
-        ("1x2x3x4x5x6", "1 to 5 dimensions"),
+        // 65 sizes: more than a network of fewer than 2^64 nodes can use.
+        (&["2"; 65].join("x")[..], "63 dimensions"),
+        // 64 dimensions of 2 points are 2^64 nodes.
+        (&["2"; 64].join("x")[..], "2^64 nodes or more"),
+        ("65536x65536x65536x65536", "2^64 nodes or more"),
         ("7*11", "joined by 'x'"),
     ] {
         assert_failure_with(&spikke(&[space, "3", path_str(&out)], &[]), expected);
@@ -706,6 +723,7 @@ impl RunningMonitor {
         use std::process::Stdio;
 
         let mut child = Command::new(env!("CARGO_BIN_EXE_spikke"))
+            .env(STATE_DIR, state_dir())
             .arg("monitor")
             .args(paths)
             .stdout(Stdio::piped())
@@ -909,8 +927,13 @@ fn shards_are_parts_of_one_network() {
         assert_success_with(&spikke(&[path_str(&path)], &[]), "done:");
         let bytes = fs::read(&path).expect("read");
         assert_eq!(
-            bytes[40..60],
-            whole[40..60],
+            bytes[40..44],
+            whole[40..44],
+            "a part records the whole space's dimensions"
+        );
+        assert_eq!(
+            bytes[104..HEADER],
+            whole[104..HEADER],
             "a part records the whole space"
         );
         assert_eq!(
@@ -1150,6 +1173,8 @@ fn an_edge_takes_two_bytes_for_each_dimension_of_the_space() {
         ("2x3x5", 30, 12),
         ("2x3x5x2", 60, 14),
         ("2x3x5x2x2", 120, 16),
+        ("2x3x5x2x2x2", 240, 18),
+        ("2x2x2x2x2x2x2x2x2x2", 1024, 26),
         // A trailing dimension of size 1 isn't a dimension: this is a 5 × 6 sheet.
         ("5x6x1", 30, 10),
     ];
@@ -1348,6 +1373,184 @@ fn stitch(parts: &[String], channels: usize) -> Vec<u8> {
     sections.concat()
 }
 
+/// The sections of the files `parts`, whose edges take `edge_bytes` bytes and whose nodes have
+/// `edges` edges and one inbox value, put together as the sections of one file.
+fn stitch_sections(parts: &[String], edges: usize, edge_bytes: usize) -> Vec<u8> {
+    let mut sections = [Vec::new(), Vec::new(), Vec::new()];
+    for part in parts {
+        let bytes = fs::read(part).expect("read part");
+        let count = u64::from_le_bytes(bytes[16..24].try_into().expect("8 bytes")) as usize;
+        let edge_offset = HEADER + count * NODE_BYTES;
+        let inbox_offset = edge_offset + count * edges * edge_bytes;
+        assert_eq!(bytes.len(), inbox_offset + count * 4, "length of {part}");
+        sections[0].extend_from_slice(&bytes[HEADER..edge_offset]);
+        sections[1].extend_from_slice(&bytes[edge_offset..inbox_offset]);
+        sections[2].extend_from_slice(&bytes[inbox_offset..]);
+    }
+    sections.concat()
+}
+
+#[test]
+fn a_space_of_seven_dimensions_gives_the_same_bytes_in_every_tier_and_in_parts() {
+    // 3 · 2 · 3 · 2 · 3 · 2 · 3 = 648 nodes; an edge is 6 + 2 · 7 = 20 bytes. The built-in model
+    // wires at random through the whole space, so every coordinate of a "to" is used.
+    const SEVEN: &str = "3x2x3x2x3x2x3";
+    const SEVEN_EDGE_BYTES: usize = 20;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut files: Vec<Vec<u8>> = Vec::new();
+    for (tier, options) in [
+        ("gpu", &[][..]),
+        ("ram", &RAM_TIER[..]),
+        ("file", &FILE_TIER[..]),
+    ] {
+        let g = dir.path().join(format!("{tier}.bin"));
+        let mut create = vec![SEVEN, "3", path_str(&g), "--network", "7d"];
+        create.extend(["--model", "built-in"]);
+        create.extend(options);
+        let output = spikke(&create, &[]);
+        assert_success_with(&output, &format!("tier: {tier}"));
+        assert_success_with(&output, "648 nodes (3x2x3x2x3x2x3 space)");
+        let mut run = vec![path_str(&g), "--ticks", "6", "--model", "built-in"];
+        run.extend(options);
+        let output = spikke(&run, &[]);
+        assert_success_with(&output, &format!("tier: {tier}"));
+        assert_success_with(&output, "now at tick 6");
+        files.push(fs::read(&g).expect("read graph"));
+    }
+    let whole = &files[0];
+    assert!(files[1] == *whole, "gpu and ram tier files differ");
+    assert!(files[2] == *whole, "gpu and file tier files differ");
+    assert_eq!(&whole[40..44], &[7, 0, 0, 0], "dimensions in the header");
+    assert_eq!(
+        u32::from_le_bytes(whole[36..40].try_into().expect("4 bytes")) as usize,
+        SEVEN_EDGE_BYTES
+    );
+    assert_eq!(
+        whole.len(),
+        HEADER + 648 * (NODE_BYTES + 3 * SEVEN_EDGE_BYTES + 4)
+    );
+    // Every edge leads to a point of the space, and the last dimension is used.
+    let sizes = [3u16, 2, 3, 2, 3, 2, 3];
+    let edges = &whole[HEADER + 648 * NODE_BYTES..][..648 * 3 * SEVEN_EDGE_BYTES];
+    let mut last_used = false;
+    for (edge, record) in edges.chunks_exact(SEVEN_EDGE_BYTES).enumerate() {
+        for (dimension, size) in sizes.iter().enumerate() {
+            let at = 1 + 2 * dimension;
+            let coordinate = u16::from_le_bytes([record[at], record[at + 1]]);
+            assert!(
+                coordinate < *size,
+                "edge {edge}, dimension {dimension}: {coordinate}"
+            );
+            last_used |= dimension == 6 && coordinate > 0;
+        }
+    }
+    assert!(
+        last_used,
+        "no edge leads past the first point of dimension 6"
+    );
+    assert!(
+        whole[HEADER + 648 * (NODE_BYTES + 3 * SEVEN_EDGE_BYTES)..]
+            .iter()
+            .any(|&b| b != 0),
+        "nothing was sent in tick 5"
+    );
+
+    // The same network in three parts, run together.
+    let mut parts: Vec<String> = Vec::new();
+    for shard in ["0/3", "1/3", "2/3"] {
+        let part = path_str(&dir.path().join(format!("part{}.bin", &shard[..1]))).to_string();
+        let create = [SEVEN, "3", &part, "--network", "7d", "--shard", shard];
+        let create = [&create[..], &["--model", "built-in"]].concat();
+        assert_success_with(&spikke(&create, &[]), "done:");
+        parts.push(part);
+    }
+    let mut run: Vec<&str> = parts.iter().map(String::as_str).collect();
+    run.extend(["--ticks", "6", "--model", "built-in"]);
+    let output = spikke(&run, &[]);
+    assert_success_with(&output, "done: 3 parts overwritten");
+    assert!(
+        !text(&output.stdout).contains(" 0 signals between parts"),
+        "nothing was exchanged"
+    );
+    assert!(
+        stitch_sections(&parts, 3, SEVEN_EDGE_BYTES) == whole[HEADER..],
+        "the parts differ from the whole network"
+    );
+    let whole_path = path_str(&dir.path().join("gpu.bin")).to_string();
+    let of_whole = spikke(&["digest", &whole_path], &[]);
+    assert_success_with(&of_whole, "at tick 6: ");
+    let mut together: Vec<&str> = vec!["digest"];
+    together.extend(parts.iter().map(String::as_str));
+    assert_eq!(text(&spikke(&together, &[]).stdout), text(&of_whole.stdout));
+}
+
+#[test]
+fn a_model_written_for_more_dimensions_runs_in_a_space_of_fewer() {
+    // Neuron info 0..4: coordinate 0 + 100 · coordinate 2, through the helpers that read a
+    // dimension the space doesn't have as 0. Synapses lead one step along dimension 2, where
+    // there is one.
+    const MODEL: &str = r#"
+import package::structs::{NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseContext, SynapseInfo, SynapseInit};
+import package::api::{getCoordinate, getDimensionSize, setCoordinate, setNeuronI32};
+
+const CHANNELS: u32 = 1u;
+
+fn initNeuron(context: NeuronContext) -> NeuronInfo {
+    var info: NeuronInfo;
+    let value = getCoordinate(context.position, 0u) + 100u * getCoordinate(context.position, 2u);
+    setNeuronI32(&info, 0u, i32(value));
+    return info;
+}
+
+fn initSynapse(context: SynapseContext) -> SynapseInit {
+    var info: SynapseInfo;
+    var to = context.source;
+    setCoordinate(&to, 2u, (getCoordinate(to, 2u) + 1u) % getDimensionSize(2u));
+    return SynapseInit(to, info);
+}
+
+fn neuron(info: NeuronInfo, inbox: array<i32, CHANNELS>, context: NeuronContext) -> NeuronResult {
+    return NeuronResult(info, 0u);
+}
+
+fn synapse(info: SynapseInfo, output: u32, context: SynapseContext) -> Signal {
+    return Signal(0u, 0);
+}
+"#;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let model = dir.path().join("wide.wesl");
+    fs::write(&model, MODEL).expect("write model");
+    // (space, nodes, bytes of an edge, the "to" of neuron 5's edge)
+    for (space, nodes, edge_bytes, to) in [
+        ("4x3", 12usize, 10usize, vec![1u16, 1]),
+        ("4x3x2", 24, 12, vec![1, 1, 1]),
+    ] {
+        let out = dir.path().join(format!("{space}.bin"));
+        let create = [space, "1", path_str(&out), "--model", path_str(&model)];
+        assert_success_with(&spikke(&create, &[]), "done:");
+        let file = fs::read(&out).expect("read graph");
+        for node in 0..nodes {
+            let expected = (node % 4 + 100 * (node / 12)) as i32;
+            let at = HEADER + node * NODE_BYTES + 1;
+            assert_eq!(i32_at(&file, at), expected, "{space}: neuron {node}");
+        }
+        let edge = &file[HEADER + nodes * NODE_BYTES + 5 * edge_bytes..][..edge_bytes];
+        let stored: Vec<u16> = edge[1..edge_bytes - 5]
+            .chunks_exact(2)
+            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+            .collect();
+        assert_eq!(stored, to, "{space}: where neuron 5 leads");
+    }
+    // Reading the coordinate directly doesn't compile where the space has no such dimension.
+    let direct = dir.path().join("direct.wesl");
+    let source = MODEL.replace("getCoordinate(context.position, 2u)", "context.position[2]");
+    fs::write(&direct, source).expect("write model");
+    let out = dir.path().join("refused.bin");
+    let create = ["4x3", "1", path_str(&out), "--model", path_str(&direct)];
+    assert_failure_with(&spikke(&create, &[]), "Accessing index 2 is out of");
+    assert!(!out.exists(), "a refused run created a file");
+}
+
 #[test]
 fn parts_run_together_give_the_same_bytes_as_the_whole_network() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -1477,6 +1680,7 @@ fn a_part_run_alone_loses_what_it_sends_and_falls_out_of_step() {
 fn start_spikke(args: &[&str], env: &[(&str, &str)]) -> std::process::Child {
     let mut command = Command::new(env!("CARGO_BIN_EXE_spikke"));
     command.args(args);
+    command.env(STATE_DIR, state_dir());
     for (key, value) in env {
         command.env(key, value);
     }
@@ -1654,6 +1858,126 @@ fn shards_in_processes_of_their_own_give_the_same_bytes_as_the_whole_network() {
         run.run_whole(6);
         run.assert_equal_to_whole(6, channels);
     }
+}
+
+#[test]
+fn replicas_that_cannot_reach_each_other_talk_through_a_third() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let run = TestRun::new(dir.path(), RING_MODEL, "d7", [1, 1, 1], "");
+    // Nothing gets through between 0a and 1a; 2a reaches both and passes their questions on.
+    let children = vec![
+        run.start("0a", "6", &[("SPIKKE_TEST_REPLICA_UNREACHABLE", "1a")]),
+        run.start("1a", "6", &[("SPIKKE_TEST_REPLICA_UNREACHABLE", "0a")]),
+        run.start("2a", "6", &[]),
+    ];
+    let outputs = finish(children);
+    for output in &outputs {
+        assert_success_with(output, "now at tick 6, 6 tick(s) from tick 0");
+    }
+    for cut in &outputs[..2] {
+        assert!(
+            !text(&cut.stdout).contains(" 0 question(s) asked through other replicas"),
+            "a replica that is cut off asked nobody to pass its questions on:\n{}",
+            text(&cut.stdout)
+        );
+        assert_success_with(cut, "and 0 passed on for them");
+    }
+    assert_success_with(&outputs[2], " 0 question(s) asked through other replicas");
+    assert!(
+        !text(&outputs[2].stdout).contains("and 0 passed on for them"),
+        "the replica in the middle passed nothing on:\n{}",
+        text(&outputs[2].stdout)
+    );
+    // The signals between shards 0 and 1 went through 2a, checked against the votes.
+    run.run_whole(6);
+    run.assert_equal_to_whole(6, 2);
+}
+
+#[test]
+fn what_a_run_kept_is_shown_for_a_file_that_was_moved() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let graph = dir.path().join("m.bin");
+    let create = [SPACE, "3", path_str(&graph), "--network", "c9d1e5"];
+    assert_success_with(&spikke(&create, &[]), "done:");
+    assert_success_with(
+        &spikke(&[path_str(&graph), "--ticks", "2"], &[]),
+        "now at tick 2",
+    );
+    // Moved and renamed: the history is the file's, not the path's.
+    let elsewhere = dir.path().join("elsewhere");
+    fs::create_dir(&elsewhere).expect("a directory");
+    let moved = elsewhere.join("renamed.bin");
+    fs::rename(&graph, &moved).expect("moved");
+
+    let monitor = RunningMonitor::start(&[path_str(&moved)]);
+    let token = Some(monitor.token.as_str());
+    let events = |label: &str| {
+        let (status, events) = monitor.get("/api/replicas/renamed.bin/events", token);
+        let events = text(&events);
+        assert_eq!(status, 200, "{label}: {events}");
+        events
+    };
+    let before = events("after the move");
+    assert!(
+        before.contains("the run started at tick 0") && before.contains("at tick 2"),
+        "the events of the run before the move: {before}"
+    );
+    // The monitor only read it; the next run of the file takes it up and goes on from it.
+    assert_success_with(
+        &spikke(&[path_str(&moved), "--ticks", "3"], &[]),
+        "now at tick 5",
+    );
+    let after = events("after the next run");
+    assert!(
+        after.contains("the run started at tick 0") && after.contains("the run started at tick 2"),
+        "the events of both runs: {after}"
+    );
+    // A copy is another file: it has no history.
+    let copy = dir.path().join("copy.bin");
+    fs::copy(&moved, &copy).expect("copied");
+    let monitor = RunningMonitor::start(&[path_str(&copy)]);
+    let token = Some(monitor.token.as_str());
+    let (status, none) = monitor.get("/api/replicas/copy.bin/events", token);
+    assert_eq!(status, 200, "{}", text(&none));
+    assert!(text(&none).contains("\"events\":[]"), "{}", text(&none));
+}
+
+#[test]
+fn a_question_goes_through_two_replicas_when_one_is_not_enough() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let run = TestRun::new(dir.path(), RING_MODEL, "d8", [2, 1, 1], "");
+    // A chain: 0a reaches only 0b, 0b reaches 0a and 1a, 1a reaches 0b and 2a, 2a only 1a. What
+    // 0a and 2a ask each other goes through both of the replicas between them.
+    const CUT: &str = "SPIKKE_TEST_REPLICA_UNREACHABLE";
+    let children = vec![
+        run.start("0a", "6", &[(CUT, "1a,2a")]),
+        run.start("0b", "6", &[(CUT, "2a")]),
+        run.start("1a", "6", &[(CUT, "0a")]),
+        run.start("2a", "6", &[(CUT, "0a,0b")]),
+    ];
+    let outputs = finish(children);
+    for output in &outputs {
+        assert_success_with(output, "now at tick 6, 6 tick(s) from tick 0");
+        assert!(
+            !text(&output.stdout).contains(" 0 question(s) asked through other replicas"),
+            "a replica of a chain asked nobody to pass its questions on:\n{}",
+            text(&output.stdout)
+        );
+    }
+    // The ends of the chain pass nothing on; the two in the middle pass questions on to each
+    // other, for the replica behind the other.
+    for end in [&outputs[0], &outputs[3]] {
+        assert_success_with(end, "and 0 passed on for them");
+    }
+    for middle in &outputs[1..3] {
+        assert!(
+            !text(&middle.stdout).contains(", 0 of those to a replica that passed them on"),
+            "a replica in the middle passed nothing on to the other:\n{}",
+            text(&middle.stdout)
+        );
+    }
+    run.run_whole(6);
+    run.assert_equal_to_whole(6, 2);
 }
 
 #[test]
@@ -2770,6 +3094,21 @@ fn the_monitor_shows_a_run_of_one_process() {
     let list = text(&monitor.get("/api/replicas", token).1);
     assert!(!list.contains("\"running\":true"), "list: {list}");
     assert!(list.contains("\"tick\":8000"), "list: {list}");
+    // The run is over: what it kept is still shown, and a request that waits for more comes
+    // back empty when its wait is over.
+    let (_, events) = monitor.get("/api/replicas/b7.whole.bin/events", token);
+    let events = text(&events);
+    assert!(events.contains("the run started at tick"), "kept: {events}");
+    assert!(
+        events.contains("writing the file at tick 8000"),
+        "kept: {events}"
+    );
+    let waited = std::time::Instant::now();
+    let url = "/api/replicas/b7.whole.bin/events?after=100000&wait=1";
+    let (status, none) = monitor.get(url, token);
+    assert_eq!(status, 200, "{}", text(&none));
+    assert!(text(&none).contains("\"events\":[]"), "{}", text(&none));
+    assert!(waited.elapsed().as_millis() >= 900, "it didn't wait");
 
     // The parts of a network run together: each answers for its own file.
     let mut args: Vec<&str> = parts.iter().map(String::as_str).collect();
@@ -2804,7 +3143,7 @@ fn a_model_that_learns_changes_its_synapses_the_same_in_every_tier() {
     );
     let after = fs::read(&whole).expect("read");
     assert!(
-        after[..HEADER - 24] == before[..HEADER - 24],
+        after[..80] == before[..80] && after[88..HEADER] == before[88..HEADER],
         "the header's shape changed"
     );
 

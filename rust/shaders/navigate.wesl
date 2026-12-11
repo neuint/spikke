@@ -6,8 +6,9 @@
 // position and a synapse's source neuron ("from") follow from their indices.
 //
 // Neuron records (17 bytes) aren't word-aligned, so neighbouring neurons share words: a write
-// must only touch words its invocation owns. A synapse record is 8 to 16 bytes, by the number of
-// dimensions (`getSynapseSize`); those of 10 and 14 bytes share words with their neighbours too.
+// must only touch words its invocation owns. A synapse record is 6 + 2·D bytes, by the number of
+// dimensions (`getSynapseSize`); when that isn't a multiple of 4 (an odd D doesn't give one),
+// synapses share words with their neighbours too.
 // The synapses of four consecutive neurons always fill whole words.
 
 import package::constants::{COORDINATE_SIZE, DIMENSIONS_COUNT, NEURON_INFO_SIZE, NEURON_SIZE, NEURON_VERSION_SIZE, SYNAPSE_INFO_SIZE, SYNAPSE_VERSION_SIZE};

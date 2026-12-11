@@ -1,6 +1,12 @@
 import { EventKind } from '@domain/event';
 
-export const EVENTS_POLLING_INTERVAL = 2000;
+/**
+ * The monitor holds a request for events back until one happens (`EVENTS_WAIT_SECONDS` at
+ * most), so an event is on the page as it happens; this is the pause before the next request.
+ */
+export const EVENTS_POLLING_INTERVAL = 500;
+/** At most `MAX_WAIT_SECONDS` of `rust/src/monitor.rs`. */
+export const EVENTS_WAIT_SECONDS = 5;
 
 /** How many of the latest events the list shows. */
 export const SHOWN_EVENTS = 50;

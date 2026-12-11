@@ -23,7 +23,7 @@ import package::structs::Params;
 // atomically.
 @group(0) @binding(6) var<storage, read_write> nextInbox: array<atomic<i32>>;
 // Positions of the first and the last neuron of the file: `DIMENSIONS_COUNT` coordinates each.
-@group(0) @binding(7) var<storage, read> shardBounds: array<u32, 10>;
+@group(0) @binding(7) var<storage, read> shardBounds: array<u32, 2u * DIMENSIONS_COUNT>;
 // Signals to neurons of other shards, for the host to pass on: word 0 counts them, then
 // `OUTBOX_RECORD_SIZE` words each. Invocations take a record by adding to the count, so the
 // order of the records is not defined; the host sorts them.

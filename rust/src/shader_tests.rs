@@ -7,10 +7,16 @@ use wgpu::{BufferDescriptor, BufferUsages};
 
 use crate::chunk_processor::{NODES_PER_INVOCATION, Params};
 use crate::format::{
-    self, COORDINATE_BYTES, DIMENSIONS, Dimensions, EDGE_INFO_BYTES, EDGE_VERSION_BYTES,
-    NODE_BYTES, NODE_INFO_BYTES, NODE_VERSION_BYTES, Position,
+    self, COORDINATE_BYTES, Dimensions, EDGE_INFO_BYTES, EDGE_VERSION_BYTES, NODE_BYTES,
+    NODE_INFO_BYTES, NODE_VERSION_BYTES,
 };
 use crate::gpu::Gpu;
+
+/// The dimensions the test shader is compiled for: `DIMENSIONS_COUNT` as `constants.wesl`
+/// declares it. A run compiles the shader for its file's own number (`Model::wgsl_for`).
+const DIMENSIONS: usize = 5;
+/// A point of the test shader's space.
+type Position = [u32; DIMENSIONS];
 
 /// The test entry points, as WGSL.
 const SOURCE: &str = include_str!(concat!(env!("OUT_DIR"), "/navigate_test.wgsl"));
@@ -122,6 +128,13 @@ fn pattern(len: usize, seed: usize) -> Vec<u8> {
     (0..len).map(|k| ((k * 37 + seed) % 251) as u8).collect()
 }
 
+/// The position of node `index` of `space`, as the test shader holds one.
+fn position_of(space: Dimensions, index: u64) -> Position {
+    let mut position = [0; DIMENSIONS];
+    position.copy_from_slice(&space.position(index)[..DIMENSIONS]);
+    position
+}
+
 fn dimensions(sizes: &[u32]) -> Dimensions {
     Dimensions::try_new(sizes).expect("valid dimensions")
 }
@@ -195,7 +208,10 @@ fn reads_bytes_and_u16_across_word_boundaries() {
 fn neuron_index_is_mixed_radix_with_dimension_0_first() {
     let space = dimensions(&[7, 11, 13, 3, 2]);
     let indices: Vec<u64> = vec![0, 1, 6, 7, 76, 77, 1000, 1001, 3003, 6005];
-    let cases: Vec<u32> = indices.iter().flat_map(|&i| space.position(i)).collect();
+    let cases: Vec<u32> = indices
+        .iter()
+        .flat_map(|&i| position_of(space, i))
+        .collect();
     let inputs = Inputs {
         cases: &cases,
         ..Inputs::new(space)
@@ -238,10 +254,10 @@ fn position_after_carries_through_every_dimension() {
     ];
     let mut cases: Vec<u32> = Vec::new();
     for &(start, count) in &steps {
-        cases.extend(space.position(start));
+        cases.extend(position_of(space, start));
         cases.push(count);
     }
-    cases.extend(space.position(last));
+    cases.extend(position_of(space, last));
     cases.push(1);
     let count = steps.len() + 1;
     let inputs = Inputs {
@@ -256,7 +272,7 @@ fn position_after_carries_through_every_dimension() {
     );
     for (k, &(start, step)) in steps.iter().enumerate() {
         let got = &out.results[DIMENSIONS * k..DIMENSIONS * (k + 1)];
-        let expected = space.position(start + u64::from(step));
+        let expected = position_of(space, start + u64::from(step));
         assert_eq!(got, expected, "{step} steps after node {start}");
     }
     let wrapped = &out.results[DIMENSIONS * steps.len()..];
@@ -282,7 +298,7 @@ fn reads_neuron_versions_info_and_positions() {
             dimension_count: space.count() as u32,
             ..Params::zeroed()
         },
-        first_position: space.position(first),
+        first_position: position_of(space, first),
         ..Inputs::new(space)
     };
     let per_neuron = 1 + NODE_INFO_BYTES as usize + DIMENSIONS;
@@ -292,7 +308,7 @@ fn reads_neuron_versions_info_and_positions() {
         let info: Vec<u32> = record[1..].iter().map(|&b| u32::from(b)).collect();
         assert_eq!(got[0], 200 + k as u32, "version of neuron {k}");
         assert_eq!(got[1..1 + info.len()], info[..], "info of neuron {k}");
-        let position = space.position(first + k as u64);
+        let position = position_of(space, first + k as u64);
         assert_eq!(
             got[1 + info.len()..],
             position[..],
@@ -341,7 +357,7 @@ fn reads_synapse_versions_to_info_and_from() {
                 dimension_count: space.count() as u32,
                 ..Params::zeroed()
             },
-            first_position: space.position(first),
+            first_position: position_of(space, first),
             ..Inputs::new(space)
         };
         let per_synapse = 1 + DIMENSIONS + EDGE_INFO_BYTES as usize + 1 + DIMENSIONS;
@@ -362,7 +378,11 @@ fn reads_synapse_versions_to_info_and_from() {
             assert_eq!(to, targets[s], "to of {label}");
             assert_eq!(info, expected_info, "info of {label}");
             assert_eq!(neuron, [n as u32], "source neuron of {label}");
-            assert_eq!(from, space.position(first + n as u64), "from of {label}");
+            assert_eq!(
+                from,
+                position_of(space, first + n as u64),
+                "from of {label}"
+            );
         }
     }
 }
@@ -383,7 +403,7 @@ fn local_indices(
             dimension_count: space.count() as u32,
             ..Params::zeroed()
         },
-        first_position: space.position(first),
+        first_position: position_of(space, first),
         cases: &cases,
         ..Inputs::new(space)
     };
@@ -401,7 +421,7 @@ fn local_neuron_index_finds_only_neurons_of_the_chunk() {
     let space = dimensions(&[7, 11, 13]);
     // A chunk of nodes 300..396.
     let indices = [0u64, 299, 300, 301, 377, 395, 396, 1000];
-    let positions: Vec<Position> = indices.iter().map(|&i| space.position(i)).collect();
+    let positions: Vec<Position> = indices.iter().map(|&i| position_of(space, i)).collect();
     let got = local_indices(space, 300, 96, &positions);
     let expected = [
         NOT_IN_CHUNK,
@@ -435,9 +455,9 @@ fn local_neuron_index_is_exact_when_indices_wrap() {
     // A chunk across the 2^32 boundary: nodes 2^32 - 2 .. 2^32 + 2.
     let first = (1u64 << 32) - 2;
     let positions = [
-        space.position(first),
-        space.position(first + 3),
-        space.position(first + 4),
+        position_of(space, first),
+        position_of(space, first + 3),
+        position_of(space, first + 4),
     ];
     assert_eq!(
         local_indices(space, first, 4, &positions),

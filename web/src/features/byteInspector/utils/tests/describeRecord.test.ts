@@ -29,7 +29,7 @@ describe('describeRecord', () => {
   it("derives a neuron's position and file offset from its index", () => {
     const rows = describeRecord(REPLICA, Section.Neurons, 7, [3, ...new Array(16).fill(0)]);
     expect(value(rows, 'Position (from the index)')).toBe('(2, 1)');
-    expect(value(rows, 'File offset')).toBe(String(104 + 7 * 17));
+    expect(value(rows, 'File offset')).toBe(String(360 + 7 * 17));
     expect(value(rows, 'Version')).toBe('3');
   });
 
@@ -41,7 +41,7 @@ describe('describeRecord', () => {
     expect(from?.neuronIndex).toBe(3);
     const to = rows.find(row => row.label === 'To');
     expect(to?.neuronIndex).toBe(9);
-    expect(value(rows, 'File offset')).toBe(String(104 + 10 * 17 + 11 * 10));
+    expect(value(rows, 'File offset')).toBe(String(360 + 10 * 17 + 11 * 10));
   });
 
   it('reports a target outside the space instead of a wrong neuron', () => {
@@ -64,13 +64,13 @@ describe('describeRecord', () => {
     expect(value(rows, 'Record in this part')).toBe('2 of shard 1 on fra');
     expect(value(rows, 'Position (from the index)')).toBe('(2, 1)');
     // The file holds only the part: offsets count its own records.
-    expect(value(rows, 'File offset')).toBe(String(104 + 2 * 17));
+    expect(value(rows, 'File offset')).toBe(String(360 + 2 * 17));
 
     // Record 4 of the part's synapses is synapse 1 of its neuron 1, which is neuron 6.
     const record = [1, 4, 0, 1, 0, 1, 2, 3, 4, 5];
     const synapse = describeRecord(part, Section.Synapses, 4, record);
     expect(value(synapse, 'Synapse index')).toBe('19');
     expect(synapse.find(row => row.label.startsWith('From'))?.neuronIndex).toBe(6);
-    expect(value(synapse, 'File offset')).toBe(String(104 + 5 * 17 + 4 * 10));
+    expect(value(synapse, 'File offset')).toBe(String(360 + 5 * 17 + 4 * 10));
   });
 });

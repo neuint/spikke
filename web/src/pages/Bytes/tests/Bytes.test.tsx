@@ -7,14 +7,14 @@ describe('Bytes page', () => {
     renderWithProviders(<Bytes />);
     expect(await screen.findByText(/32 records × 17 bytes/)).toBeInTheDocument();
     expect(screen.getByText('Position (from the index)')).toBeInTheDocument();
-    expect(screen.getByText('(0, 0, 0, 0, 0)')).toBeInTheDocument();
+    expect(screen.getByText('(0, 0, 0, 0, 0, 0)')).toBeInTheDocument();
   });
 
   it('switches to synapses and follows "to" to a neuron', async () => {
     renderWithProviders(<Bytes />);
     await screen.findByText(/32 records × 17 bytes/);
     fireEvent.click(screen.getByRole('tab', { name: 'Synapses' }));
-    expect(await screen.findByText(/32 records × 16 bytes/)).toBeInTheDocument();
+    expect(await screen.findByText(/32 records × 18 bytes/)).toBeInTheDocument();
     const to = screen.getByText('To').closest('tr')?.querySelector('button');
     expect(to).toBeTruthy();
     fireEvent.click(to as HTMLButtonElement);
@@ -27,7 +27,7 @@ describe('Bytes page', () => {
     // The first part (0a on fra) holds neurons 0–449 of the example network.
     expect(await screen.findByText(/0a on fra · shard 0 of 2, neurons 0–449/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'Synapses' }));
-    await screen.findByText(/32 records × 16 bytes/);
+    await screen.findByText(/32 records × 18 bytes/);
     // Find a synapse that leads into the other part, and follow it.
     let followed: number | null = null;
     const rows = screen.getAllByRole('button').filter(row => /^\d{6}/.test(row.textContent ?? ''));

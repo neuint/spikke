@@ -1,6 +1,6 @@
-//! On-disk graph file format, version 5.
+//! On-disk graph file format, version 6.
 //!
-//! A file is a 104-byte header followed by the node section, the edge section and the inbox
+//! A file is a 360-byte header followed by the node section, the edge section and the inbox
 //! section, back to back with no padding. All integers are little-endian.
 //!
 //! Header layout:
@@ -8,13 +8,14 @@
 //! | Bytes   | Field                                     |
 //! |---------|-------------------------------------------|
 //! | 0..8    | magic `SPIKKEGR`                          |
-//! | 8..12   | version (`5`)                             |
+//! | 8..12   | version (`6`)                             |
 //! | 12..16  | status (`0` complete, `1` being written)  |
 //! | 16..24  | node count of this file                   |
 //! | 24..32  | edges per node                            |
 //! | 32..36  | node record size (17)                     |
-//! | 36..40  | edge record size (8, 10, 12, 14 or 16)    |
-//! | 40..60  | size of each of the 5 dimensions, `u32`   |
+//! | 36..40  | edge record size (`6 + 2·D`)              |
+//! | 40..44  | `D`: dimensions the space uses, 1 to 64   |
+//! | 44..60  | zero                                      |
 //! | 60..64  | shard index                               |
 //! | 64..68  | shard count                               |
 //! | 68..72  | zero                                      |
@@ -23,13 +24,14 @@
 //! | 88..92  | channels: inbox values per node           |
 //! | 92..96  | zero                                      |
 //! | 96..104 | hash of the model's source                |
+//! | 104..360 | size of each of 64 dimensions, `u32`; 1 past the first `D` |
 //!
 //! A file holds one part (shard) of a network: shard `k` of `n` holds the nodes
 //! `total · k / n .. total · (k + 1) / n` of the space, where `total` is the product of the
 //! dimension sizes. A whole network in one file is shard 0 of 1. Files with the same network id
 //! are parts of the same network.
 //!
-//! Nodes live in a space of [`DIMENSIONS`] dimensions: node `i` is at the position whose
+//! Nodes live in a space of up to [`MAX_DIMENSIONS`] dimensions: node `i` is at the position whose
 //! coordinates are the digits of `i` in mixed radix, dimension 0 the least significant (see
 //! [`Dimensions::position`]). The file's record `r` is node `first + r`, `first` being the shard's
 //! first node, and edge `j` of that node is record `r · edges_per_node + j` of the edge section. Neither record stores where it is: a node's position and an edge's source node
@@ -47,8 +49,13 @@
 //! `channels` little-endian `i32` values per node, in node order. A new file's inboxes are zero.
 //!
 //! `D` is the number of dimensions the space uses ([`Dimensions::count`]): an edge stores a
-//! coordinate only for those, so an edge record takes `6 + 2·D` bytes, 8 in a line and 16 in a
-//! 5-dimensional space. The coordinates of the dimensions it doesn't store are 0.
+//! coordinate only for those, so an edge record takes `6 + 2·D` bytes: 8 in a line, 12 in a
+//! 3-dimensional space, 26 in a 10-dimensional one. The coordinates of the dimensions it doesn't
+//! store are 0.
+//!
+//! The number of dimensions has no limit of its own. A space holds fewer than 2^64 nodes, so it
+//! has at most 63 dimensions of 2 or more points; [`MAX_DIMENSIONS`] is the room the header has,
+//! one more than that, and a dimension of one point adds nothing to a space.
 
 use std::error::Error;
 use std::fmt;
@@ -58,9 +65,10 @@ use std::str::FromStr;
 use crate::gpu;
 
 /// Size of the file header in bytes.
-pub const HEADER_BYTES: u64 = 104;
-/// Number of dimensions of the space the nodes live in.
-pub const DIMENSIONS: usize = 5;
+pub const HEADER_BYTES: u64 = 360;
+/// The most dimensions a space can have: a space of fewer than 2^64 nodes has at most 63
+/// dimensions of 2 or more points, and the header has room for one more.
+pub const MAX_DIMENSIONS: usize = 64;
 /// Largest size of one dimension: coordinates are stored as `u16`.
 pub const MAX_DIMENSION_SIZE: u32 = 1 << 16;
 /// Size of one coordinate in bytes.
@@ -78,15 +86,17 @@ pub const EDGE_INFO_BYTES: u64 = 5;
 /// Size of the largest edge record in bytes, that of a space that uses every dimension.
 #[cfg(test)]
 pub const MAX_EDGE_BYTES: u64 =
-    EDGE_VERSION_BYTES + DIMENSIONS as u64 * COORDINATE_BYTES + EDGE_INFO_BYTES;
+    EDGE_VERSION_BYTES + MAX_DIMENSIONS as u64 * COORDINATE_BYTES + EDGE_INFO_BYTES;
 
 const MAGIC: &[u8; 8] = b"SPIKKEGR";
-const VERSION: u32 = 5;
+const VERSION: u32 = 6;
 const HEADER_LEN: usize = HEADER_BYTES as usize;
 const STATUS_COMPLETE: u32 = 0;
 const STATUS_WRITING: u32 = 1;
-/// Offset of the dimension sizes in the header.
-const DIMENSIONS_OFFSET: usize = 40;
+/// Offset in the header of the number of dimensions the space uses.
+const DIMENSION_COUNT_OFFSET: usize = 40;
+/// Offset of the dimension sizes in the header: [`MAX_DIMENSIONS`] of them.
+const DIMENSIONS_OFFSET: usize = 104;
 /// Offset of the shard index in the header; the shard count follows it.
 const SHARD_OFFSET: usize = 60;
 /// Offset of the network id in the header.
@@ -102,8 +112,9 @@ pub const INBOX_VALUE_BYTES: u64 = 4;
 /// Most inbox values a model may give a node.
 pub const MAX_CHANNELS: u32 = 16;
 
-/// A point of the space: one coordinate per dimension, dimension 0 first.
-pub type Position = [u32; DIMENSIONS];
+/// A point of the space: one coordinate per dimension, dimension 0 first. Those of the
+/// dimensions a space doesn't use are 0.
+pub type Position = [u32; MAX_DIMENSIONS];
 
 /// Size of each dimension of the space the nodes live in.
 ///
@@ -111,20 +122,26 @@ pub type Position = [u32; DIMENSIONS];
 /// fits in `u64`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Dimensions {
-    sizes: [u32; DIMENSIONS],
+    sizes: [u32; MAX_DIMENSIONS],
 }
 
 impl Dimensions {
-    /// Validates up to [`DIMENSIONS`] sizes, dimension 0 first; missing dimensions get size 1.
+    /// Validates the sizes, dimension 0 first; missing dimensions get size 1. Any number of
+    /// dimensions that a space of fewer than 2^64 nodes can have.
     pub fn try_new(sizes: &[u32]) -> gpu::Result<Dimensions> {
-        if sizes.is_empty() || sizes.len() > DIMENSIONS {
+        if sizes.is_empty() {
+            return Err("a space has at least one dimension".into());
+        }
+        if sizes.len() > MAX_DIMENSIONS {
             return Err(format!(
-                "a space has 1 to {DIMENSIONS} dimensions, got {}",
+                "a space of {} dimensions: one of fewer than 2^64 nodes has at most 63 \
+                 dimensions of 2 or more points, and a dimension of 1 point adds nothing, so \
+                 {MAX_DIMENSIONS} is the most a file holds",
                 sizes.len()
             )
             .into());
         }
-        let mut all = [1; DIMENSIONS];
+        let mut all = [1; MAX_DIMENSIONS];
         all[..sizes.len()].copy_from_slice(sizes);
         if let Some(bad) = all
             .iter()
@@ -139,14 +156,18 @@ impl Dimensions {
             .iter()
             .try_fold(1u64, |count, &size| count.checked_mul(u64::from(size)));
         if count.is_none() {
-            return Err(format!("graph too large: a {sizes:?} space has over 2^64 nodes").into());
+            return Err(format!(
+                "graph too large: a {sizes:?} space has 2^64 nodes or more ({} dimensions)",
+                sizes.len()
+            )
+            .into());
         }
         Ok(Dimensions { sizes: all })
     }
 
     /// Size of each dimension, dimension 0 first.
     #[must_use]
-    pub fn sizes(&self) -> [u32; DIMENSIONS] {
+    pub fn sizes(&self) -> [u32; MAX_DIMENSIONS] {
         self.sizes
     }
 
@@ -162,7 +183,7 @@ impl Dimensions {
         &self.sizes[..used]
     }
 
-    /// How many dimensions the space uses: 1 to [`DIMENSIONS`], the length of
+    /// How many dimensions the space uses: 1 to [`MAX_DIMENSIONS`], the length of
     /// [`Dimensions::used_sizes`]. An edge stores one coordinate for each.
     #[must_use]
     pub fn count(&self) -> u64 {
@@ -190,8 +211,14 @@ impl Dimensions {
 
     /// Index of the node at `position`, the inverse of [`Dimensions::position`]; `None` when a
     /// coordinate is outside its dimension.
+    ///
+    /// `position` may be shorter than the space has dimensions: the coordinates it leaves out
+    /// are 0.
     #[must_use]
-    pub fn index_of(&self, position: &Position) -> Option<u64> {
+    pub fn index_of(&self, position: &[u32]) -> Option<u64> {
+        if position.len() > MAX_DIMENSIONS {
+            return None;
+        }
         let mut index = 0u64;
         let mut stride = 1u64;
         for (&coordinate, &size) in position.iter().zip(&self.sizes) {
@@ -219,7 +246,7 @@ impl Dimensions {
             self.node_count()
         );
         let mut rest = index;
-        let mut position = [0; DIMENSIONS];
+        let mut position = [0; MAX_DIMENSIONS];
         for (coordinate, &size) in position.iter_mut().zip(&self.sizes) {
             *coordinate = (rest % u64::from(size)) as u32;
             rest /= u64::from(size);
@@ -237,8 +264,8 @@ impl FromStr for Dimensions {
         for part in text.split(['x', 'X']) {
             let size: u32 = part.parse().map_err(|_| {
                 format!(
-                    "a space is 1 to {DIMENSIONS} sizes joined by 'x', like 1000 or 64x64x16, got \
-                     '{text}'"
+                    "a space is sizes joined by 'x', one for each dimension, like 1000 or \
+                     64x64x16, got '{text}'"
                 )
             })?;
             sizes.push(size);
@@ -265,16 +292,16 @@ impl fmt::Display for Dimensions {
 ///
 /// # Panics
 ///
-/// If `bytes` isn't 2 bytes for each of 1 to [`DIMENSIONS`] dimensions.
+/// If `bytes` isn't 2 bytes for each of 1 to [`MAX_DIMENSIONS`] dimensions.
 #[cfg(test)]
 #[must_use]
 pub fn decode_position(bytes: &[u8]) -> Position {
     assert!(
-        bytes.len().is_multiple_of(2) && (1..=DIMENSIONS).contains(&(bytes.len() / 2)),
-        "a position takes 2 bytes for each of 1 to {DIMENSIONS} dimensions, got {}",
+        bytes.len().is_multiple_of(2) && (1..=MAX_DIMENSIONS).contains(&(bytes.len() / 2)),
+        "a position takes 2 bytes for each of 1 to {MAX_DIMENSIONS} dimensions, got {}",
         bytes.len()
     );
-    let mut position = [0; DIMENSIONS];
+    let mut position = [0; MAX_DIMENSIONS];
     for (coordinate, pair) in position.iter_mut().zip(bytes.chunks_exact(2)) {
         *coordinate = u32::from(u16::from_le_bytes([pair[0], pair[1]]));
     }
@@ -286,17 +313,17 @@ pub fn decode_position(bytes: &[u8]) -> Position {
 ///
 /// # Panics
 ///
-/// If `bytes` isn't 2 bytes for each of 1 to [`DIMENSIONS`] dimensions, a stored coordinate
+/// If `bytes` isn't 2 bytes for each of 1 to [`MAX_DIMENSIONS`] dimensions, a stored coordinate
 /// exceeds `u16`, or a coordinate that isn't stored isn't 0.
 #[cfg(test)]
-pub fn encode_position(position: &Position, bytes: &mut [u8]) {
+pub fn encode_position(position: &[u32], bytes: &mut [u8]) {
     assert!(
-        bytes.len().is_multiple_of(2) && (1..=DIMENSIONS).contains(&(bytes.len() / 2)),
-        "a position takes 2 bytes for each of 1 to {DIMENSIONS} dimensions, got {}",
+        bytes.len().is_multiple_of(2) && (1..=MAX_DIMENSIONS).contains(&(bytes.len() / 2)),
+        "a position takes 2 bytes for each of 1 to {MAX_DIMENSIONS} dimensions, got {}",
         bytes.len()
     );
     assert!(
-        position[bytes.len() / 2..].iter().all(|&c| c == 0),
+        position.iter().skip(bytes.len() / 2).all(|&c| c == 0),
         "{position:?} doesn't fit in {} coordinates",
         bytes.len() / 2
     );
@@ -560,6 +587,8 @@ impl Header {
         bytes[24..32].copy_from_slice(&self.shape.edges_per_node.to_le_bytes());
         bytes[32..36].copy_from_slice(&(NODE_BYTES as u32).to_le_bytes());
         bytes[36..40].copy_from_slice(&(self.shape.edge_bytes() as u32).to_le_bytes());
+        bytes[DIMENSION_COUNT_OFFSET..DIMENSION_COUNT_OFFSET + 4]
+            .copy_from_slice(&(self.shape.dimensions.count() as u32).to_le_bytes());
         for (k, size) in self.shape.dimensions.sizes().iter().enumerate() {
             let at = DIMENSIONS_OFFSET + 4 * k;
             bytes[at..at + 4].copy_from_slice(&size.to_le_bytes());
@@ -614,12 +643,16 @@ impl Header {
         if nodes == 0 || edges_per_node == 0 {
             return Err(FormatError::ZeroCount);
         }
-        let sizes: Vec<u32> = (0..DIMENSIONS)
+        let sizes: Vec<u32> = (0..MAX_DIMENSIONS)
             .map(|k| read_u32(bytes, DIMENSIONS_OFFSET + 4 * k))
             .collect();
         let Ok(dimensions) = Dimensions::try_new(&sizes) else {
             return Err(FormatError::BadDimensions { nodes });
         };
+        // The count says what the sizes say already: a file where they differ was damaged.
+        if u64::from(read_u32(bytes, DIMENSION_COUNT_OFFSET)) != dimensions.count() {
+            return Err(FormatError::BadDimensions { nodes });
+        }
         // An edge stores a coordinate for each dimension the space uses, so its size follows from
         // the dimensions.
         if u64::from(node) != NODE_BYTES || u64::from(edge) != dimensions.edge_bytes() {
@@ -799,7 +832,7 @@ mod tests {
     #[test]
     fn record_sizes_follow_the_layout() {
         assert_eq!(NODE_BYTES, 17);
-        assert_eq!(MAX_EDGE_BYTES, 16);
+        assert_eq!(MAX_EDGE_BYTES, 134);
     }
 
     #[test]
@@ -834,15 +867,24 @@ mod tests {
         };
         let bytes = header.encode();
         assert_eq!(&bytes[0..8], b"SPIKKEGR");
-        assert_eq!(&bytes[8..12], &5u32.to_le_bytes());
+        assert_eq!(&bytes[8..12], &6u32.to_le_bytes());
         assert_eq!(&bytes[12..16], &0u32.to_le_bytes());
         assert_eq!(&bytes[16..24], &1001u64.to_le_bytes());
         assert_eq!(&bytes[24..32], &3u64.to_le_bytes());
         assert_eq!(&bytes[32..36], &17u32.to_le_bytes());
         assert_eq!(&bytes[36..40], &12u32.to_le_bytes());
+        // The space uses 3 dimensions; the header holds the size of every one it has room for.
+        assert_eq!(&bytes[40..44], &3u32.to_le_bytes());
+        assert_eq!(&bytes[44..60], &[0u8; 16]);
+        assert_eq!(bytes.len(), 360);
+        assert!(
+            bytes[104 + 4 * 3..]
+                .chunks_exact(4)
+                .all(|size| size == 1u32.to_le_bytes())
+        );
         for (k, size) in [7u32, 11, 13, 1, 1].iter().enumerate() {
             assert_eq!(
-                &bytes[40 + 4 * k..44 + 4 * k],
+                &bytes[104 + 4 * k..108 + 4 * k],
                 &size.to_le_bytes(),
                 "dimension {k}"
             );
@@ -851,7 +893,7 @@ mod tests {
         assert_eq!(&bytes[64..68], &1u32.to_le_bytes(), "shard count");
         assert!(bytes[68..88].iter().all(|&b| b == 0));
         assert_eq!(&bytes[88..92], &1u32.to_le_bytes(), "channels");
-        assert!(bytes[92..].iter().all(|&b| b == 0));
+        assert!(bytes[92..104].iter().all(|&b| b == 0));
 
         let header = Header {
             shape: header.shape.with_model(3, 0x0123_4567_89ab_cdef).unwrap(),
@@ -876,12 +918,12 @@ mod tests {
         assert_eq!(shape.node_section_bytes(), 17_017);
         assert_eq!(shape.edge_bytes(), 12);
         assert_eq!(shape.edge_section_bytes(), 36_036);
-        assert_eq!(shape.edge_section_offset(), 104 + 17_017);
-        assert_eq!(shape.inbox_section_offset(), 104 + 17_017 + 36_036);
+        assert_eq!(shape.edge_section_offset(), 360 + 17_017);
+        assert_eq!(shape.inbox_section_offset(), 360 + 17_017 + 36_036);
         // One channel: an i32 per node.
-        assert_eq!(shape.file_len(), 104 + 17_017 + 36_036 + 4_004);
+        assert_eq!(shape.file_len(), 360 + 17_017 + 36_036 + 4_004);
         let wide = shape.with_model(3, 7).unwrap();
-        assert_eq!(wide.file_len(), 104 + 17_017 + 36_036 + 12_012);
+        assert_eq!(wide.file_len(), 360 + 17_017 + 36_036 + 12_012);
         assert!(shape.with_model(0, 7).is_err() && shape.with_model(17, 7).is_err());
     }
 
@@ -978,14 +1020,22 @@ mod tests {
 
         // 7 × 11 × 14 = 1078 nodes, not 1001.
         let mut bytes = valid;
-        bytes[48..52].copy_from_slice(&14u32.to_le_bytes());
+        bytes[112..116].copy_from_slice(&14u32.to_le_bytes());
         let err = Header::decode(&bytes, len).unwrap_err();
         assert_eq!(err, FormatError::BadDimensions { nodes: 1001 });
         assert!(err.to_string().contains("truncated or damaged"), "{err}");
 
         // A size of 0 is out of range even when nothing else is wrong.
         let mut bytes = valid;
-        bytes[52..56].copy_from_slice(&0u32.to_le_bytes());
+        bytes[116..120].copy_from_slice(&0u32.to_le_bytes());
+        assert_eq!(
+            Header::decode(&bytes, len).unwrap_err(),
+            FormatError::BadDimensions { nodes: 1001 }
+        );
+
+        // The number of dimensions must be what the sizes say.
+        let mut bytes = valid;
+        bytes[40..44].copy_from_slice(&4u32.to_le_bytes());
         assert_eq!(
             Header::decode(&bytes, len).unwrap_err(),
             FormatError::BadDimensions { nodes: 1001 }
@@ -1030,7 +1080,7 @@ mod tests {
         let shard = Shard::try_new(1, 3).unwrap();
         let shape = Shape::try_new_shard(space(), 3, shard, 0xfeed_beef).unwrap();
         assert_eq!((shape.first_node, shape.nodes), (333, 334));
-        assert_eq!(shape.file_len(), 104 + 334 * 17 + 334 * 3 * 12 + 334 * 4);
+        assert_eq!(shape.file_len(), 360 + 334 * 17 + 334 * 3 * 12 + 334 * 4);
         let header = Header {
             shape,
             status: Status::Complete,
@@ -1082,15 +1132,28 @@ mod tests {
     #[test]
     fn dimensions_pad_with_ones_and_validate() {
         let dimensions = space();
-        assert_eq!(dimensions.sizes(), [7, 11, 13, 1, 1]);
+        assert_eq!(dimensions.sizes()[..5], [7, 11, 13, 1, 1]);
+        assert!(dimensions.sizes()[5..].iter().all(|&size| size == 1));
         assert_eq!(dimensions.node_count(), 1001);
         assert_eq!(
             Dimensions::try_new(&[65_536; 5]).unwrap_err().to_string(),
-            "graph too large: a [65536, 65536, 65536, 65536, 65536] space has over 2^64 nodes"
+            "graph too large: a [65536, 65536, 65536, 65536, 65536] space has 2^64 nodes or \
+             more (5 dimensions)"
         );
-        for bad in [&[][..], &[0], &[65_537], &[1, 2, 3, 4, 5, 6]] {
+        for bad in [&[][..], &[0], &[65_537], &[2; 64], &[1; 65]] {
             assert!(Dimensions::try_new(bad).is_err(), "{bad:?} should fail");
         }
+        // As many dimensions as a space of fewer than 2^64 nodes can have.
+        let many = Dimensions::try_new(&[2; 63]).unwrap();
+        assert_eq!(many.count(), 63);
+        assert_eq!(many.node_count(), 1 << 63);
+        assert_eq!(many.edge_bytes(), 6 + 2 * 63);
+        let seven = Dimensions::try_new(&[3, 4, 5, 2, 2, 3, 2]).unwrap();
+        assert_eq!(seven.count(), 7);
+        assert_eq!(seven.edge_bytes(), 20);
+        let last = seven.node_count() - 1;
+        assert_eq!(seven.position(last)[..7], [2, 3, 4, 1, 1, 2, 1]);
+        assert_eq!(seven.index_of(&seven.position(last)), Some(last));
     }
 
     #[test]
@@ -1099,7 +1162,7 @@ mod tests {
         assert_eq!(parsed, space());
         assert_eq!(parsed.to_string(), "7x11x13");
         let parsed: Dimensions = "1001".parse().unwrap();
-        assert_eq!(parsed.sizes(), [1001, 1, 1, 1, 1]);
+        assert_eq!(parsed.sizes()[..5], [1001, 1, 1, 1, 1]);
         assert_eq!(parsed.to_string(), "1001");
         let parsed: Dimensions = "1x1x1x1x1".parse().unwrap();
         assert_eq!(parsed.to_string(), "1");
@@ -1114,12 +1177,12 @@ mod tests {
     #[test]
     fn position_is_mixed_radix_with_dimension_0_first() {
         let dimensions = space();
-        assert_eq!(dimensions.position(0), [0, 0, 0, 0, 0]);
-        assert_eq!(dimensions.position(1), [1, 0, 0, 0, 0]);
-        assert_eq!(dimensions.position(7), [0, 1, 0, 0, 0]);
-        assert_eq!(dimensions.position(77), [0, 0, 1, 0, 0]);
+        assert_eq!(dimensions.position(0)[..5], [0, 0, 0, 0, 0]);
+        assert_eq!(dimensions.position(1)[..5], [1, 0, 0, 0, 0]);
+        assert_eq!(dimensions.position(7)[..5], [0, 1, 0, 0, 0]);
+        assert_eq!(dimensions.position(77)[..5], [0, 0, 1, 0, 0]);
         // 1000 = 6 + 7 * (10 + 11 * 12)
-        assert_eq!(dimensions.position(1000), [6, 10, 12, 0, 0]);
+        assert_eq!(dimensions.position(1000)[..5], [6, 10, 12, 0, 0]);
     }
 
     #[test]
@@ -1143,12 +1206,12 @@ mod tests {
         let mut bytes = [0u8; 10];
         encode_position(&position, &mut bytes);
         assert_eq!(bytes, [0, 0, 1, 0, 255, 0, 0, 1, 255, 255]);
-        assert_eq!(decode_position(&bytes), position);
+        assert_eq!(decode_position(&bytes)[..5], position);
 
         // A space of 2 dimensions stores 2 coordinates.
         let mut bytes = [0u8; 4];
         encode_position(&[300, 7, 0, 0, 0], &mut bytes);
         assert_eq!(bytes, [44, 1, 7, 0]);
-        assert_eq!(decode_position(&bytes), [300, 7, 0, 0, 0]);
+        assert_eq!(decode_position(&bytes)[..5], [300, 7, 0, 0, 0]);
     }
 }

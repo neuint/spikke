@@ -26,7 +26,7 @@ const RUNGS = [
   {
     to: 'file',
     name: 'The file',
-    about: 'A 104-byte header, then neuron records, synapse records and inboxes. Nothing else.',
+    about: 'A 360-byte header, then neuron records, synapse records and inboxes. Nothing else.',
   },
   {
     to: 'host',

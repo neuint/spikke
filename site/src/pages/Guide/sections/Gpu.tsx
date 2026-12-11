@@ -38,7 +38,7 @@ export function Gpu() {
               <Code>edges</Code>,
               <>storage, read-write</>,
               <>
-                The chunk's synapse records, 8 to 16 bytes each (<Ref to="records" />
+                The chunk's synapse records, <Code>6 + 2·D</Code> bytes each (<Ref to="records" />
                 ).
               </>,
               <>create, tick</>,
@@ -53,14 +53,14 @@ export function Gpu() {
             [
               <>3</>,
               <Code>dimensions</Code>,
-              <>storage, read, 5 × u32</>,
+              <>storage, read, D × u32</>,
               <>The size of each dimension. Uploaded once.</>,
               <>create, tick</>,
             ],
             [
               <>4</>,
               <Code>firstPosition</Code>,
-              <>storage, read, 5 × u32</>,
+              <>storage, read, D × u32</>,
               <>The position of the chunk's first neuron in the whole space.</>,
               <>create, tick</>,
             ],
@@ -86,7 +86,7 @@ export function Gpu() {
             [
               <>7</>,
               <Code>shardBounds</Code>,
-              <>storage, read, 10 × u32</>,
+              <>storage, read, 2·D × u32</>,
               <>The positions of the first and the last neuron of the file.</>,
               <>tick</>,
             ],
@@ -95,8 +95,9 @@ export function Gpu() {
               <Code>outbox</Code>,
               <>storage, atomic u32</>,
               <>
-                Signals to neurons of other shards: word 0 counts them, then a record each. Only in
-                a file that is a part (<Ref to="together" />
+                Signals to neurons of other shards: word 0 counts them, then a record of{' '}
+                <Code>D + 2</Code> words each (the receiver's position, the channel, the amount).
+                Only in a file that is a part (<Ref to="together" />
                 ).
               </>,
               <>tick</>,
@@ -140,7 +141,9 @@ export function Gpu() {
             [<Code>edgesPerNode</Code>, <>Synapses per neuron.</>],
             [
               <Code>dimensionCount</Code>,
-              <>Dimensions the space uses, 1 to 5: a synapse stores a coordinate for each.</>,
+              <>
+                Dimensions the space uses, <Code>D</Code>: a synapse stores a coordinate for each.
+              </>,
             ],
             [<Code>firstNode</Code>, <>The index within the file of the chunk's first neuron.</>],
             [<Code>shardNodes</Code>, <>Neurons in the file: the size of the inboxes.</>],
@@ -219,10 +222,10 @@ export function Gpu() {
         <P>
           Writing a byte is therefore <b>read the word, change 8 bits, write the word</b>. If two
           GPU threads do that to the same word at the same time, one of the writes is lost. Neurons
-          are 17 bytes: neighbours share a word. Synapses of 8, 12 and 16 bytes are whole words;
-          those of 10 and 14 bytes share words with their neighbours too. What saves both: the
-          records of <b>four consecutive neurons</b>, and all their synapses, always fill whole
-          words.
+          are 17 bytes: neighbours share a word. Synapses of a space with an odd number of
+          dimensions (8, 12, 16 bytes, …) are whole words; those of an even number (10, 14, 18, …)
+          share words with their neighbours too. What saves both: the records of{' '}
+          <b>four consecutive neurons</b>, and all their synapses, always fill whole words.
         </P>
         <WordsLab />
         <P>
@@ -264,6 +267,15 @@ if (invocation >= invocations) { return; }                   // padding: nothing
           built-in one, or the file given with <Code>--model</Code>) into one WGSL module.{' '}
           <Code>build.rs</Code> compiles them too, so a mistake in the built-in shaders stops the
           build.
+        </P>
+        <P>
+          The module is compiled <b>for the space of the file</b>: the number of dimensions,{' '}
+          <Code>D</Code>, is a constant in it (<Code>DIMENSIONS_COUNT</Code> in{' '}
+          <Code>constants.wesl</Code>, which <Code>Model::wgsl_for</Code> sets before the pipelines
+          are built). A <Code>Position</Code> is an array of <Code>D</Code> coordinates, the buffers
+          above hold <Code>D</Code> words, and every loop over dimensions runs <Code>D</Code> times,
+          so a line pays for one coordinate and a space of 20 dimensions for twenty.{' '}
+          <Code>build.rs</Code> and the shader tests compile it with 5.
         </P>
         <DataTable
           head={[<>File</>, <>Holds</>]}

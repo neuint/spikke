@@ -55,9 +55,11 @@ export function Content() {
             BLAKE3.
           </li>
           <li>
-            Messages are questions over the link, one per connection: a vote is posted, and votes,
-            batches and state are asked for (<Code>/replica/…</Code>). There is no <Code>HAVE</Code>
-            : a replica asks the members of a group in turn.
+            Messages are questions over the link, on connections kept between them: a vote is
+            posted, and votes, batches and state are asked for (<Code>/replica/…</Code>). There is
+            no <Code>HAVE</Code>: a replica asks the members of a group in turn. A replica that
+            can't reach another asks a third one to pass its question on, which passes it on again
+            if it must, through at most three replicas (<Code>/replica/relay/NAME/…</Code>).
           </li>
           <li>
             A replica that lost a tick, or computed a result that wasn't committed, takes the result

@@ -37,6 +37,10 @@ fn learn(info: SynapseInfo, neuron: NeuronInfo, output: u32, context: SynapseCon
 /// The built-in model: leaky integrate-and-fire neurons wired at random.
 const BUILT_IN: &str = include_str!("../shaders/model.wesl");
 
+/// The line of the compiled shader that says how many dimensions the space uses: what
+/// `shaders/constants.wesl` declares, under the name the compiler gives it.
+const DIMENSIONS_LINE: &str = "DIMENSIONS_COUNT: u32 = 5u;";
+
 /// A compiled model.
 #[derive(Clone, Debug)]
 pub struct Model {
@@ -59,6 +63,17 @@ impl Model {
         let shown = path.display().to_string();
         let source = fs::read_to_string(path).map_err(|e| format!("reading model {shown}: {e}"))?;
         Model::from_source(&source, &shown)
+    }
+
+    /// The whole compute shader for a space that uses `dimensions` dimensions: positions, the
+    /// buffers that hold them and the synapse records are that many coordinates long.
+    pub fn wgsl_for(&self, dimensions: u64) -> gpu::Result<String> {
+        let Some(at) = self.wgsl.find(DIMENSIONS_LINE) else {
+            return Err("the compiled shader doesn't declare its number of dimensions".into());
+        };
+        let line = format!("DIMENSIONS_COUNT: u32 = {dimensions}u;");
+        let (before, after) = self.wgsl.split_at(at);
+        Ok(format!("{before}{line}{}", &after[DIMENSIONS_LINE.len()..]))
     }
 
     /// Compiles `source` as the `model` module; `name` is what errors call it.

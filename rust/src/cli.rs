@@ -40,6 +40,8 @@ const FEEDS_ONLY_WITH_TICKS: &str = "--input, --record, --record-outputs and --r
     apply when ticks of existing files run, not to a new file (try --help)";
 
 /// What the user asked for.
+// A shape holds the size of every dimension a space can have; there is one command per run.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
     /// Print usage.
@@ -939,7 +941,8 @@ mod tests {
         let err = parse(&args(&["x", "2"])).unwrap_err().to_string();
         assert_eq!(
             err,
-            "SPACE: a space is 1 to 5 sizes joined by 'x', like 1000 or 64x64x16, got 'x'"
+            "SPACE: a space is sizes joined by 'x', one for each dimension, like 1000 or 64x64x16, \
+             got 'x'"
         );
         let err = parse(&args(&["70000", "2"])).unwrap_err().to_string();
         assert!(err.contains("outside 1..=65536"), "{err}");

@@ -16,15 +16,23 @@ const MAX_POINTS = 4096;
 const TILT = 0.35;
 const COLOURS = ['primary', 'warning', 'violet', 'highlight', 'danger'];
 
-/** The 3 × 5 matrix that brings up to five dimensions into three: the hidden ones turn into view. */
+/**
+ * The matrix of 3 rows and a column for each dimension that brings a space into three: dimension
+ * 3 turns into dimension 0, 4 into 1, 5 into 2, 6 into 0 again and so on, the first by `angle`
+ * and each next one by 0.7 of the one before. As `projectionMatrix` of the monitor's page.
+ */
 function matrix(space: Space, angle: number): number[][] {
-  const first = space.used > 3 ? angle : 0;
-  const second = space.used > 4 ? angle * 0.7 : 0;
-  return [
-    [Math.cos(first), 0, 0, -Math.sin(first), 0],
-    [0, Math.cos(second), 0, 0, -Math.sin(second)],
-    [0, 0, 1, 0, 0],
-  ];
+  const columns = Math.max(3, space.used);
+  const rows: number[][] = [0, 1, 2].map(axis =>
+    Array.from({ length: columns }, (_, d) => (d === axis ? 1 : 0)),
+  );
+  for (let d = 3; d < space.used; d++) {
+    const hidden = d - 3;
+    const turn = angle * 0.7 ** hidden;
+    if (hidden < 3) rows[hidden % 3][hidden % 3] = Math.cos(turn);
+    rows[hidden % 3][d] = -Math.sin(turn);
+  }
+  return rows;
 }
 
 function draw(canvas: HTMLCanvasElement, space: Space, angle: number, yaw: number) {
@@ -42,7 +50,7 @@ function draw(canvas: HTMLCanvasElement, space: Space, angle: number, yaw: numbe
   for (let k = 0; k < total; k++) {
     const position = positionOf(space.sizes, k * stride);
     const p = [0, 0, 0];
-    for (let d = 0; d < 5; d++) {
+    for (let d = 0; d < space.used; d++) {
       const centred = position[d] - (space.sizes[d] - 1) / 2;
       for (let row = 0; row < 3; row++) p[row] += m[row][d] * centred;
     }
@@ -56,7 +64,7 @@ function draw(canvas: HTMLCanvasElement, space: Space, angle: number, yaw: numbe
       y: H / 2 - y * zoom * scale,
       depth,
       scale,
-      tone: position[3],
+      tone: position[3] ?? 0,
     });
   }
   points.sort((a, b) => b.depth - a.depth);
@@ -71,7 +79,7 @@ function draw(canvas: HTMLCanvasElement, space: Space, angle: number, yaw: numbe
   context.globalAlpha = 1;
 }
 
-/** A space of four or five dimensions drawn in three, as the monitor's network page does it. */
+/** A space of four dimensions or more drawn in three, as the monitor's network page does it. */
 export function ProjectionLab() {
   const [text, setText] = useState('4x4x3x3x2');
   const [space, setSpace] = useState<Space>(() => parseSpace('4x4x3x3x2'));
@@ -114,6 +122,9 @@ export function ProjectionLab() {
   const rows = matrix(space, angle).map(
     row => `  [ ${row.map(v => v.toFixed(2).padStart(5)).join('  ')} ]`,
   );
+  const names = Array.from({ length: Math.max(3, space.used) }, (_, d) => `d${d}`.padStart(5)).join(
+    '  ',
+  );
   return (
     <Lab title="Try it: turn the hidden dimensions into view">
       <Controls>
@@ -133,12 +144,12 @@ export function ProjectionLab() {
       <div className="split">
         <canvas ref={canvas} width={460} height={320} />
         <div>
-          <Out
-            error={error}>{`P =\n${rows.join('\n')}\n\n      d0     d1     d2     d3     d4`}</Out>
+          <Out error={error}>{`P =\n${rows.join('\n')}\n\n    ${names}`}</Out>
           <Soft>
-            At angle 0 the last two columns are zero: the copies along dimensions 3 and 4 lie on top
-            of each other. Turning the angle up slides them apart. Colour is the coordinate in
-            dimension 3.
+            At angle 0 the columns past the third are zero: the copies along dimensions 3 and up lie
+            on top of each other. Turning the angle up slides them apart, each dimension by a little
+            less than the one before. Colour is the coordinate in dimension 3. Try{' '}
+            <code>3x3x3x2x2x2x2</code>: seven dimensions.
           </Soft>
         </div>
       </div>

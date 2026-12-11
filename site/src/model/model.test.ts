@@ -22,15 +22,22 @@ describe('space', () => {
   it('refuses what spikke refuses', () => {
     expect(() => parseSpace('0x4')).toThrow(/outside 1\.\.=65536/);
     expect(() => parseSpace('65537')).toThrow(/outside/);
-    expect(() => parseSpace('2x2x2x2x2x2')).toThrow(/1 to 5 sizes/);
-    expect(() => parseSpace('abc')).toThrow(/1 to 5 sizes/);
+    expect(() => parseSpace('abc')).toThrow(/sizes joined by 'x'/);
+    // Any number of dimensions, while the network has fewer than 2^64 neurons.
+    const six = parseSpace('2x2x2x2x2x2');
+    expect([six.used, six.total, six.edge]).toEqual([6, 64n, 18n]);
+    expect(parseSpace(Array(63).fill(2).join('x')).total).toBe(1n << 63n);
+    expect(() => parseSpace(Array(64).fill(2).join('x'))).toThrow(/2\^64 nodes or more/);
+    expect(() => parseSpace(Array(65).fill(2).join('x'))).toThrow(/at most 63 dimensions/);
+    // A trailing dimension of one point isn't one.
+    expect(parseSpace('5x6x1').sizes).toEqual([5, 6]);
     expect(() => parseSpace('65536x65536x65536x65536')).toThrow(/too large/);
   });
 
   it('turns an index into a position, dimension 0 first', () => {
     const { sizes } = parseSpace('7x11x13');
-    expect(positionOf(sizes, 1000)).toEqual([6, 10, 12, 0, 0]);
-    expect(positionOf(sizes, 77)).toEqual([0, 0, 1, 0, 0]);
+    expect(positionOf(sizes, 1000)).toEqual([6, 10, 12]);
+    expect(positionOf(sizes, 77)).toEqual([0, 0, 1]);
   });
 
   it('cuts a network into shards without gaps', () => {
@@ -58,14 +65,19 @@ describe('header', () => {
   it('lays out the fields of format.rs', () => {
     const header = encodeHeader(parseSpace('7x11x13'), 3n, 0, 1, '3fa9c2e17b04d6a8', 0);
     expect(String.fromCharCode(...header.bytes.slice(0, 8))).toBe('SPIKKEGR');
-    expect(header.bytes[8]).toBe(5);
+    expect(header.bytes[8]).toBe(6);
     expect(header.bytes.slice(16, 18)).toEqual([0xe9, 0x03]);
     expect(header.bytes[32]).toBe(17);
     expect(header.bytes[36]).toBe(12);
-    expect(header.bytes[40]).toBe(7);
+    // Three dimensions; their sizes after the fixed fields, then 1 for the rest of the room.
+    expect(header.bytes.slice(40, 60)).toEqual([3, ...Array(19).fill(0)]);
+    expect(header.bytes.slice(104, 120)).toEqual([
+      7, 0, 0, 0, 11, 0, 0, 0, 13, 0, 0, 0, 1, 0, 0, 0,
+    ]);
+    expect(header.bytes.slice(356)).toEqual([1, 0, 0, 0]);
     expect(header.bytes.slice(72, 80)).toEqual([0xa8, 0xd6, 0x04, 0x7b, 0xe1, 0xc2, 0xa9, 0x3f]);
-    expect(header.bytes.length).toBe(104);
-    expect(header.bytes.slice(8, 12)).toEqual([5, 0, 0, 0]);
+    expect(header.bytes.length).toBe(360);
+    expect(header.bytes.slice(8, 12)).toEqual([6, 0, 0, 0]);
     // A new file: tick 0, one channel.
     expect(header.bytes.slice(80, 92)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]);
     const run = encodeHeader(parseSpace('7x11x13'), 3n, 0, 1, '1', 0, 258n, 3, 'ab');

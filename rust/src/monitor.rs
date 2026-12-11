@@ -21,15 +21,18 @@
 use std::io;
 use std::ops::Range;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use crate::events;
+use crate::events::Events;
 use crate::format::{INBOX_VALUE_BYTES, NODE_BYTES, Shape};
 use crate::graph_file::{GraphFile, Section};
 use crate::link::{Answer, Peer};
 use crate::live::{self, Reply};
+use crate::traffic::{self, Traffic};
 use crate::web_assets;
 
 /// The largest byte range one request may ask for (1 MiB), so a request can't make the monitor
@@ -129,7 +132,19 @@ pub struct Monitor {
     port: u16,
     dev_origin: Option<String>,
     machine: Option<Machine>,
+    /// How many requests are waiting for events right now.
+    waiting: AtomicUsize,
+    /// Raised when the monitor ends: nothing waits any longer.
+    stopping: AtomicBool,
 }
+
+/// The longest a request for events may wait for one to happen, in seconds: well below the
+/// link's own patience, so an answer passed on by a peer still arrives.
+pub const MAX_WAIT_SECONDS: u64 = 5;
+/// How many requests may wait for events at once; one more is answered at once.
+pub const MAX_WAITING: usize = 16;
+/// How often a waiting request looks for new events.
+const WAIT_POLL: Duration = Duration::from_millis(200);
 
 /// What this machine's files are listed under when it has no peers.
 const LOCAL_NAME: &str = "local";
@@ -165,6 +180,8 @@ impl Monitor {
             port,
             dev_origin,
             machine: None,
+            waiting: AtomicUsize::new(0),
+            stopping: AtomicBool::new(false),
         }
     }
 
@@ -198,6 +215,61 @@ impl Monitor {
             ["replicas", name, rest @ ..] => self.local(name, rest, query),
             _ => Response::error(404, "no such request"),
         }
+    }
+
+    /// Whether the answer to `url` may take a while: a request for events that says how long
+    /// it waits for one. The HTTP loop answers such a request on a thread of its own.
+    #[must_use]
+    pub fn may_wait(&self, url: &str) -> bool {
+        let (path, query) = url.split_once('?').unwrap_or((url, ""));
+        path.ends_with("/events")
+            && query_value(query, "wait").is_some()
+            && self.waiting.load(Ordering::SeqCst) < MAX_WAITING
+    }
+
+    /// Ends every wait: the monitor is stopping.
+    pub fn stop(&self) {
+        self.stopping.store(true, Ordering::SeqCst);
+    }
+
+    /// The events of `file` from number `after` on: from the run that holds it, or what its
+    /// last run kept. With `wait`, the answer comes when there is an event to tell, or after
+    /// that long.
+    fn events(&self, file: &MonitoredFile, after: u64, wait: Duration) -> Response {
+        let ask = || match live::ask(&file.path, &format!("events {after}")) {
+            Some(reply) => from_replica(reply),
+            None => {
+                let mut events = Events::default();
+                if let Some(kept) = kept_of(file) {
+                    events.restore(&kept["events"]);
+                }
+                Response::json(200, &events.page(after))
+            }
+        };
+        let has_events = |response: &Response| {
+            serde_json::from_slice::<Value>(&response.body).is_ok_and(|page| {
+                page["events"]
+                    .as_array()
+                    .is_some_and(|list| !list.is_empty())
+            })
+        };
+        if wait.is_zero() || self.waiting.fetch_add(1, Ordering::SeqCst) >= MAX_WAITING {
+            if !wait.is_zero() {
+                self.waiting.fetch_sub(1, Ordering::SeqCst);
+            }
+            return ask();
+        }
+        let started = Instant::now();
+        let response = loop {
+            let response = ask();
+            let over = started.elapsed() >= wait || self.stopping.load(Ordering::SeqCst);
+            if response.status != 200 || has_events(&response) || over {
+                break response;
+            }
+            thread::sleep(WAIT_POLL);
+        };
+        self.waiting.fetch_sub(1, Ordering::SeqCst);
+        response
     }
 
     /// The address to open in a browser, token included.
@@ -286,7 +358,15 @@ impl Monitor {
                 }
                 match live::ask(&file.path, "traffic history") {
                     Some(reply) => from_replica(reply),
-                    None => Response::json(200, &json!({ "minutes": [] })),
+                    // Nobody runs the file: what its last run kept, as far as it is still
+                    // within the last day.
+                    None => {
+                        let mut traffic = Traffic::default();
+                        if let Some(kept) = kept_of(file) {
+                            traffic.restore_history(&kept["traffic"]);
+                        }
+                        Response::json(200, &traffic.history(traffic::now_ms()))
+                    }
                 }
             }
             ["traffic"] => match live::ask(&file.path, "traffic") {
@@ -299,10 +379,14 @@ impl Monitor {
                 let Ok(after) = after.parse::<u64>() else {
                     return Response::error(400, "after must be a whole number");
                 };
-                match live::ask(&file.path, &format!("events {after}")) {
-                    Some(reply) => from_replica(reply),
-                    None => Response::json(200, &events::empty_page()),
-                }
+                let wait = match query_value(query, "wait") {
+                    None => 0,
+                    Some(wait) => match wait.parse::<u64>() {
+                        Ok(wait) => wait.min(MAX_WAIT_SECONDS),
+                        Err(_) => return Response::error(400, "wait must be whole seconds"),
+                    },
+                };
+                self.events(file, after, Duration::from_secs(wait))
             }
             ["bytes"] => bytes(file, query),
             _ => Response::error(404, "no such request"),
@@ -426,6 +510,15 @@ impl Monitor {
             })
             .collect()
     }
+}
+
+/// What the last run of `file` kept for the monitor (`live::keep`), when it was a run of the
+/// network the file holds now.
+fn kept_of(file: &MonitoredFile) -> Option<Value> {
+    let shape = GraphFile::open_read_only(&file.path).ok()?.shape();
+    let network = shape.network;
+    live::kept(&file.path, &shape)
+        .filter(|kept| kept["network"].as_str() == Some(&format!("{network:016x}")))
 }
 
 /// A replica's answer as the monitor's own.
@@ -858,6 +951,17 @@ mod tests {
         assert_eq!(body_json(&events), json!({ "events": [], "next": 0 }));
         let events = monitor.respond(&get("/api/replicas/g.bin/events"));
         assert_eq!(events.status, 200);
+        // A request that waits comes back when the monitor stops.
+        assert!(monitor.may_wait("/api/replicas/g.bin/events?after=0&wait=5"));
+        assert!(!monitor.may_wait("/api/replicas/g.bin/events?after=0"));
+        assert!(!monitor.may_wait("/api/replicas/g.bin/traffic?wait=5"));
+        monitor.stop();
+        let waited = Instant::now();
+        let events = monitor.respond(&get("/api/replicas/g.bin/events?after=0&wait=5"));
+        assert_eq!(body_json(&events), json!({ "events": [], "next": 0 }));
+        assert!(waited.elapsed() < Duration::from_secs(2), "it waited on");
+        let bad = monitor.respond(&get("/api/replicas/g.bin/events?wait=soon"));
+        assert_eq!(bad.status, 400);
         let bad = monitor.respond(&get("/api/replicas/g.bin/events?after=x%20status"));
         assert_eq!(bad.status, 400);
     }

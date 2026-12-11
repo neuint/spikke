@@ -31,6 +31,12 @@ impl Kind {
             Kind::Members => "members",
         }
     }
+
+    fn from_name(name: &str) -> Option<Kind> {
+        [Kind::Run, Kind::Warning, Kind::Members]
+            .into_iter()
+            .find(|kind| kind.name() == name)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -73,6 +79,42 @@ impl Events {
         }
     }
 
+    /// Takes the events of `kept`, a page an earlier run of the file kept, as what came before
+    /// this run: the numbers go on from there, so a page that follows the file sees one list.
+    /// Only while this run has no events; what isn't an event is left out.
+    pub fn restore(&mut self, kept: &Value) {
+        if self.next != 0 {
+            return;
+        }
+        for event in kept["events"].as_array().into_iter().flatten() {
+            let fields = (
+                event["number"].as_u64(),
+                event["atMs"].as_u64(),
+                event["tick"].as_u64(),
+                event["kind"].as_str().and_then(Kind::from_name),
+                event["text"].as_str(),
+            );
+            let (Some(number), Some(at_ms), Some(tick), Some(kind), Some(text)) = fields else {
+                continue;
+            };
+            if number < self.next {
+                continue;
+            }
+            self.list.push_back(Event {
+                number,
+                at_ms,
+                tick,
+                kind,
+                text: text.to_string(),
+            });
+            self.next = number + 1;
+        }
+        self.next = self.next.max(kept["next"].as_u64().unwrap_or(0));
+        while self.list.len() > KEPT_EVENTS {
+            self.list.pop_front();
+        }
+    }
+
     /// What the monitor's page reads: the kept events with a number of `after` or more, oldest
     /// first, and `next`, the number to ask with the next time.
     #[must_use]
@@ -93,12 +135,6 @@ impl Events {
             .collect();
         json!({ "events": events, "next": self.next })
     }
-}
-
-/// The page of a file nobody runs: nothing happens to it.
-#[must_use]
-pub fn empty_page() -> Value {
-    Events::default().page(0)
 }
 
 #[cfg(test)]
@@ -123,6 +159,23 @@ mod tests {
     }
 
     #[test]
+    fn the_events_of_the_run_before_come_first() {
+        let mut first = Events::default();
+        first.add_at(Kind::Run, 0, "started".to_string(), 1000);
+        first.add_at(Kind::Members, 5, "left".to_string(), 2000);
+        let mut second = Events::default();
+        second.restore(&first.page(0));
+        second.restore(&json!({ "events": [{ "number": 9 }], "next": "x" }));
+        second.add_at(Kind::Run, 5, "started again".to_string(), 3000);
+        let page = second.page(0);
+        assert_eq!(page["next"], 3);
+        assert_eq!(page["events"][1]["kind"], "members");
+        assert_eq!(page["events"][2]["number"], 2);
+        // A page that had the first two asks for the rest.
+        assert_eq!(second.page(2)["events"][0]["text"], "started again");
+    }
+
+    #[test]
     fn old_events_are_forgotten_and_numbers_go_on() {
         let mut events = Events::default();
         for tick in 0..KEPT_EVENTS as u64 + 10 {
@@ -133,6 +186,9 @@ mod tests {
         assert_eq!(list.len(), KEPT_EVENTS);
         assert_eq!(list[0]["number"], 10);
         assert_eq!(page["next"], KEPT_EVENTS as u64 + 10);
-        assert_eq!(empty_page(), json!({ "events": [], "next": 0 }));
+        assert_eq!(
+            Events::default().page(0),
+            json!({ "events": [], "next": 0 })
+        );
     }
 }

@@ -57,7 +57,7 @@ export function Content() {
           </li>
           <li>
             The commands are <Code>spikke SPACE EDGES [OUT]</Code> and{' '}
-            <Code>spikke PATH --ticks N</Code>, and the file format is version 5.
+            <Code>spikke PATH --ticks N</Code>, and the file format is version 6.
           </li>
           <li>
             Shards run together in one process (<Code>spikke A.bin B.bin …</Code>) or one process

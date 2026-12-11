@@ -20,11 +20,11 @@ export function Reference() {
               <>More of the replica protocol</>,
               <>
                 Built (<Ref to="replicas" />
-                ): replicas, votes, quorum, stop, sync, taking only the blocks that differ,
-                computing a tick again, the log, the <Code>file</Code> tier, changing the replicas
-                of a run. Planned: relays that pass on votes and batches between machines that can't
-                reach each other, one connection for many questions, a sync that doesn't hold the
-                shard in RAM.
+                ): replicas, votes, quorum, stop, sync (which needn't hold the shard in RAM), taking
+                only the blocks that differ, computing a tick again, the log, the <Code>file</Code>{' '}
+                tier, changing the replicas of a run, connections kept for many questions, and
+                replicas that pass questions on between two that can't reach each other, over up to
+                three of them. Planned: nothing more of it.
               </>,
               <Link href="architecture/replication-and-quorum-proposal.html">
                 replication-and-quorum-proposal
@@ -35,9 +35,9 @@ export function Reference() {
               <>
                 Built (<Ref to="monitor" />
                 ): files, running replicas and runs of one process with their state, traffic by the
-                second and by the minute, events, records and outputs. Planned: events pushed to the
-                page (today it asks every 2 seconds for those after the last it has), and a history
-                that outlives the run.
+                second and by the minute, events as they happen, records and outputs; the history
+                and the events of a file's last run when nothing runs it, which outlive a reboot and
+                follow a file that is moved. Planned: nothing more of it.
               </>,
               <Link href="architecture/web-monitor-proposal.html">web-monitor-proposal</Link>,
             ],
@@ -241,8 +241,9 @@ export function Reference() {
           <li>An option that doesn't apply to the command is an error, not ignored.</li>
           <li>
             <Code>SIZE</Code> is bytes, or a number with <Code>K</Code>, <Code>M</Code> or{' '}
-            <Code>G</Code> (powers of 1024). <Code>SPACE</Code> is 1 to 5 sizes joined by{' '}
-            <Code>x</Code>, each from 1 to 65 536.
+            <Code>G</Code> (powers of 1024). <Code>SPACE</Code> is sizes joined by <Code>x</Code>,
+            one for each dimension and each from 1 to 65 536; the network they give has fewer than
+            2^64 neurons.
           </li>
           <li>
             A run prints the GPU, the graph, the model with the tick, the plan and a last line
@@ -255,9 +256,10 @@ export function Reference() {
           </li>
           <li>
             <Code>WGPU_BACKEND=vulkan</Code> (an environment variable of wgpu) forces a backend.{' '}
-            <Code>SPIKKE_RUN_DIR</Code> names the directory of the sockets replicas answer the
-            monitor on (<Ref to="monitor" />
-            ).
+            <Code>SPIKKE_RUN_DIR</Code> names the directory of the sockets runs answer the monitor
+            on, and <Code>SPIKKE_STATE_DIR</Code> the directory of what runs keep for afterwards (
+            <Ref to="monitor" />
+            ); with only the first, both are there.
           </li>
           <li>macOS and Linux only.</li>
         </ul>
@@ -277,7 +279,10 @@ export function Reference() {
             <li>
               <Code>SPIKKE_TEST_REPLICA_DELAY_MS=n</Code> makes a replica wait before it computes
               each tick; <Code>SPIKKE_TEST_REPLICA_LIE_FROM_TICK=t</Code> makes it vote for a result
-              it didn't compute; <Code>SPIKKE_TEST_START_GRACE_MS</Code> and{' '}
+              it didn't compute; <Code>SPIKKE_TEST_REPLICA_FAULT_AT_TICK=t</Code> flips one bit of
+              what it computed in that tick, once;{' '}
+              <Code>SPIKKE_TEST_REPLICA_UNREACHABLE=names</Code> makes its own connections to those
+              replicas fail; <Code>SPIKKE_TEST_START_GRACE_MS</Code> and{' '}
               <Code>SPIKKE_TEST_GIVE_UP_MS</Code> shorten a replica's waits.
             </li>
             <li>
@@ -418,6 +423,14 @@ export function Reference() {
                 It took the committed result and went on. If it keeps happening, its hardware or its
                 file is at fault.
               </>,
+            ],
+            [
+              <>holds a part of a result and is marked "being written": run spikke sync again</>,
+              <>
+                <Code>sync</Code> was interrupted, or lost the replicas it was taking a result from,
+                after it began to write.
+              </>,
+              <>Run it again while the shard's replicas are up.</>,
             ],
             [
               <>A sync needs a run of the shard's replicas under way</>,
@@ -658,12 +671,15 @@ export function Reference() {
               <b>Signal</b>,
               <>A channel and an amount that a synapse adds to a neuron's next inbox.</>,
             ],
-            [<b>Space</b>, <>The up to 5-dimensional grid the neurons fill.</>],
+            [
+              <b>Space</b>,
+              <>The grid the neurons fill, of as many dimensions as its sizes name.</>,
+            ],
             [
               <b>Synapse / edge</b>,
               <>
-                A record of 8 to 16 bytes (6 + 2 for each dimension) that leads from its neuron to
-                the position in "to".
+                A record of 6 bytes + 2 for each dimension of the space that leads from its neuron
+                to the position in "to".
               </>,
             ],
             [

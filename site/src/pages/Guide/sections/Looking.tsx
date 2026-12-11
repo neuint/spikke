@@ -75,20 +75,28 @@ press Ctrl-C to stop`}</Pre>
               <>
                 The longer view: the bytes received and sent in each whole minute since the replica
                 first exchanged anything, the last 24 hours (1440 minutes) at most. The minute that
-                is still going on is left out, so the list is empty in the first minute. It is kept
-                in the replica's memory: it starts again with the run, and no file holds it.
+                is still going on is left out, so the list is empty in the first minute. It goes on
+                over the runs of a file on one machine: of a file nobody runs, the answer is what
+                its last run kept (below), as far as it is within the last day.
               </>,
             ],
             [
-              <Code>GET /api/replicas/NAME/events?machine=M&amp;after=N</Code>,
+              <Code>GET /api/replicas/NAME/events?machine=M&amp;after=N&amp;wait=S</Code>,
               <>
-                What happened in the run that holds the file: <Code>events</Code>, each with a{' '}
+                What happened in the runs of the file: <Code>events</Code>, each with a{' '}
                 <Code>number</Code> that counts from 0 and only grows, the time (<Code>atMs</Code>),
                 the <Code>tick</Code> count then, a <Code>kind</Code> and a <Code>text</Code>; and{' '}
                 <Code>next</Code>, the number to send as <Code>after</Code> the next time, so every
-                request brings only what is new. A run keeps its last 500 events in memory. No
-                events and <Code>next</Code> 0 for a file nobody runs; a page that sees{' '}
-                <Code>next</Code> go down knows the file is run again and starts its list anew.
+                request brings only what is new. With <Code>wait</Code> (seconds, 5 at most) the
+                monitor holds the answer back until there is an event to tell, or that long: the
+                page asks again as soon as an answer comes, so an event is on the screen within a
+                fifth of a second of happening (the monitor looks at the run that often), or within
+                the page's half-second pause between two requests, and nothing is sent while nothing
+                happens. At most 16 requests wait at once; one more is answered at once. A run keeps
+                its last 500 events; of a file nobody runs, the answer is what its last run kept,
+                and the next run goes on counting from there. No events and <Code>next</Code> 0 for
+                a file no run left anything of; a page that sees <Code>next</Code> go down starts
+                its list anew.
               </>,
             ],
           ]}
@@ -190,6 +198,45 @@ press Ctrl-C to stop`}</Pre>
           socket reads: the monitor can't change a run, and a run that can't open the socket only
           warns.
         </P>
+        <H3>What a run keeps for afterwards</H3>
+        <P>
+          The traffic by the minute and the events are not in the graph file, and the run that had
+          them is gone when it ends. So a run writes both, as JSON, to a small file of its own (
+          <Code>.kept</Code>) in the user's state directory: every 30 seconds, whenever it writes
+          its graph file, and when it ends or stops with an error. A run of one process keeps its
+          events when it starts computing and when it writes. The next run of the same file, if the
+          file still holds the same network, starts from what is there: its history has the minutes
+          before, and its events are numbered on from the last one.
+        </P>
+        <ul>
+          <li>
+            The run writes it and the monitor only reads it: still no request changes anything.
+          </li>
+          <li>
+            It is written to a file of its own and renamed, so a reader never sees half of it, and
+            it is readable by its owner only, in a directory only the owner can enter.
+          </li>
+          <li>
+            <b>It outlives a reboot.</b> It is not with the sockets but in{' '}
+            <Code>$XDG_STATE_HOME/spikke</Code>, or <Code>~/.local/state/spikke</Code> (
+            <Code>~/Library/Application Support/spikke</Code> on macOS);{' '}
+            <Code>SPIKKE_STATE_DIR</Code> names another directory. It is per machine and per user. A
+            run removes the ones that weren't written for 30 days.
+          </li>
+          <li>
+            <b>It follows the file.</b> Its name is the network id, the shard and a hash of the
+            file's full path, and inside it says what the file is on disk (device and inode). A file
+            that isn't found under its path is looked for among those kept for the same part of the
+            same network: it is the same file if it is the same one on disk (moved or renamed on one
+            disk), or if nothing is at the old path any more and the name is the same (moved to
+            another disk). The next run then keeps it under the new path; the monitor only reads it
+            where it is.
+          </li>
+          <li>
+            <b>A copy starts with nothing</b> while the file it was copied from is still there: two
+            replicas of one shard on one machine each have their own history.
+          </li>
+        </ul>
         <DataTable
           head={[<>What runs the file</>, <>What the page gets</>]}
           rows={[
@@ -256,9 +303,19 @@ spikke monitor net.0of2.bin --identity fra.key --listen 0.0.0.0:7701 --peers pee
             request.
           </li>
           <li>
-            <b>One question per connection</b>: a <Code>GET</Code> under <Code>/peer/</Code>,
-            answered with a status, a type and a length. Only JSON and raw bytes are ever passed on
-            to the browser.
+            <b>One question at a time</b>: a <Code>GET</Code> under <Code>/peer/</Code>, answered
+            with a status, a type and a length. Only JSON and raw bytes are ever passed on to the
+            browser.
+          </li>
+          <li>
+            <b>A connection is kept for the next question</b>, so the handshake (two signatures and
+            a key exchange) is paid once and not for every question. The asking side keeps up to 4
+            idle connections per machine and uses one again within 10 seconds; the answering side
+            closes one nobody asked on for 20 seconds, and at once when it stops or when half of its
+            connections (32 for a monitor, 64 for a replica) are taken, so callers that keep
+            connections can't shut out new ones. A question on a kept connection that turns out to
+            be closed is asked again on a new one: nothing on the link changes anything when it
+            arrives twice.
           </li>
           <li>
             <b>One hop.</b> A peer is answered about a machine's own files only. A request is never
@@ -321,11 +378,14 @@ spikke monitor net.0of2.bin --identity fra.key --listen 0.0.0.0:7701 --peers pee
             ],
           ]}
         />
-        <H3>Showing 4 and 5 dimensions</H3>
+        <H3>Showing 4 dimensions and more</H3>
         <P>
-          The picture has 3 dimensions, so dimensions 3 and 4 are either <b>sliced</b> (show one
-          value of them) or <b>turned</b> into dimensions 0 and 1 by an angle:{' '}
-          <Code>screen = P · (position − centre)</Code> with a 3 × 5 matrix.
+          The picture has 3 dimensions, so every dimension past the third is either <b>sliced</b>{' '}
+          (the page shows one value of it, with a slider for each) or <b>turned</b> into view by an
+          angle: dimension 3 into dimension 0, 4 into 1, 5 into 2, 6 into 0 again and so on, the
+          first by the angle and each next one by 0.7 of the one before, so that no two of them fall
+          on each other. <Code>screen = P · (position − centre)</Code>, where <Code>P</Code> has 3
+          rows and a column for each dimension.
         </P>
         <ProjectionLab />
         <P>

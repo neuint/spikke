@@ -12,10 +12,19 @@ export function Data() {
     <>
       <Section id="space" title={title('space')} tags={['built', 'data']}>
         <P>
-          A network's neurons live in a space of up to <b>5 dimensions</b>, each of size 1 to 65
-          536. There is exactly one neuron at every point. You give the space as sizes joined by{' '}
-          <Code>x</Code>: <Code>1000</Code> is a line, <Code>64x64</Code> a sheet,{' '}
-          <Code>64x64x16</Code> a block. Dimensions you leave out have size 1.
+          A network's neurons live in a space of <b>as many dimensions as you want</b>, each of size
+          1 to 65 536. There is exactly one neuron at every point. You give the space as sizes
+          joined by <Code>x</Code>, one for each dimension: <Code>1000</Code> is a line,{' '}
+          <Code>64x64</Code> a sheet, <Code>64x64x16</Code> a block, <Code>4x4x4x4x4x4x4</Code> a
+          space of 7 dimensions.
+        </P>
+        <P>
+          The number of dimensions has no limit of its own. What bounds a space is its neurons: a
+          network has <b>fewer than 2^64</b>, the largest index a file can count. Since a dimension
+          worth the name has at least 2 points, that allows up to 63 of them (<Code>2x2x…x2</Code>,
+          63 times, is 2^63 neurons); a header has room for 64 sizes. Each dimension costs 2 bytes
+          in every synapse (<Ref to="records" />
+          ).
         </P>
         <P>
           Neurons are numbered. The number and the position are two ways to write the same thing:
@@ -32,8 +41,8 @@ export function Data() {
             <Code>index % size</Code>, then <Code>index /= size</Code>.
           </li>
           <li>
-            <b>Position to index</b>:{' '}
-            <Code>x0 + size0·(x1 + size1·(x2 + size2·(x3 + size3·x4)))</Code>.
+            <b>Position to index</b>: <Code>x0 + size0·(x1 + size1·(x2 + size2·(x3 + …)))</Code>,
+            for as many dimensions as the space has.
           </li>
           <li>
             <b>Moving forward on the GPU</b> (<Code>positionAfter</Code> in{' '}
@@ -43,7 +52,7 @@ export function Data() {
           </li>
           <li>
             <b>Limits</b>: a size of 0 or above 65 536 is refused (coordinates are stored as 16-bit
-            numbers); so is a space with more than 2<sup>64</sup> neurons.
+            numbers); so is a space of 2<sup>64</sup> neurons or more.
           </li>
         </ul>
       </Section>
@@ -131,6 +140,15 @@ export function Data() {
             ],
             [<Code>8x8x8x8</Code>, <>4</>, <>8 bytes</>, <>14 bytes</>],
             [<Code>8x8x8x8x8</Code>, <>5</>, <>10 bytes</>, <>16 bytes</>],
+            [<Code>4x4x4x4x4x4x4</Code>, <>7</>, <>14 bytes</>, <>20 bytes</>],
+            [
+              <>
+                <Code>2x2x…x2</Code> (10 times)
+              </>,
+              <>10</>,
+              <>20 bytes</>,
+              <>26 bytes</>,
+            ],
           ]}
         />
         <Soft>
@@ -153,11 +171,11 @@ export function Data() {
       </Section>
       <Section id="file" title={title('file')} tags={['built', 'data']}>
         <P>
-          One file holds everything: a <b>104-byte header</b>, then all neuron records, all synapse
+          One file holds everything: a <b>360-byte header</b>, then all neuron records, all synapse
           records, and the <b>inboxes</b>: for every neuron, one little-endian <Code>i32</Code> for
           each channel of the model, holding what the neuron was sent in the last tick and reads in
           the next. Back to back with no padding. All numbers are little-endian. The format version
-          is <b>5</b>; a file of another version is refused instead of misread.
+          is <b>6</b>; a file of another version is refused instead of misread.
         </P>
         <HeaderLab />
         <DataTable
@@ -172,7 +190,7 @@ export function Data() {
                 ASCII <Code>SPIKKEGR</Code>. Anything else: "not a spikke graph file".
               </>,
             ],
-            [<>8</>, <>4</>, <>version</>, <Code>5</Code>],
+            [<>8</>, <>4</>, <>version</>, <Code>6</Code>],
             [
               <>12</>,
               <>4</>,
@@ -204,17 +222,19 @@ export function Data() {
               <>4</>,
               <>edge record size</>,
               <>
-                <Code>6 + 2·D</Code>: 8 to 16, by the number of dimensions
+                <Code>6 + 2·D</Code>: 8 in a line, 12 in a block, 26 in 10 dimensions
               </>,
             ],
             [
               <>40</>,
-              <>20</>,
-              <>dimensions</>,
+              <>4</>,
+              <>dimension count</>,
               <>
-                5 × u32: the size of each dimension of the <i>whole</i> space; unused ones are 1.
+                <Code>D</Code>: how many dimensions the space uses. It must agree with the sizes at
+                byte 104 and with the edge record size.
               </>,
             ],
+            [<>44</>, <>16</>, <>reserved</>, <>Zeros.</>],
             [<>60</>, <>4</>, <>shard index</>, <>Which part this file is, from 0.</>],
             [
               <>64</>,
@@ -240,26 +260,35 @@ export function Data() {
               <>model</>,
               <>A hash of the model's source. A file runs only with the model that created it.</>,
             ],
+            [
+              <>104</>,
+              <>256</>,
+              <>dimension sizes</>,
+              <>
+                64 × u32: the size of each of the <Code>D</Code> dimensions of the <i>whole</i>{' '}
+                space, dimension 0 first, then 1 for the rest of the room.
+              </>,
+            ],
           ]}
         />
         <DataTable
           head={[<>Section</>, <>Starts at</>, <>Length</>, <>Record r is at</>]}
           rows={[
-            [<>Header</>, <>0</>, <>104</>, <>—</>],
+            [<>Header</>, <>0</>, <>360</>, <>—</>],
             [
               <>Neurons</>,
-              <>104</>,
+              <>360</>,
               <>
                 <Code>17 · N</Code>
               </>,
               <>
-                <Code>104 + 17 · r</Code>
+                <Code>360 + 17 · r</Code>
               </>,
             ],
             [
               <>Synapses</>,
               <>
-                <Code>104 + 17 · N</Code>
+                <Code>360 + 17 · N</Code>
               </>,
               <>
                 <Code>S · N · E</Code>
@@ -285,7 +314,7 @@ export function Data() {
         <Soft>
           <Code>N</Code> is the neurons in the file, <Code>E</Code> the synapses per neuron,{' '}
           <Code>S = 6 + 2·D</Code> the synapse record size, <Code>C</Code> the channels. The file is
-          exactly <Code>104 + 17·N + S·N·E + 4·C·N</Code> bytes long.
+          exactly <Code>360 + 17·N + S·N·E + 4·C·N</Code> bytes long.
         </Soft>
         <P>
           Opening a file checks, in this order: magic, version, status value, counts, dimensions,

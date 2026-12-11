@@ -30,13 +30,13 @@ const COLUMNS: TableColumn<RunEvent>[] = [
   { key: 'text', title: 'What happened' },
 ];
 
-/** What happened in the run that holds a file, newest first. */
+/** What happened in the runs of a file, the one under way or the last one, newest first. */
 export const EventList: FC<EventListProps> = ({ machine, replicaName }) => {
   const { events } = useEventLog(machine, replicaName);
   if (events.length === 0) {
     return (
       <Text variant="caption" type="secondary" typing={false}>
-        No events: nothing runs this file, or nothing happened yet.
+        No events: no run of this file left any.
       </Text>
     );
   }

@@ -1,4 +1,3 @@
-import { MAX_DIMENSIONS } from '../constants';
 import type { Position, Sizes } from '../types';
 
 /** Number of neurons in the space. Exact up to 2^53. */
@@ -8,7 +7,7 @@ export function nodeCount(sizes: Sizes): number {
 
 /** Position of neuron `index`: mixed radix, dimension 0 least significant, as in format.rs. */
 export function positionOf(sizes: Sizes, index: number): Position {
-  const position: Position = [0, 0, 0, 0, 0];
+  const position: Position = sizes.map(() => 0);
   let rest = index;
   for (let dimension = 0; dimension < sizes.length; dimension++) {
     position[dimension] = rest % sizes[dimension];
@@ -27,11 +26,10 @@ export function indexOf(sizes: Sizes, position: Position): number {
 }
 
 export function isInside(sizes: Sizes, position: Position): boolean {
-  for (let dimension = 0; dimension < MAX_DIMENSIONS; dimension++) {
-    const size = sizes[dimension] ?? 1;
-    if (position[dimension] < 0 || position[dimension] >= size) return false;
-  }
-  return true;
+  // A coordinate past the space's dimensions is inside only when it is 0.
+  return position.every((coordinate, dimension) => {
+    return coordinate >= 0 && coordinate < (sizes[dimension] ?? 1);
+  });
 }
 
 /** "(1, 2, 3)": only the dimensions that exist. */

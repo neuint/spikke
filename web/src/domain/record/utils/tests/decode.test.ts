@@ -28,10 +28,10 @@ describe('decode', () => {
     // 2 dimensions: version 7, to = (258, 3), info = 01 02 03 04 05
     const synapse = decodeSynapse([7, 2, 1, 3, 0, 1, 2, 3, 4, 5]);
     expect(synapse.version).toBe(7);
-    expect(synapse.to).toEqual([258, 3, 0, 0, 0]);
+    expect(synapse.to).toEqual([258, 3]);
     expect(synapse.info).toEqual([1, 2, 3, 4, 5]);
 
     // 1 dimension: 8 bytes.
-    expect(decodeSynapse([0, 9, 0, 1, 2, 3, 4, 5]).to).toEqual([9, 0, 0, 0, 0]);
+    expect(decodeSynapse([0, 9, 0, 1, 2, 3, 4, 5]).to).toEqual([9]);
   });
 });

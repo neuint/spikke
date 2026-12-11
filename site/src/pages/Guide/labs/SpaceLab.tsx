@@ -56,7 +56,7 @@ export function SpaceLab() {
   );
   previous.current = position;
 
-  const [width, height] = [space.sizes[0], space.sizes[1]];
+  const [width, height] = [space.sizes[0], space.sizes[1] ?? 1];
   const canvas = useCanvas((context, element) => {
     const W = element.width;
     const H = element.height;
@@ -65,7 +65,7 @@ export function SpaceLab() {
     const ox = (W - step * width) / 2;
     const oy = (H - step * height) / 2;
     geometry.current = { ox, oy, step, width, height };
-    const cy = oy + (height - position[1] - 0.5) * step;
+    const cy = oy + (height - (position[1] ?? 0) - 0.5) * step;
     context.clearRect(0, 0, W, H);
     context.fillStyle = colour('line');
     if (width * height <= 6000) {
@@ -187,8 +187,8 @@ export function SpaceLab() {
                 : 'only dimension 0 moves.'}
           </li>
           <li>
-            <b>In a file:</b> its record starts at byte 104 + {num(index)} × 17 ={' '}
-            {num(104 + index * 17)} (if the file holds the whole network).
+            <b>In a file:</b> its record starts at byte 360 + {num(index)} × 17 ={' '}
+            {num(360 + index * 17)} (if the file holds the whole network).
           </li>
         </ul>
       </div>

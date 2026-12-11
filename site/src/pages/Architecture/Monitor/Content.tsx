@@ -26,7 +26,7 @@ export function Content() {
           </li>
           <li>
             <b>Screen 2, network:</b> the neurons drawn in their space. 1, 2 and 3 dimensions
-            directly; 4 and 5 dimensions through a projection into 3 that you can slice and turn.
+            directly; 4 dimensions and more through a projection into 3 that you can slice and turn.
           </li>
           <li>
             <b>Screen 3, bytes:</b> any range of neurons, synapses, inboxes (inputs), outputs and
@@ -432,7 +432,7 @@ export function Content() {
         />
         <ul>
           <li>
-            <b>Which dimensions are shown</b> is your choice: any three of the five, in any order.
+            <b>Which dimensions are shown</b> is your choice: any three of them, in any order.
           </li>
           <li>
             <b>A projection always overlaps something.</b> Two different neurons can land on one
@@ -534,7 +534,7 @@ if (cell != NOT_IN_VIEW && result.output != 0u) {
         <DataTable
           head={[<>What</>, <>Record</>, <>Addressed by</>, <>Read from</>]}
           rows={[
-            [<b>Header</b>, <>104 bytes</>, <>—</>, <>The file.</>],
+            [<b>Header</b>, <>360 bytes</>, <>—</>, <>The file.</>],
             [
               <b>Neurons</b>,
               <>17 B: version, 16 info</>,
@@ -546,7 +546,7 @@ if (cell != NOT_IN_VIEW && result.output != 0u) {
             ],
             [
               <b>Synapses</b>,
-              <>8 to 16 B: version, to (2 for each dimension), 5 info</>,
+              <>6 + 2·D B: version, to (2 for each dimension), 5 info</>,
               <>Neuron and number, or a range; "from" follows from the index</>,
               <>
                 The same three places. They don't change during a run in version 3, so the file is
@@ -773,7 +773,7 @@ spikke monitor --port 7700          # default: a free port; the link is printed 
           <li>
             <b>Projection</b>
             <span>
-              Slice, project and turn for 4 and 5 dimensions; the P matrix on screen. Possible
+              Slice, project and turn for 4 dimensions and more; the P matrix on screen. Possible
               today.
             </span>
           </li>

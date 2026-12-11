@@ -137,13 +137,10 @@ pub fn add_edge_words(
     for (n, records) in (first..).zip(edges.chunks_exact(per_node)) {
         let mut h = mix(EDGE_SALT, n as u32);
         for record in records.chunks_exact(edge_bytes) {
-            let mut to = [0u32; 5];
-            for (coordinate, bytes) in to.iter_mut().zip(record[1..info_at].chunks_exact(2)) {
-                *coordinate = u32::from(u16::from_le_bytes([bytes[0], bytes[1]]));
+            // A coordinate for each dimension the space uses, as `tick` mixes them.
+            for bytes in record[1..info_at].chunks_exact(2) {
+                h = mix(h, u32::from(u16::from_le_bytes([bytes[0], bytes[1]])));
             }
-            h = mix(h, to[0] | (to[1] << 16));
-            h = mix(h, to[2] | (to[3] << 16));
-            h = mix(h, to[4]);
             let info = &record[info_at..];
             let first_word = [record[0], info[0], info[1], info[2]];
             h = mix(h, u32::from_le_bytes(first_word));

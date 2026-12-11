@@ -5,6 +5,7 @@ import {
   type ProjectionMatrix,
   positionOf,
   project,
+  SHOWN_DIMENSIONS,
   type Sizes,
   type Slice,
 } from '@domain/space';
@@ -63,12 +64,17 @@ export type ScenePoint = {
   scale: number;
 };
 
-/** The slice filter of a view: only dimensions past the third can be hidden. */
-export function sliceOf(sizes: Sizes, mode: ViewMode, hidden: [number, number]): Slice {
-  const slice: Slice = [null, null, null, null, null];
+/**
+ * The slice filter of a view: only dimensions past the third can be hidden. `hidden[h]` is the
+ * coordinate shown of dimension `3 + h`, 0 when it was never set.
+ */
+export function sliceOf(sizes: Sizes, mode: ViewMode, hidden: number[]): Slice {
+  const slice: Slice = sizes.map(() => null);
   if (mode !== ViewMode.Slice) return slice;
-  if (sizes.length > 3) slice[3] = Math.min(hidden[0], sizes[3] - 1);
-  if (sizes.length > 4) slice[4] = Math.min(hidden[1], sizes[4] - 1);
+  for (let dimension = SHOWN_DIMENSIONS; dimension < sizes.length; dimension++) {
+    const wanted = hidden[dimension - SHOWN_DIMENSIONS] ?? 0;
+    slice[dimension] = Math.min(wanted, sizes[dimension] - 1);
+  }
   return slice;
 }
 

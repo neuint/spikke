@@ -41,7 +41,7 @@ use crate::identity::Identity;
 use crate::inputs::Inputs;
 use crate::interrupt::Interrupt;
 use crate::link::{Answer, Link, Question};
-use crate::live::{Listener, Reply};
+use crate::live::{self, Listener, Reply};
 use crate::manifest::{Manifest, Replica};
 use crate::monitor;
 use crate::plan::{self, Budgets, Plan, Tier};
@@ -63,6 +63,19 @@ const LIE_FROM_TICK: &str = "SPIKKE_TEST_REPLICA_LIE_FROM_TICK";
 /// is wrong, once.
 const FAULT_AT_TICK: &str = "SPIKKE_TEST_REPLICA_FAULT_AT_TICK";
 
+/// Test-only hook: the names of replicas, separated by commas, that this replica can't reach
+/// directly, as if the network between them dropped everything.
+const UNREACHABLE: &str = "SPIKKE_TEST_REPLICA_UNREACHABLE";
+
+/// What a question for another replica starts with when a third one is asked to pass it on:
+/// then the name of the replica it is for, then the question.
+const RELAY: &str = "/replica/relay/";
+
+/// The most replicas that pass one question on, one after the other: the replica that asks,
+/// three in between, and the one the question is for. A bound on what one question can cost;
+/// a way that needs more hops than this is not looked for.
+const MAX_RELAYS: usize = 3;
+
 /// Test-only hook: give up waiting for the other replicas after this many milliseconds, not
 /// after [`GIVE_UP_AFTER`].
 const GIVE_UP_MS: &str = "SPIKKE_TEST_GIVE_UP_MS";
@@ -82,6 +95,8 @@ const KEEP_TICKS: u64 = 4;
 const WAIT: Duration = Duration::from_millis(20);
 /// How often a replica that waits asks for votes that weren't pushed to it.
 const PULL_EVERY: Duration = Duration::from_millis(250);
+/// How often a replica writes down its traffic history and events for after the run.
+const KEEP_HISTORY_EVERY: Duration = Duration::from_secs(30);
 /// How long a replica that didn't answer is left alone.
 const DOWN_FOR: Duration = Duration::from_secs(1);
 /// How often a replica that waits says what for.
@@ -201,6 +216,18 @@ struct State {
     /// The manifest this replica was given for the run to go on with: its hash and the tick
     /// it holds from.
     next: Option<(String, u64)>,
+    /// When the history was last kept for after the run (`Shared::keep_history`).
+    kept_at: Option<Instant>,
+    /// Replicas a question was to be passed on to that didn't answer, and since when.
+    unreachable: HashMap<String, Instant>,
+    /// Replicas no question could be passed on to, directly or through others, and since when.
+    no_way: HashMap<String, Instant>,
+    /// Questions this replica passed on for others, and questions of its own that others
+    /// passed on.
+    relayed: u64,
+    through_relays: u64,
+    /// Of the questions passed on, those that went to a replica that passed them on in turn.
+    relayed_further: u64,
 }
 
 /// Who takes part in a run: its manifest, and the link that accepts exactly its replicas.
@@ -246,6 +273,8 @@ struct Shared {
     inputs: Option<String>,
     /// Whether the model learns: the edges are part of a result.
     learns: bool,
+    /// Replicas this one can't reach directly (the `UNREACHABLE` test hook).
+    cut: Vec<String>,
 }
 
 impl Shared {
@@ -270,7 +299,122 @@ impl Shared {
             shape,
             inputs: None,
             learns: false,
+            cut: env::var(UNREACHABLE)
+                .map(|names| names.split(',').map(str::to_string).collect())
+                .unwrap_or_default(),
         }
+    }
+
+    /// Asks `peer` over a connection to it (`body` makes it a `POST`).
+    fn direct(&self, peer: &str, url: &str, body: Option<&[u8]>) -> Result<Answer, String> {
+        if self.cut.iter().any(|name| name == peer) {
+            return Err(format!("{peer} can't be reached from here (test hook)"));
+        }
+        let members = self.members();
+        match body {
+            Some(body) => members.link.send(peer, url, body),
+            None => members.link.ask(peer, url),
+        }
+    }
+
+    /// Passes a question of the replica `sender` on to the replica `rest` names
+    /// (`NAME/replica/…`, or `NAME/via/A,B/replica/…` when it already went through others: the
+    /// replica that asked first, then those that passed it on) and gives back its answer as it
+    /// came. If `NAME` doesn't answer here, the question is passed on to a replica it hasn't
+    /// been through, until [`MAX_RELAYS`] replicas have passed it on. What comes back is no more
+    /// believed by the asker than any answer: votes are signed, and batches and results are
+    /// compared with the committed votes. 502 if nothing from here reaches `NAME`.
+    fn relay(&self, sender: &str, rest: &str, body: Option<&[u8]>) -> Answer {
+        const FORM: &str = "a relayed question is /replica/relay/NAME[/via/A,B]/replica/…";
+        let Some((to, inner)) = rest.split_once('/') else {
+            return error_answer(400, FORM);
+        };
+        // Where the question has been: who asked it first, then every replica that passed it
+        // on. What the sender says counts for no more than avoiding a loop: the count below
+        // bounds the way of a question whatever it says.
+        let (mut path, inner): (Vec<&str>, String) = match inner.strip_prefix("via/") {
+            Some(rest) => {
+                let Some((names, inner)) = rest.split_once('/') else {
+                    return error_answer(400, FORM);
+                };
+                (names.split(',').collect(), format!("/{inner}"))
+            }
+            None => (Vec::new(), format!("/{inner}")),
+        };
+        if !inner.starts_with("/replica/") || inner.starts_with(RELAY) {
+            return error_answer(400, "only a question of a replica is passed on");
+        }
+        let manifest = self.manifest();
+        let known = |name: &str| manifest.replica_named(name).is_some();
+        if to == self.own.name || !known(to) || !path.iter().all(|name| known(name)) {
+            return error_answer(404, "no such replica to pass the question on to");
+        }
+        if !path.contains(&sender) {
+            path.push(sender);
+        }
+        if path.len() > MAX_RELAYS {
+            return error_answer(400, "the question was passed on too many times");
+        }
+        let sent = body.map_or(0, <[u8]>::len);
+        let fresh = |since: &Instant| since.elapsed() < DOWN_FOR;
+        // A replica that didn't answer a moment ago is not tried for every question, and
+        // neither are the others once none of them reached it.
+        let (lost, no_way) = {
+            let state = self.state();
+            (
+                state.unreachable.get(to).is_some_and(fresh),
+                state.no_way.get(to).is_some_and(fresh),
+            )
+        };
+        if no_way {
+            return error_answer(502, "nothing from here reaches the replica either");
+        }
+        if !lost {
+            if let Ok(answer) = self.direct(to, &inner, body) {
+                let mut state = self.state();
+                state.unreachable.remove(to);
+                state.relayed += 1;
+                state.traffic.sent(to, Kind::Relay, sent);
+                state.traffic.received(to, Kind::Relay, answer.body.len());
+                return answer;
+            }
+            self.state()
+                .unreachable
+                .insert(to.to_string(), Instant::now());
+        }
+        // Not from here: through a replica the question hasn't been to, if it may go further.
+        if path.len() < MAX_RELAYS {
+            let own = self.own.name.as_str();
+            let onward = format!("{RELAY}{to}/via/{},{own}{inner}", path.join(","));
+            for next in &manifest.replicas {
+                let name = next.name.as_str();
+                if name == own || name == to || path.contains(&name) {
+                    continue;
+                }
+                if self.state().unreachable.get(name).is_some_and(fresh) {
+                    continue;
+                }
+                match self.direct(name, &onward, body) {
+                    // 502 is that replica's own word for "not from here either".
+                    Ok(answer) if answer.status == 502 => {}
+                    Ok(answer) => {
+                        let mut state = self.state();
+                        state.relayed += 1;
+                        state.relayed_further += 1;
+                        state.traffic.sent(name, Kind::Relay, sent);
+                        state.traffic.received(name, Kind::Relay, answer.body.len());
+                        return answer;
+                    }
+                    Err(_) => {
+                        self.state()
+                            .unreachable
+                            .insert(name.to_string(), Instant::now());
+                    }
+                }
+            }
+        }
+        self.state().no_way.insert(to.to_string(), Instant::now());
+        error_answer(502, "nothing from here reaches the replica either")
     }
 
     fn members(&self) -> Arc<Members> {
@@ -300,6 +444,35 @@ impl Shared {
             println!("{text}");
         }
         self.note(kind, text);
+    }
+
+    /// Takes up the traffic history and the events the last run of the file at `path` kept,
+    /// when it was a run of this network.
+    fn restore_history(&self, path: &Path) {
+        let Some(kept) = live::take_up(path, &self.shape) else {
+            return;
+        };
+        if kept["network"].as_str() != Some(&format!("{:016x}", self.shape.network)) {
+            return;
+        }
+        let mut state = self.state();
+        state.traffic.restore_history(&kept["traffic"]);
+        state.events.restore(&kept["events"]);
+    }
+
+    /// Keeps the traffic history and the events for the monitor to show after the run, and
+    /// for the next run of the file to go on from. Best effort: the monitor is a convenience.
+    fn keep_history(&self, path: &Path) {
+        let kept = {
+            let mut state = self.state();
+            state.kept_at = Some(Instant::now());
+            json!({
+                "network": format!("{:016x}", self.shape.network),
+                "traffic": state.traffic.history_to_keep(traffic::now_ms()),
+                "events": state.events.page(0),
+            })
+        };
+        let _ = live::keep(path, &self.shape, &kept);
     }
 
     /// Keeps `text` as an event for the monitor's page, without printing it. Takes the state's
@@ -509,6 +682,14 @@ impl Shared {
                 .and_then(|(_, value)| value.parse().ok())
         };
         let (kind, answer) = match (path, &question.body) {
+            _ if question.url.starts_with(RELAY) => (
+                Kind::Relay,
+                self.relay(
+                    &peer,
+                    &question.url[RELAY.len()..],
+                    question.body.as_deref(),
+                ),
+            ),
             ("/replica/status", None) => {
                 (Kind::Status, json_answer(200, &self.status(&self.state())))
             }
@@ -935,6 +1116,11 @@ struct Client<'a> {
     shared: &'a Shared,
     /// Replicas that didn't answer, and since when.
     down: HashMap<String, Instant>,
+    /// By replica that can't be reached from here: the replica that last passed a question on
+    /// to it.
+    via: HashMap<String, String>,
+    /// Replicas no other replica reached either, and since when.
+    lost: HashMap<String, Instant>,
 }
 
 impl Client<'_> {
@@ -966,21 +1152,81 @@ impl Client<'_> {
         }
     }
 
-    /// Asks `peer`; `None` if it didn't answer, now or a moment ago.
+    /// Asks `peer`; `None` if it didn't answer, now or a moment ago, directly or through
+    /// another replica.
     fn ask(&mut self, peer: &str, kind: Kind, url: &str) -> Option<Answer> {
-        if self.is_down(peer) {
-            return None;
-        }
-        let answer = self.shared.members().link.ask(peer, url);
-        self.count(peer, kind, 0, answer)
+        self.exchange(peer, kind, url, None)
     }
 
     fn send(&mut self, peer: &str, kind: Kind, url: &str, body: &[u8]) -> Option<Answer> {
-        if self.is_down(peer) {
+        self.exchange(peer, kind, url, Some(body))
+    }
+
+    fn exchange(
+        &mut self,
+        peer: &str,
+        kind: Kind,
+        url: &str,
+        body: Option<&[u8]>,
+    ) -> Option<Answer> {
+        if !self.is_down(peer) {
+            let answer = self.shared.direct(peer, url, body);
+            if let Some(answer) = self.count(peer, kind, body.map_or(0, <[u8]>::len), answer) {
+                self.via.remove(peer);
+                return Some(answer);
+            }
+        }
+        self.through_relay(peer, kind, url, body)
+    }
+
+    /// Asks `peer`, which doesn't answer here, through another replica: the one that reached
+    /// it last, then each of the others. `None` if none of them reaches it either; then no
+    /// relay is tried again for a moment.
+    fn through_relay(
+        &mut self,
+        peer: &str,
+        kind: Kind,
+        url: &str,
+        body: Option<&[u8]>,
+    ) -> Option<Answer> {
+        if self
+            .lost
+            .get(peer)
+            .is_some_and(|since| since.elapsed() < DOWN_FOR)
+        {
             return None;
         }
-        let answer = self.shared.members().link.send(peer, url, body);
-        self.count(peer, kind, body.len(), answer)
+        let question = format!("{RELAY}{peer}{url}");
+        let mut relays: Vec<String> = self.via.get(peer).cloned().into_iter().collect();
+        for other in self.peers_for(self.shared.own.shard) {
+            if other != peer && !relays.contains(&other) {
+                relays.push(other);
+            }
+        }
+        for relay in relays {
+            if self.is_down(&relay) {
+                continue;
+            }
+            let answer = self.shared.direct(&relay, &question, body);
+            let sent = body.map_or(0, <[u8]>::len);
+            let Some(answer) = self.count(&relay, kind, sent, answer) else {
+                continue;
+            };
+            // 502 is the relay's own word for "it doesn't answer here either".
+            if answer.status == 502 {
+                continue;
+            }
+            if self.via.insert(peer.to_string(), relay.clone()).as_ref() != Some(&relay) {
+                let text =
+                    format!("replica {peer} can't be reached from here: asking it through {relay}");
+                self.shared.note(events::Kind::Members, &text);
+            }
+            self.shared.state().through_relays += 1;
+            return Some(answer);
+        }
+        self.via.remove(peer);
+        self.lost.insert(peer.to_string(), Instant::now());
+        None
     }
 
     /// The names of every other replica: first those of `shard`, then the rest, who may pass
@@ -1547,6 +1793,9 @@ impl ReplicaRun<'_> {
 
     /// The error a run that can't go on ends with: `reason`, and where the file was left.
     fn stopped(&self, reason: &str) -> Box<dyn Error> {
+        self.shared()
+            .note(events::Kind::Warning, &format!("stopped: {reason}"));
+        self.shared().keep_history(self.file.path());
         if self.in_file && !self.file_whole {
             return format!(
                 "{reason}; {} is left as the tick under way made it (the file tier), marked \
@@ -1595,6 +1844,10 @@ impl ReplicaRun<'_> {
     fn housekeeping(&mut self) -> gpu::Result<()> {
         if self.interrupt.is_set() && !self.stop_requested {
             self.request_stop();
+        }
+        let kept_at = self.shared().state().kept_at;
+        if kept_at.is_none_or(|at| at.elapsed() > KEEP_HISTORY_EVERY) {
+            self.shared().keep_history(self.file.path());
         }
         self.keep_snapshot(false)
     }
@@ -2534,6 +2787,7 @@ impl ReplicaRun<'_> {
     fn wrote(&self, tick: u64) {
         let text = format!("wrote {} at tick {tick}", self.path());
         self.shared().note(events::Kind::Run, &text);
+        self.shared().keep_history(self.file.path());
     }
 
     /// Runs ticks until the end the replicas agreed on, or the tick a Ctrl-C stopped them at.
@@ -2865,6 +3119,7 @@ impl ReplicaRun<'_> {
     /// still need its votes, its batches or its result.
     fn linger(&mut self) {
         self.set_phase("finished");
+        self.shared().keep_history(self.file.path());
         let done = self.processor.tick();
         let peers = self.client.peers_for(self.shared().own.shard);
         let started = Instant::now();
@@ -3064,27 +3319,35 @@ fn accept<'scope>(
             *open += 1;
         }
         scope.spawn(move || {
+            // A connection is kept for the next question while the run goes on and there is
+            // room for new callers.
+            let keep = || {
+                !stop.load(Ordering::SeqCst)
+                    && *open.lock().unwrap_or_else(PoisonError::into_inner) <= MAX_CONNECTIONS / 2
+            };
             // A caller without a listed key, or one that went away, is not an error of ours.
-            let _ = answer(stream, shared);
+            let _ = answer(stream, shared, &keep);
             *open.lock().unwrap_or_else(PoisonError::into_inner) -= 1;
         });
     }
 }
 
-fn answer(stream: TcpStream, shared: &Shared) -> io::Result<()> {
+fn answer(stream: TcpStream, shared: &Shared, keep: &dyn Fn() -> bool) -> io::Result<()> {
     // The listener doesn't block, and on some systems an accepted socket inherits that.
     stream.set_nonblocking(false)?;
     // Who may ask is the manifest's to say, as it is when the connection comes.
     let members = shared.members();
     members
         .link
-        .answer_question(stream, |question| shared.respond(&question))
+        .answer_questions(stream, keep, |question| shared.respond(&question))
 }
 
 /// Sends the votes queued for `peer` until the queue is closed.
 fn push_votes(peer: &str, queue: &Receiver<Arc<Vec<u8>>>, shared: &Shared) {
     for votes in queue {
-        let sent = shared.members().link.send(peer, "/replica/vote", &votes);
+        // A replica that can't be reached from here gets the votes when it asks for them,
+        // directly or through another replica.
+        let sent = shared.direct(peer, "/replica/vote", Some(votes.as_slice()));
         if sent.is_ok() {
             shared.state().traffic.sent(peer, Kind::Vote, votes.len());
         }
@@ -3231,6 +3494,7 @@ pub fn run(
     let mut shared = Shared::new(manifest, previous, link, own, shape, first_tick);
     shared.inputs = feeds.inputs.as_ref().map(Inputs::hash);
     shared.learns = model.learns;
+    shared.restore_history(path);
     let stop = AtomicBool::new(false);
     let open = Mutex::new(0usize);
     let start = Instant::now();
@@ -3263,6 +3527,8 @@ pub fn run(
             client: Client {
                 shared,
                 down: HashMap::new(),
+                via: HashMap::new(),
+                lost: HashMap::new(),
             },
             pushers,
             manifest_path: replica.manifest.clone(),
@@ -3388,7 +3654,9 @@ fn run_replica(
         "done: {} overwritten in {}: now at tick {last_tick}{stopped}, {} tick(s) from tick \
          {first_tick}, {} result(s) taken from other replicas{}, {} tick(s) computed from the \
          log, {} signals sent to other shards \
-         and {} taken from them, {} sent and {} received over the link (GPU time {})",
+         and {} taken from them, {} sent and {} received over the link, {} question(s) asked \
+         through other replicas and {} passed on for them, {} of those to a replica that \
+         passed them on (GPU time {})",
         run.path(),
         progress::human_duration(start.elapsed()),
         last_tick - first_tick,
@@ -3407,14 +3675,20 @@ fn run_replica(
         state.signals_in,
         progress::human_bytes(sent.bytes),
         progress::human_bytes(received.bytes),
+        state.through_relays,
+        state.relayed,
+        state.relayed_further,
         progress::human_duration(run.processor.gpu_time())
     );
     Ok(())
 }
 
 /// `spikke sync`: brings the shard file `path` to where the running replicas of its shard are,
-/// without computing. Takes the result of their latest committed tick and what the other
-/// shards sent in it, checks both against the committed votes, and writes the file.
+/// without computing. Takes the result of their latest committed tick into the file, a piece at
+/// a time (the shard needn't fit in RAM), reads the file back and compares it with the
+/// committed votes, then adds what the other shards sent in that tick, checked the same way.
+/// The file is unchanged until a replica holds a committed result, and "being written" from
+/// then until it holds one whole.
 pub fn sync(path: &Path, replica: &ReplicaOptions) -> gpu::Result<()> {
     let shown = path.display();
     let (manifest, identity, own) = load(replica)?;
@@ -3428,6 +3702,8 @@ pub fn sync(path: &Path, replica: &ReplicaOptions) -> gpu::Result<()> {
     let mut client = Client {
         shared: &shared,
         down: HashMap::new(),
+        via: HashMap::new(),
+        lost: HashMap::new(),
     };
     let own = shared.own.shard;
     println!(
@@ -3437,53 +3713,82 @@ pub fn sync(path: &Path, replica: &ReplicaOptions) -> gpu::Result<()> {
         file.tick()
     );
     let started = Instant::now();
-    let give_up = |what: &str| -> Box<dyn Error> {
-        format!("{what}; {shown} unchanged. A sync needs a run of the shard's replicas under way")
-            .into()
-    };
-    let (snapshot, batches) = 'found: loop {
+    // Until a replica is found that holds a committed result, the file is as it was.
+    while client.held_results(0)?.is_empty() {
         if interrupt.is_set() {
             return Err(format!("interrupted: {shown} unchanged").into());
         }
         if started.elapsed() > give_up_after() {
-            return Err(give_up("no replica of the shard gave a committed result"));
+            return Err(format!(
+                "no replica of the shard gave a committed result; {shown} unchanged. A sync \
+                 needs a run of the shard's replicas under way"
+            )
+            .into());
         }
         thread::sleep(WAIT);
-        let Some(snapshot) = client.fetch_result(0, &mut None)? else {
+    }
+    // From here on the records go from the link into the file, a piece at a time: the shard
+    // is never held in memory, only its inboxes and digest words are. The file is "being
+    // written" until it is found to hold a committed result.
+    interrupt.note_existing_file(file.path());
+    interrupt.start_overwrite(|| file.set_status(Status::Writing))?;
+    let left = |what: &str| -> Box<dyn Error> {
+        format!(
+            "{what}; {shown} holds a part of a result and is marked \"being written\": run \
+             spikke sync again when the shard's replicas are up"
+        )
+        .into()
+    };
+    // The result the file holds whole after a try that then lacked a batch: the next try
+    // takes only the blocks that differ from it.
+    let mut held: Option<(Vec<u32>, Vec<u8>)> = None;
+    let (tick, inboxes) = 'found: loop {
+        if interrupt.is_set() {
+            return Err(left("interrupted"));
+        }
+        if started.elapsed() > give_up_after() {
+            return Err(left(
+                "no replica of the shard gave the rest of a committed result",
+            ));
+        }
+        let Some(taken) = client.fetch_result_in_file(0, &mut file, &mut held)? else {
+            thread::sleep(WAIT);
             continue;
         };
         // What the other shards sent in that tick, each checked against its shard's commit.
-        let mut batches: Vec<Arc<Vec<u8>>> = Vec::new();
+        let mut inboxes = taken.inboxes.clone();
         for shard in (0..shared.manifest().shards()).filter(|&shard| shard != own) {
-            if client.committed(shard, snapshot.tick)?.is_none() {
-                client.pull_votes(shard, snapshot.tick, true);
+            if client.committed(shard, taken.tick)?.is_none() {
+                client.pull_votes(shard, taken.tick, true);
             }
-            let Some(vote) = client.committed(shard, snapshot.tick)? else {
+            let batch = match client.committed(shard, taken.tick)? {
+                Some(vote) if vote.components.batches[own as usize].count == 0 => continue,
+                Some(vote) => client.fetch_batch(shard, taken.tick, &vote),
+                None => None,
+            };
+            let Some(batch) = batch else {
+                held = Some((taken.words, taken.inboxes));
+                thread::sleep(WAIT);
                 continue 'found;
             };
-            if vote.components.batches[own as usize].count == 0 {
-                continue;
-            }
-            match client.fetch_batch(shard, snapshot.tick, &vote) {
-                Some(batch) => batches.push(batch),
-                None => continue 'found,
-            }
+            add_to_inboxes(&mut inboxes, shape.channels, &batch);
         }
-        break (snapshot, batches);
+        break (taken.tick + 1, inboxes);
     };
-    let mut inboxes = snapshot.inboxes;
-    for batch in &batches {
-        add_to_inboxes(&mut inboxes, shape.channels, batch);
-    }
-    let tick = snapshot.tick + 1;
-    write_state(
-        &mut file,
-        &interrupt,
-        &snapshot.nodes,
-        snapshot.edges.as_deref(),
-        &inboxes,
-        tick,
-    )?;
+    let corrupted = |err: Box<dyn Error>| format!("{err}; {shown} is corrupted");
+    let mut write = || -> gpu::Result<()> {
+        let mut at = 0u64;
+        for slice in inboxes.chunks(IO_SLICE_BYTES) {
+            file.write_at(Section::Inboxes, at, slice)?;
+            at += slice.len() as u64;
+        }
+        file.set_tick(tick)?;
+        file.sync()
+    };
+    write().map_err(corrupted)?;
+    interrupt
+        .complete_file(|| file.set_status(Status::Complete))
+        .map_err(corrupted)?;
     println!(
         "done: {shown} is at tick {tick}, as {} replica(s) of its shard voted",
         shared.manifest().quorum(own)

@@ -7,13 +7,15 @@ export type EventsRequest = {
   replicaName: string;
   /** The number of the first event wanted: `next` of the answer before. */
   after: number;
+  /** How many seconds the monitor may hold the answer back until there is an event to tell. */
+  waitSeconds: number;
 };
 
 export const eventsApi = monitorApi.injectEndpoints({
   endpoints: build => ({
     getEvents: build.query<EventPage, EventsRequest>({
-      query: ({ machine, replicaName, after }) =>
-        `replicas/${encodeURIComponent(replicaName)}/events?after=${after}&machine=${encodeURIComponent(machine)}`,
+      query: ({ machine, replicaName, after, waitSeconds }) =>
+        `replicas/${encodeURIComponent(replicaName)}/events?after=${after}&wait=${waitSeconds}&machine=${encodeURIComponent(machine)}`,
     }),
   }),
 });

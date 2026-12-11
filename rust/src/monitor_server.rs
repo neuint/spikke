@@ -139,8 +139,9 @@ pub fn serve(
             let (monitor, stop) = (&monitor, &stop);
             scope.spawn(move || accept_peers(scope, socket, link, monitor, stop));
         }
-        let outcome = browser_loop(&server, &monitor, &interrupt);
+        let outcome = browser_loop(scope, &server, &monitor, &interrupt);
         stop.store(true, Ordering::SeqCst);
+        monitor.stop();
         outcome
     })
 }
@@ -170,17 +171,26 @@ fn accept_peers<'scope>(
         }
         scope.spawn(move || {
             // A caller without a listed key, or one that went away, is not an error of ours.
-            let _ = answer_peer(stream, link, monitor);
+            let keep = || {
+                !stop.load(Ordering::SeqCst)
+                    && OPEN.load(Ordering::SeqCst) <= MAX_PEER_CONNECTIONS / 2
+            };
+            let _ = answer_peer(stream, link, monitor, &keep);
             OPEN.fetch_sub(1, Ordering::SeqCst);
         });
     }
 }
 
-/// Answers one peer connection with what the monitor says about this machine's own files.
-fn answer_peer(stream: TcpStream, link: &Link, monitor: &Monitor) -> io::Result<()> {
+/// Answers the questions of one peer connection with what the monitor says about this machine's own files.
+fn answer_peer(
+    stream: TcpStream,
+    link: &Link,
+    monitor: &Monitor,
+    keep: &dyn Fn() -> bool,
+) -> io::Result<()> {
     // The listener doesn't block, and on some systems an accepted socket inherits that.
     stream.set_nonblocking(false)?;
-    link.answer(stream, |url| {
+    link.answer(stream, keep, |url| {
         let response = monitor.respond_peer(url);
         Answer {
             status: response.status,
@@ -191,28 +201,44 @@ fn answer_peer(stream: TcpStream, link: &Link, monitor: &Monitor) -> io::Result<
 }
 
 /// Answers the browser's requests one at a time until Ctrl-C.
-fn browser_loop(server: &Server, monitor: &Monitor, interrupt: &Interrupt) -> gpu::Result<()> {
+fn browser_loop<'scope>(
+    scope: &'scope Scope<'scope, '_>,
+    server: &Server,
+    monitor: &'scope Monitor,
+    interrupt: &Interrupt,
+) -> gpu::Result<()> {
     while !interrupt.is_set() {
         let request = match server.recv_timeout(POLL) {
             Ok(Some(request)) => request,
             Ok(None) => continue,
             Err(e) => return Err(format!("waiting for a request: {e}").into()),
         };
-        let response = monitor.respond(&Request {
-            method: match request.method() {
-                HttpMethod::Get => Method::Get,
-                HttpMethod::Options => Method::Options,
-                _ => Method::Other,
-            },
-            url: request.url(),
-            host: header(&request, "Host"),
-            origin: header(&request, "Origin"),
-            authorization: header(&request, "Authorization"),
-        });
-        // A browser that went away mid-answer is not an error of the monitor.
-        let _ = request.respond(http_response(response));
+        // A request that waits for events would keep every other one waiting with it: it gets
+        // a thread of its own. `may_wait` says no when enough of them wait already.
+        if monitor.may_wait(request.url()) {
+            scope.spawn(move || answer_browser(request, monitor));
+        } else {
+            answer_browser(request, monitor);
+        }
     }
     Ok(())
+}
+
+/// Answers one request of the browser.
+fn answer_browser(request: tiny_http::Request, monitor: &Monitor) {
+    let response = monitor.respond(&Request {
+        method: match request.method() {
+            HttpMethod::Get => Method::Get,
+            HttpMethod::Options => Method::Options,
+            _ => Method::Other,
+        },
+        url: request.url(),
+        host: header(&request, "Host"),
+        origin: header(&request, "Origin"),
+        authorization: header(&request, "Authorization"),
+    });
+    // A browser that went away mid-answer is not an error of the monitor.
+    let _ = request.respond(http_response(response));
 }
 
 /// The value of the header `name` of `request`, if it was sent.

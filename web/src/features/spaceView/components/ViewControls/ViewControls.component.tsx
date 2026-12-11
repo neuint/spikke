@@ -1,4 +1,4 @@
-import type { Sizes } from '@domain/space';
+import { SHOWN_DIMENSIONS, type Sizes } from '@domain/space';
 import { Button, ButtonGroup, Slider, Text } from '@ds';
 import type { FC } from 'react';
 import { ViewMode } from '../../enums';
@@ -10,12 +10,12 @@ export type ViewControlsProps = {
   view: SpaceViewState;
   onMode: (mode: ViewMode) => void;
   onAngle: (degrees: number) => void;
-  onSlice: (hidden: 0 | 1, value: number) => void;
+  onSlice: (hidden: number, value: number) => void;
 };
 
 /** How dimensions past the third are shown. Nothing to choose for 1 to 3 dimensions. */
 export const ViewControls: FC<ViewControlsProps> = ({ sizes, view, onMode, onAngle, onSlice }) => {
-  if (sizes.length <= 3) {
+  if (sizes.length <= SHOWN_DIMENSIONS) {
     return (
       <div className={styles.controls}>
         <Text variant="caption" type="secondary" typing={false}>
@@ -25,7 +25,7 @@ export const ViewControls: FC<ViewControlsProps> = ({ sizes, view, onMode, onAng
       </div>
     );
   }
-  const hiddenDimensions = sizes.length === 5 ? ([0, 1] as const) : ([0] as const);
+  const hiddenSizes = sizes.slice(SHOWN_DIMENSIONS);
   return (
     <div className={styles.controls}>
       <ButtonGroup>
@@ -52,16 +52,17 @@ export const ViewControls: FC<ViewControlsProps> = ({ sizes, view, onMode, onAng
           onChange={onAngle}
         />
       ) : (
-        hiddenDimensions.map(hidden => {
-          const value = Math.min(view.slice[hidden], sizes[3 + hidden] - 1);
+        hiddenSizes.map((size, hidden) => {
+          const dimension = SHOWN_DIMENSIONS + hidden;
+          const value = Math.min(view.slice[hidden] ?? 0, size - 1);
           return (
             <Slider
-              key={hidden}
+              key={dimension}
               className={styles.slider}
               type="highlight"
-              label={`Dimension ${3 + hidden} = ${value}`}
+              label={`Dimension ${dimension} = ${value}`}
               min={0}
-              max={sizes[3 + hidden] - 1}
+              max={size - 1}
               value={value}
               onChange={next => onSlice(hidden, next)}
             />

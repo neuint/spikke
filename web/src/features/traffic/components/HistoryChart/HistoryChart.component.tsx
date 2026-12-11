@@ -13,7 +13,10 @@ export type HistoryChartProps = {
   replicaName: string;
 };
 
-/** What one replica received and sent in each minute since it started, a day at most. */
+/**
+ * What the replicas that ran a file received and sent in each minute, a day at most: of the run
+ * under way, and of the runs before it on this machine.
+ */
 export const HistoryChart: FC<HistoryChartProps> = ({ machine, replicaName }) => {
   const { data } = useGetTrafficHistoryQuery(
     { machine, replicaName },
@@ -23,8 +26,8 @@ export const HistoryChart: FC<HistoryChartProps> = ({ machine, replicaName }) =>
   if (minutes.length === 0) {
     return (
       <Text variant="caption" type="secondary" typing={false}>
-        No history yet: it has a point for every whole minute since the replica first exchanged
-        anything.
+        No history yet: it has a point for every whole minute since a replica that ran this file
+        first exchanged anything, for a day.
       </Text>
     );
   }

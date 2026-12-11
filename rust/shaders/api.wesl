@@ -43,9 +43,29 @@ fn randomPosition(seed: u32, salt: u32) -> Position {
     return position;
 }
 
-// Size of dimension `d` of the space.
+// Size of dimension `d` of the space; 1 for a dimension the space doesn't have.
 fn getDimensionSize(d: u32) -> u32 {
-    return dimensions[d];
+    if (d < DIMENSIONS_COUNT) {
+        return dimensions[d];
+    }
+    return 1u;
+}
+
+// A `Position` has a coordinate for each dimension of the space the model runs in, so
+// `position[2]` doesn't compile in a sheet. These two read and write a coordinate of any
+// dimension: one the space doesn't have reads as 0 and isn't written, so a model can be
+// written for more dimensions than the space it runs in.
+fn getCoordinate(position: Position, d: u32) -> u32 {
+    if (d < DIMENSIONS_COUNT) {
+        return position[d];
+    }
+    return 0u;
+}
+
+fn setCoordinate(position: ptr<function, Position>, d: u32, value: u32) {
+    if (d < DIMENSIONS_COUNT) {
+        (*position)[d] = value;
+    }
 }
 
 // Little-endian i32 in bytes `at..at + 4` of a neuron's info.

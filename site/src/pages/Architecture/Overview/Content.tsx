@@ -150,17 +150,18 @@ export function Content() {
               <b>Space</b>,
               <Tag>today</Tag>,
               <>
-                Up to 5 dimensions, each 1 to 65 536 long. One neuron per point. A neuron's index is
-                its position in mixed radix, dimension 0 least significant.
+                Any number of dimensions, each 1 to 65 536 long, while the network has fewer than
+                2^64 neurons. One neuron per point. A neuron's index is its position in mixed radix,
+                dimension 0 least significant.
               </>,
             ],
             [
               <b>Network</b>,
               <Tag>today</Tag>,
               <>
-                N neurons (17 bytes each) and <Code>EDGES</Code> outgoing synapses per neuron (8 to
-                16 bytes each: 6 plus 2 for each dimension of the space). Positions and a synapse's
-                "from" are not stored: they follow from the index.
+                N neurons (17 bytes each) and <Code>EDGES</Code> outgoing synapses per neuron (6
+                bytes plus 2 for each dimension of the space: 12 in a block). Positions and a
+                synapse's "from" are not stored: they follow from the index.
               </>,
             ],
             [
@@ -233,12 +234,13 @@ export function Content() {
           head={[<>File part</>, '', <>Content</>]}
           rows={[
             [
-              <>Header, 104 bytes</>,
+              <>Header, 360 bytes</>,
               <Tag>today</Tag>,
               <>
-                Magic <Code>SPIKKEGR</Code>, format version 5, status flag, node count, edges per
-                node, record sizes, the 5 dimension sizes, which shard of the network the file is,
-                the network id, the tick count, the model's channels and the hash of its source.
+                Magic <Code>SPIKKEGR</Code>, format version 6, status flag, node count, edges per
+                node, record sizes, the number of dimensions and their sizes, which shard of the
+                network the file is, the network id, the tick count, the model's channels and the
+                hash of its source.
               </>,
             ],
             [<>Node section</>, <Tag>today</Tag>, <>N × 17 bytes: version byte, 16 info bytes.</>],
@@ -513,9 +515,9 @@ tick t+1    compute …                                    compute …`}</Pre>
             [
               <b>Network</b>,
               <>
-                The neurons in their space. 1 to 3 dimensions directly. 4 and 5 through{' '}
-                <Code>screen = P · (position − centre)</Code>, P a 3 × 5 matrix: slice the hidden
-                dimensions, or turn them into view.
+                The neurons in their space. 1 to 3 dimensions directly. 4 and more through{' '}
+                <Code>screen = P · (position − centre)</Code>, P a matrix of 3 rows and a column for
+                each dimension: slice the hidden dimensions, or turn them into view.
               </>,
               <>
                 View cells summed on the replica's GPU during the neuron phase; outputs and synapses
@@ -873,8 +875,8 @@ tick t+1    compute …                                    compute …`}</Pre>
               <Tag>today</Tag>,
               <>Today: the owner of the neuron. With ticks: nobody after creation.</>,
               <>
-                8 to 16 bytes per synapse; those of 10 and 14 bytes share words, but the synapses of
-                4 neurons are always whole words.
+                6 + 2·D bytes per synapse; those of an even number of dimensions share words, but
+                the synapses of 4 neurons are always whole words.
               </>,
             ],
             [

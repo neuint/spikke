@@ -46,11 +46,11 @@ describe('layout', () => {
   });
 
   it('finds records in a file', () => {
-    expect(neuronFileOffset(0)).toBe(104);
-    expect(neuronFileOffset(5)).toBe(104 + 85);
-    expect(synapseFileOffset(1001, 0, 3)).toBe(104 + 1001 * 17);
-    expect(synapseFileOffset(1001, 2, 3)).toBe(104 + 1001 * 17 + 24);
-    expect(synapseFileOffset(1001, 2, 5)).toBe(104 + 1001 * 17 + 32);
+    expect(neuronFileOffset(0)).toBe(360);
+    expect(neuronFileOffset(5)).toBe(360 + 85);
+    expect(synapseFileOffset(1001, 0, 3)).toBe(360 + 1001 * 17);
+    expect(synapseFileOffset(1001, 2, 3)).toBe(360 + 1001 * 17 + 24);
+    expect(synapseFileOffset(1001, 2, 5)).toBe(360 + 1001 * 17 + 32);
   });
 
   it('derives "from" from the synapse index', () => {

@@ -10,7 +10,7 @@ use bytemuck::{Pod, Zeroable};
 use wgpu::{Buffer, BufferDescriptor, BufferUsages, ComputePipeline};
 
 use crate::digest;
-use crate::format::{DIMENSIONS, NODE_BYTES, Position, Shape, Shard};
+use crate::format::{NODE_BYTES, Shape, Shard};
 use crate::gpu::{self, Gpu, Result};
 use crate::model::Model;
 
@@ -22,8 +22,11 @@ pub const NODES_PER_INVOCATION: u32 = 4;
 /// Bytes of a node's output in a tick: one little-endian u32.
 pub const OUTPUT_BYTES: u64 = 4;
 
-/// Words of one outbox record; `OUTBOX_RECORD_SIZE` in `shaders/constants.wesl`.
-const OUTBOX_RECORD_WORDS: usize = 5;
+/// Words of one outbox record in a space that uses `dimensions` dimensions: a word per
+/// coordinate, the channel and the amount. `OUTBOX_RECORD_SIZE` in `shaders/constants.wesl`.
+fn outbox_record_words(dimensions: usize) -> usize {
+    dimensions + 2
+}
 
 /// Records one `deliver` dispatch takes: 3 MiB of the GPU.
 const INCOMING_CAPACITY: usize = 1 << 18;
@@ -168,10 +171,13 @@ impl<'gpu> ChunkProcessor<'gpu> {
         // Compiled from the .wesl files with the model. Line numbers in shader diagnostics refer
         // to the generated WGSL.
         let overrides = [("WORKGROUP_SIZE", f64::from(WORKGROUP_SIZE))];
-        let create = gpu.pipeline(&model.wgsl, "create", &overrides)?;
-        let tick_pipeline = gpu.pipeline(&model.wgsl, "tick", &overrides)?;
-        let deliver = gpu.pipeline(&model.wgsl, "deliver", &overrides)?;
-        let seal = gpu.pipeline(&model.wgsl, "seal", &overrides)?;
+        // The shader is compiled for the number of dimensions this file's space uses.
+        let used = shape.dimensions.count() as usize;
+        let wgsl = model.wgsl_for(used as u64)?;
+        let create = gpu.pipeline(&wgsl, "create", &overrides)?;
+        let tick_pipeline = gpu.pipeline(&wgsl, "tick", &overrides)?;
+        let deliver = gpu.pipeline(&wgsl, "deliver", &overrides)?;
+        let seal = gpu.pipeline(&wgsl, "seal", &overrides)?;
         // Every edge of a chunk can lead to another shard; a whole network has no other.
         let outbox_capacity = if shape.shard == Shard::WHOLE {
             0
@@ -181,7 +187,7 @@ impl<'gpu> ChunkProcessor<'gpu> {
                 .and_then(|edges| u32::try_from(edges).ok())
                 .ok_or("a chunk's edges don't fit the outbox: use a smaller --gpu-budget")?
         };
-        let record_bytes = (OUTBOX_RECORD_WORDS * size_of::<u32>()) as u64;
+        let record_bytes = (outbox_record_words(used) * size_of::<u32>()) as u64;
         let outbox_bytes =
             (size_of::<u32>() as u64) + u64::from(outbox_capacity.max(1)) * record_bytes;
         let params = gpu.buffer(&BufferDescriptor {
@@ -190,16 +196,18 @@ impl<'gpu> ChunkProcessor<'gpu> {
             usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         })?;
-        let position_bytes = (DIMENSIONS * size_of::<u32>()) as u64;
+        let position_bytes = (used * size_of::<u32>()) as u64;
         let dimensions = gpu.storage(position_bytes)?;
-        gpu.upload(&dimensions, bytemuck::cast_slice(&shape.dimensions.sizes()))?;
+        gpu.upload(
+            &dimensions,
+            bytemuck::cast_slice(&shape.dimensions.sizes()[..used]),
+        )?;
         let shard_bounds = gpu.storage(2 * position_bytes)?;
-        let bounds = [
-            shape.dimensions.position(shape.first_node),
-            shape
-                .dimensions
-                .position(shape.first_node + shape.nodes - 1),
-        ];
+        let first = shape.dimensions.position(shape.first_node);
+        let last = shape
+            .dimensions
+            .position(shape.first_node + shape.nodes - 1);
+        let bounds = [&first[..used], &last[..used]].concat();
         gpu.upload(&shard_bounds, bytemuck::cast_slice(&bounds))?;
         let inbox_bytes = shape.inbox_section_bytes();
         let inboxes = |what: &str| {
@@ -268,8 +276,11 @@ impl<'gpu> ChunkProcessor<'gpu> {
             .shape
             .dimensions
             .position(self.shape.first_node + chunk.first_node);
-        self.gpu
-            .upload(&self.first_position, bytemuck::cast_slice(&first_position))?;
+        let used = self.shape.dimensions.count() as usize;
+        self.gpu.upload(
+            &self.first_position,
+            bytemuck::cast_slice(&first_position[..used]),
+        )?;
         let params = Params {
             node_count: chunk.count as u32,
             edges_per_node: self.shape.edges_per_node as u32,
@@ -373,25 +384,21 @@ impl<'gpu> ChunkProcessor<'gpu> {
             )
             .into());
         }
-        let words = 1 + count as usize * OUTBOX_RECORD_WORDS;
+        let used = self.shape.dimensions.count() as usize;
+        let record_words = outbox_record_words(used);
+        let words = 1 + count as usize * record_words;
         let mut bytes = vec![0u8; words * size_of::<u32>()];
         self.gpu.read_into(&self.outbox, &mut bytes)?;
         let words: Vec<u32> = bytemuck::pod_collect_to_vec(&bytes);
-        for record in words[1..].chunks_exact(OUTBOX_RECORD_WORDS) {
-            let position: Position = [
-                record[0] & 0xFFFF,
-                record[0] >> 16,
-                record[1] & 0xFFFF,
-                record[1] >> 16,
-                record[2],
-            ];
-            let to = self.shape.dimensions.index_of(&position).ok_or_else(|| {
+        for record in words[1..].chunks_exact(record_words) {
+            let (position, signal) = record.split_at(used);
+            let to = self.shape.dimensions.index_of(position).ok_or_else(|| {
                 format!("an edge leads to {position:?}, which is outside the space")
             })?;
             self.sent.push(Sent {
                 to,
-                channel: record[3],
-                amount: record[4] as i32,
+                channel: signal[0],
+                amount: signal[1] as i32,
             });
         }
         self.gpu.upload(&self.outbox, &[0u8; 4])

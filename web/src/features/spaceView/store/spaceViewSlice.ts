@@ -5,7 +5,7 @@ import type { SpaceViewState } from './spaceViewSlice.types';
 const initialState: SpaceViewState = {
   mode: ViewMode.Turn,
   angleDegrees: 30,
-  slice: [0, 0],
+  slice: [],
   selected: null,
 };
 
@@ -19,8 +19,10 @@ export const spaceViewSlice = createSlice({
     setAngleDegrees: (state, action: PayloadAction<number>) => {
       state.angleDegrees = Math.min(90, Math.max(0, action.payload));
     },
-    setSliceCoordinate: (state, action: PayloadAction<{ hidden: 0 | 1; value: number }>) => {
-      state.slice[action.payload.hidden] = Math.max(0, Math.floor(action.payload.value));
+    setSliceCoordinate: (state, action: PayloadAction<{ hidden: number; value: number }>) => {
+      const { hidden, value } = action.payload;
+      while (state.slice.length <= hidden) state.slice.push(0);
+      state.slice[hidden] = Math.max(0, Math.floor(value));
     },
     selectNeuron: (state, action: PayloadAction<number | null>) => {
       state.selected = action.payload;

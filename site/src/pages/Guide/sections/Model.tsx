@@ -171,7 +171,10 @@ fn learn(info: SynapseInfo, neuron: NeuronInfo, output: u32, context: SynapseCon
             [
               <Code>NeuronContext.position</Code>,
               <Code>Position</Code>,
-              <>Where the neuron is: 5 coordinates, dimension 0 first; unused ones are 0.</>,
+              <>
+                Where the neuron is: an array of <Code>D</Code> coordinates, one for each dimension
+                of the space, dimension 0 first.
+              </>,
             ],
             [
               <Code>NeuronContext.seed</Code>,
@@ -281,7 +284,19 @@ fn learn(info: SynapseInfo, neuron: NeuronInfo, output: u32, context: SynapseCon
             ],
             [
               <Code>getDimensionSize(d) -&gt; u32</Code>,
-              <>The size of dimension d of the space.</>,
+              <>The size of dimension d of the space; 1 for a dimension the space doesn't have.</>,
+            ],
+            [
+              <>
+                <Code>getCoordinate(position, d)</Code>,{' '}
+                <Code>setCoordinate(&amp;position, d, value)</Code>
+              </>,
+              <>
+                Coordinate d of a position. A <Code>Position</Code> has a coordinate for each
+                dimension of the space the model runs in, so <Code>position[2]</Code> doesn't
+                compile in a sheet; through these two, a dimension the space doesn't have reads as 0
+                and isn't written, and one model runs in spaces of any number of dimensions.
+              </>,
             ],
             [
               <>

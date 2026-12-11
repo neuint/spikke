@@ -26,6 +26,8 @@ pub enum Kind {
     State,
     /// Hold, stop and abort.
     Control,
+    /// Questions passed on for a replica that can't reach the one they are for.
+    Relay,
 }
 
 /// Messages and bytes in one direction.
@@ -156,13 +158,19 @@ impl Traffic {
     #[must_use]
     pub fn history(&self, now_ms: u64) -> Value {
         // As in `page`, the minute that is still going on is left out.
-        let last = (now_ms / 60_000).saturating_sub(1);
+        self.minutes_through((now_ms / 60_000).saturating_sub(1))
+    }
+
+    /// As `history`, with the minute that is going on: what a run keeps for after it ended.
+    #[must_use]
+    pub fn history_to_keep(&self, now_ms: u64) -> Value {
+        self.minutes_through(now_ms / 60_000)
+    }
+
+    fn minutes_through(&self, last: u64) -> Value {
         let oldest = last.saturating_sub(HISTORY_MINUTES - 1);
-        let first = self
-            .minutes
-            .iter()
-            .map(|minute| minute.at)
-            .find(|&at| at >= oldest);
+        let mut kept = self.minutes.iter().map(|minute| minute.at);
+        let first = kept.find(|&at| at >= oldest);
         let mut minutes: Vec<Value> = Vec::new();
         if let Some(first) = first {
             for at in first..=last {
@@ -172,6 +180,37 @@ impl Traffic {
             }
         }
         json!({ "minutes": minutes })
+    }
+
+    /// Takes the minutes of `kept`, a history an earlier run of the file kept, as what came
+    /// before this run. Only while this one has counted nothing; what isn't a history is
+    /// left out.
+    pub fn restore_history(&mut self, kept: &Value) {
+        if !self.minutes.is_empty() {
+            return;
+        }
+        for minute in kept["minutes"].as_array().into_iter().flatten() {
+            let fields = (
+                minute["minute"].as_u64(),
+                minute["inBytes"].as_u64(),
+                minute["outBytes"].as_u64(),
+            );
+            let (Some(at), Some(received), Some(sent)) = fields else {
+                continue;
+            };
+            if self.minutes.back().is_some_and(|last| last.at >= at) {
+                continue;
+            }
+            if received > 0 || sent > 0 {
+                self.minutes.push_back(Minute {
+                    at,
+                    total: (received, sent),
+                });
+            }
+        }
+        while self.minutes.len() as u64 > HISTORY_MINUTES + 1 {
+            self.minutes.pop_front();
+        }
     }
 
     /// Everything received and everything sent.
@@ -267,6 +306,33 @@ mod tests {
         let now = 60_000 * (100 + HISTORY_MINUTES + 50);
         let minutes = traffic.history(now)["minutes"].as_array().map(Vec::len);
         assert_eq!(minutes, Some(HISTORY_MINUTES as usize));
+    }
+
+    #[test]
+    fn a_kept_history_goes_on_in_the_next_run() {
+        let mut first = Traffic::default();
+        first.received_at("0b", Kind::Batch, 100, 60_000 * 10 + 5);
+        first.sent_at("0b", Kind::Vote, 40, 60_000 * 12 + 5);
+        // The run ends in minute 12: what it keeps has that minute too.
+        let kept = first.history_to_keep(60_000 * 12 + 900);
+        assert_eq!(kept["minutes"].as_array().map(Vec::len), Some(3));
+        let mut second = Traffic::default();
+        second.restore_history(&kept);
+        second.restore_history(&json!({ "minutes": [{ "minute": "x" }] }));
+        second.sent_at("0b", Kind::Vote, 2, 60_000 * 12 + 950);
+        second.sent_at("0b", Kind::Vote, 1, 60_000 * 14);
+        assert_eq!(
+            second.history(60_000 * 15),
+            json!({ "minutes": [
+                { "minute": 10, "inBytes": 100, "outBytes": 0 },
+                { "minute": 11, "inBytes": 0, "outBytes": 0 },
+                { "minute": 12, "inBytes": 0, "outBytes": 42 },
+                { "minute": 13, "inBytes": 0, "outBytes": 0 },
+                { "minute": 14, "inBytes": 0, "outBytes": 1 },
+            ] })
+        );
+        // The totals of a run are its own.
+        assert_eq!(second.totals().1.bytes, 3);
     }
 
     #[test]

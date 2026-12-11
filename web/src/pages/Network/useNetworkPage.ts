@@ -112,10 +112,9 @@ export function useNetworkPage() {
 
   const turned = view.mode === ViewMode.Turn ? (view.angleDegrees * Math.PI) / 180 : 0;
   const matrix = useMemo(() => projectionMatrix(sizes.length, turned), [sizes, turned]);
-  const [sliceThird, sliceFourth] = view.slice;
   const slice = useMemo(
-    () => sliceOf(sizes, view.mode, [sliceThird, sliceFourth]),
-    [sizes, view.mode, sliceThird, sliceFourth],
+    () => sliceOf(sizes, view.mode, view.slice),
+    [sizes, view.mode, view.slice],
   );
 
   const describe = (index: number) =>
@@ -163,6 +162,6 @@ export function useNetworkPage() {
     onSelect: (index: number | null) => dispatch(selectNeuron(index)),
     onMode: (mode: ViewMode) => dispatch(setMode(mode)),
     onAngle: (degrees: number) => dispatch(setAngleDegrees(degrees)),
-    onSlice: (hidden: 0 | 1, value: number) => dispatch(setSliceCoordinate({ hidden, value })),
+    onSlice: (hidden: number, value: number) => dispatch(setSliceCoordinate({ hidden, value })),
   };
 }

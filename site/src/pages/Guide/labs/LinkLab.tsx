@@ -109,7 +109,7 @@ function scenario({ token, up, real, listed }: Switches): Message[] {
     to: 'iad',
     text: 'GET /peer/replicas',
     tls: true,
-    note: 'One question per connection. Under /peer/ a monitor speaks about its own files only.',
+    note: 'One question at a time; the connection is kept for the next. Under /peer/ a monitor speaks about its own files only.',
   });
   list.push({
     from: 'iad',

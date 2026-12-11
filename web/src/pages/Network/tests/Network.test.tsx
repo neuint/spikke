@@ -14,7 +14,7 @@ describe('Network page', () => {
 
   it('shows the whole network of the chosen part, from every machine that holds some', async () => {
     renderWithProviders(<Network />);
-    const title = 'network a11c · 5 × 5 × 4 × 3 × 3 space · 2 of 2 shards, on fra, iad';
+    const title = 'network a11c · 5 × 5 × 3 × 3 × 2 × 2 space · 2 of 2 shards, on fra, iad';
     expect(await screen.findByText(title)).toBeInTheDocument();
     expect(screen.getByText(/900 neurons, all drawn/)).toBeInTheDocument();
     expect(screen.queryByText(/can't be reached/)).not.toBeInTheDocument();

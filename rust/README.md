@@ -33,9 +33,12 @@ spikke SPACE EDGES [OUT] [--model FILE] [--shard K/N] [--network ID] [--ram-budg
                          [--gpu-budget SIZE] [--adapter NAME]
 spikke PATH… [--ticks NUMBER] [--model FILE] [--ram-budget SIZE] [--gpu-budget SIZE]
              [--adapter NAME] [--allow-low-disk]
-             [--input FILE] [--record FILE [--record-nodes FIRST..END]]
+             [--input FILE] [--record FILE] [--record-outputs FILE]
+             [--record-nodes FIRST..END]
 spikke PATH --manifest FILE --identity FILE [--listen ADDRESS] [--ticks NUMBER] [--model FILE]
             [--ram-budget SIZE] [--gpu-budget SIZE] [--adapter NAME] [--allow-low-disk]
+            [--input FILE] [--record FILE] [--record-outputs FILE]
+            [--record-nodes FIRST..END]
 spikke sync PATH --manifest FILE --identity FILE
 spikke digest PATH…
 spikke info

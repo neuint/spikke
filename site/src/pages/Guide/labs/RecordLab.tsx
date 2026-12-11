@@ -15,8 +15,8 @@ export function RecordLab() {
       .filter(Boolean)
       .map(Number);
     const bad = coordinates.some(c => !Number.isInteger(c) || c < 0 || c > 65535);
-    if (coordinates.length < 1 || coordinates.length > 5 || bad) {
-      throw new Error('"to" is 1 to 5 whole numbers from 0 to 65535, one for each dimension');
+    if (coordinates.length < 1 || coordinates.length > 64 || bad) {
+      throw new Error('"to" is whole numbers from 0 to 65535, one for each dimension of the space');
     }
     const bytes = info
       .trim()
@@ -43,7 +43,7 @@ export function RecordLab() {
       <Controls>
         <Field label="version" width="s" value={version} onChange={setVersion} />
         <Field
-          label="to (one number for each dimension, 1 to 5)"
+          label="to (one number for each dimension of the space)"
           width="l"
           value={to}
           onChange={setTo}

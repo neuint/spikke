@@ -404,9 +404,9 @@ export function Run() {
           </li>
           <li>
             <b>What leads elsewhere goes to the outbox.</b> A signal to a neuron of another part is
-            written to the sending part's <b>outbox</b> on the GPU: the receiver's index in the
-            whole network, the channel and the amount. The outbox has room for every synapse of a
-            chunk, and the host empties it after every dispatch.
+            written to the sending part's <b>outbox</b> on the GPU: the receiver's position (a
+            coordinate for each dimension), the channel and the amount. The outbox has room for
+            every synapse of a chunk, and the host empties it after every dispatch.
           </li>
           <li>
             <b>The barrier.</b> When all parts have run the tick, the host sums what each neuron was
@@ -483,7 +483,7 @@ export function Run() {
           several, and a shard can run in several processes at once. One such process is a{' '}
           <b>replica</b>: it holds one whole shard file and computes every tick of it (
           <Code>replica.rs</Code>). Replicas talk only over the encrypted link (<Ref to="link" />
-          ), one question and one answer per connection.
+          ), question by question, over connections that are kept between questions.
         </P>
         <Pre>{`spikke key new 0a.key          # once per replica; prints the public key for the manifest
 spikke p0.bin --ticks 1000 --manifest run.manifest --identity 0a.key    # each in its own terminal,
@@ -793,6 +793,57 @@ from 5000                                       # holds from tick count 5000`}</
             <Code>from</Code> line may stay.
           </li>
         </ul>
+        <H3>Replicas that can't reach each other</H3>
+        <P>
+          Two replicas of a run needn't have a connection between them, as long as other replicas
+          lead from one to the other. A replica whose question to another gets no answer (the peer
+          counts as down for a second, as always) asks each of the others to pass it on:
+        </P>
+        <Pre>{`GET /replica/relay/1a/replica/batch?tick=7&from=1&to=0&offset=0&length=4096
+     └ asked of 2a ─┘└ the question for 1a, as it would be asked directly ┘`}</Pre>
+        <ul>
+          <li>
+            <b>One hop, if it can.</b> The replica that is asked sends the question to the one it is
+            for over its own connection and gives back the answer as it came. Only a question of a
+            replica (<Code>/replica/…</Code>) is passed on.
+          </li>
+          <li>
+            <b>More hops, if it must.</b> A relay that can't reach the replica either passes the
+            question on to a replica it hasn't been to, with where it has been in the question:
+            <Pre>{`GET /replica/relay/2a/via/0a,0b/replica/batch?tick=7&…
+     for 2a ─┘      └ asked by 0a, passed on by 0b: not to them again`}</Pre>
+            A relay never sends a question to a replica on that list, so it can't go in circles, and
+            at most <b>three</b> replicas pass one question on (<Code>MAX_RELAYS</Code>): the list
+            is only what the senders say, and the count bounds the way whatever it says. A way that
+            needs more hops is not looked for.
+          </li>
+          <li>
+            <b>Nothing more is believed.</b> A relay is a replica of the run, so it could ask and
+            answer all of this itself. What counts is checked as always: votes are signed by the
+            replica that cast them, and batches and results are compared with the committed votes. A
+            relay can say about another replica (its tick, a stop) only what it could say about
+            itself.
+          </li>
+          <li>
+            <b>Which relay.</b> The one that reached the replica last is asked first, then the
+            others in the manifest's order. When none reaches it, no relay is tried for a second:
+            the replica is down, not cut off. A relay tries the replica itself first, then the
+            others in the manifest's order; one that found no way to a replica answers 502 for it
+            for a second without trying. A direct question is tried again every second, and the
+            relay is dropped when it gets through.
+          </li>
+          <li>
+            <b>Votes</b> are pushed only directly; a replica that is cut off from the voter gets
+            them when it asks for the votes of a tick, four times a second while it waits, through a
+            relay like any question.
+          </li>
+          <li>
+            <b>What it costs.</b> Every question to that replica takes a connection's worth of time
+            and bandwidth for each hop, results included. The run's summary counts both sides: "N
+            question(s) asked through other replicas and M passed on for them, K of those to a
+            replica that passed them on", and the monitor's events name the relay when it changes.
+          </li>
+        </ul>
         <H3>Start, stop and the files</H3>
         <P>
           A run starts when every shard has its quorum of replicas at the same tick; it waits up to
@@ -815,13 +866,22 @@ from 5000                                       # holds from tick count 5000`}</
           votes. The synapses stay as they are, unless the votes say the model learns: then they
           come and are checked the same way.
         </P>
+        <P>
+          The shard needn't fit in RAM: the records go from the link into the file a piece (4 MiB)
+          at a time, and the file is then read back and its digest words compared with those the
+          committed votes name. Only the inboxes and the digest words are held in memory. So the
+          file is as it was until a replica is found that holds a committed result ("unchanged" in
+          every message before that), and "being written" from then until it holds one whole: a sync
+          that is interrupted, or that loses its replicas half-way, says so, and running it again
+          finishes the job. If the result is in the file but another shard's batch for that tick
+          can't be had any more, the next try takes a newer result, and of it only the blocks that
+          differ.
+        </P>
         <Soft>
-          Limits of what is built: <Code>spikke sync</Code> holds the shard it brings in RAM; every
-          question is a connection of its own, so a tick costs a few TLS handshakes per replica; a
-          result is taken only while a replica of the group still holds it, so one that is always
-          much slower than its group never catches up; a run killed while its files are written can
-          leave shards at different ticks, and a shard with no file at the latest tick can't be
-          restored from the others.
+          Limits of what is built: a result is taken only while a replica of the group still holds
+          it, so one that is always much slower than its group never catches up; a run killed while
+          its files are written can leave shards at different ticks, and a shard with no file at the
+          latest tick can't be restored from the others.
         </Soft>
       </Section>
     </>

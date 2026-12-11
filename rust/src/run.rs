@@ -252,11 +252,12 @@ usage: spikke SPACE EDGES [OUT] [--model FILE] [--shard K/N] [--network ID]
   --name NAME        monitor: what this machine's own files are listed under
                      (default: local)
 
-SPACE is the size of each dimension, 1 to 5 of them joined by 'x', each at most
-65536: 1000 is a line of 1000 nodes, 64x64x16 a 64 × 64 × 16 grid.
+SPACE is the size of each dimension joined by 'x', as many dimensions as you
+want, each at most 65536: 1000 is a line of 1000 nodes, 64x64x16 a 64 × 64 × 16
+grid, 4x4x4x4x4x4x4 a space of 7 dimensions. A network has fewer than 2^64 nodes.
 SIZE is bytes or a number with a K, M or G suffix (powers of 1024). A node takes
-{NODE_BYTES} bytes and an edge 6 bytes plus 2 for each dimension of SPACE (8 in a line, 16 in
-5 dimensions), after a 104-byte header; the file ends with the inboxes, 4 bytes
+{NODE_BYTES} bytes and an edge 6 bytes plus 2 for each dimension of SPACE (8 in a line, 26 in
+10 dimensions), after a 360-byte header; the file ends with the inboxes, 4 bytes
 for each of the model's channels per node. Graphs that don't fit the budgets are
 streamed through the GPU in chunks, from RAM or from the file; the inboxes of the
 whole file stay on the GPU (twice) and come on top of the budgets."
@@ -1937,6 +1938,8 @@ fn write_slices(
 
 #[cfg(test)]
 mod tests {
+    /// Where the node section starts.
+    const HEADER: usize = crate::format::HEADER_BYTES as usize;
     use super::*;
     use crate::format::Dimensions;
 
@@ -1980,7 +1983,10 @@ mod tests {
         let bytes = fs::read(&path).expect("read");
         let edge_offset = to_usize(shape.edge_section_offset());
         let inbox_offset = to_usize(shape.inbox_section_offset());
-        assert!(bytes[104..edge_offset] == nodes[..], "node section differs");
+        assert!(
+            bytes[HEADER..edge_offset] == nodes[..],
+            "node section differs"
+        );
         assert!(
             bytes[edge_offset..inbox_offset] == edges[..],
             "edge section differs"
@@ -2072,7 +2078,7 @@ mod tests {
         assert_eq!(read.expect("read"), Transfer::Stopped);
         let bytes = fs::read(&path).expect("read file");
         assert!(
-            bytes[104..127].iter().all(|&b| b == 0),
+            bytes[HEADER..HEADER + 23].iter().all(|&b| b == 0),
             "a slice was written"
         );
     }

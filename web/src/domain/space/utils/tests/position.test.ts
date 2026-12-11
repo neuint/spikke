@@ -10,11 +10,11 @@ describe('position', () => {
   });
 
   it('numbers positions with dimension 0 least significant', () => {
-    expect(positionOf(SIZES, 0)).toEqual([0, 0, 0, 0, 0]);
-    expect(positionOf(SIZES, 6)).toEqual([6, 0, 0, 0, 0]);
-    expect(positionOf(SIZES, 7)).toEqual([0, 1, 0, 0, 0]);
-    expect(positionOf(SIZES, 77)).toEqual([0, 0, 1, 0, 0]);
-    expect(positionOf(SIZES, 1000)).toEqual([6, 10, 12, 0, 0]);
+    expect(positionOf(SIZES, 0)).toEqual([0, 0, 0]);
+    expect(positionOf(SIZES, 6)).toEqual([6, 0, 0]);
+    expect(positionOf(SIZES, 7)).toEqual([0, 1, 0]);
+    expect(positionOf(SIZES, 77)).toEqual([0, 0, 1]);
+    expect(positionOf(SIZES, 1000)).toEqual([6, 10, 12]);
   });
 
   it('turns every position back into its index', () => {
@@ -24,8 +24,8 @@ describe('position', () => {
   });
 
   it('knows what is inside the space', () => {
-    expect(isInside(SIZES, [6, 10, 12, 0, 0])).toBe(true);
-    expect(isInside(SIZES, [7, 0, 0, 0, 0])).toBe(false);
+    expect(isInside(SIZES, [6, 10, 12])).toBe(true);
+    expect(isInside(SIZES, [7, 0, 0])).toBe(false);
     expect(isInside(SIZES, [0, 0, 0, 1, 0])).toBe(false);
   });
 

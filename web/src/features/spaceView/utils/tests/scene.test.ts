@@ -20,7 +20,17 @@ describe('scene', () => {
   it('slices only dimensions past the third, and only in slice mode', () => {
     expect(sliceOf([4, 4, 4, 3, 2], ViewMode.Turn, [1, 1])).toEqual([null, null, null, null, null]);
     expect(sliceOf([4, 4, 4, 3, 2], ViewMode.Slice, [1, 9])).toEqual([null, null, null, 1, 1]);
-    expect(sliceOf([4, 4, 4], ViewMode.Slice, [1, 1])).toEqual([null, null, null, null, null]);
+    expect(sliceOf([4, 4, 4], ViewMode.Slice, [1, 1])).toEqual([null, null, null]);
+    // Any number of hidden dimensions; one never set shows its first point.
+    expect(sliceOf([2, 2, 2, 3, 3, 3, 3], ViewMode.Slice, [1, 2])).toEqual([
+      null,
+      null,
+      null,
+      1,
+      2,
+      0,
+      0,
+    ]);
   });
 
   it('draws a flat space from above, centred', () => {

@@ -2,7 +2,7 @@
 
 The page that `spikke monitor` serves: the machines the monitor reaches, the networks their
 files make up, the replicas with their traffic (the last 30 seconds, and by the minute for a
-day) and what happened in their runs, a whole network drawn in its space (4 and 5
+day) and what happened in their runs as it happens, a whole network drawn in its space (4 and more
 dimensions projected into 3) whichever machines hold its shards, and any range of neurons,
 synapses, inboxes and outputs as bytes. Design: `../docs/architecture/web-monitor-proposal.html`.
 
