@@ -58,11 +58,10 @@ export function Data() {
       </Section>
       <Section id="records" title={title('records')} tags={['data']}>
         <P>
-          There are two kinds of record. Both start with a <b>version byte</b>. A neuron's is a
-          counter that every tick increments, wrapping from 255 to 0: it is how the host proves the
-          GPU ran the tick for every neuron exactly once. A synapse's is 0 and stays 0, since a tick
-          only reads synapses, unless the model learns: then it counts ticks too (
-          <Ref to="model" />
+          There are two kinds of record. Both start with a <b>version byte</b>: which kind of neuron
+          or synapse the record is. It is yours: 0 in a new file unless a set-up file gave it
+          another value, read by the model, and never written by a tick (
+          <Ref to="setup" />
           ).
         </P>
         <DataTable
@@ -74,7 +73,9 @@ export function Data() {
               </>,
               <>0</>,
               <>version</>,
-              <>Incremented by every tick.</>,
+              <>
+                Which kind of neuron it is: 0, or what a set-up file gave it. Ticks don't write it.
+              </>,
             ],
             [
               '',
@@ -92,7 +93,10 @@ export function Data() {
               </>,
               <>0</>,
               <>version</>,
-              <>0. Ticks don't write synapses.</>,
+              <>
+                Which kind of synapse it is: 0, or what a set-up file gave it. Ticks don't write it,
+                also when the model learns.
+              </>,
             ],
             [
               '',
@@ -175,7 +179,7 @@ export function Data() {
           records, and the <b>inboxes</b>: for every neuron, one little-endian <Code>i32</Code> for
           each channel of the model, holding what the neuron was sent in the last tick and reads in
           the next. Back to back with no padding. All numbers are little-endian. The format version
-          is <b>6</b>; a file of another version is refused instead of misread.
+          is <b>7</b>; a file of another version is refused instead of misread.
         </P>
         <HeaderLab />
         <DataTable
@@ -190,7 +194,7 @@ export function Data() {
                 ASCII <Code>SPIKKEGR</Code>. Anything else: "not a spikke graph file".
               </>,
             ],
-            [<>8</>, <>4</>, <>version</>, <Code>6</Code>],
+            [<>8</>, <>4</>, <>version</>, <Code>7</Code>],
             [
               <>12</>,
               <>4</>,
@@ -234,7 +238,17 @@ export function Data() {
                 byte 104 and with the edge record size.
               </>,
             ],
-            [<>44</>, <>16</>, <>reserved</>, <>Zeros.</>],
+            [
+              <>44</>,
+              <>8</>,
+              <>set-up hash</>,
+              <>
+                A hash of the set-up files the file was created with, in their order; 0 without any
+                (<Ref to="setup" />
+                ).
+              </>,
+            ],
+            [<>52</>, <>8</>, <>reserved</>, <>Zeros.</>],
             [<>60</>, <>4</>, <>shard index</>, <>Which part this file is, from 0.</>],
             [
               <>64</>,

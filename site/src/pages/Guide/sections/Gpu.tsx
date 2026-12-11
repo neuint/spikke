@@ -17,7 +17,7 @@ export function Gpu() {
           <Code>chunk_processor.rs</Code> runs one chunk. The buffers are created once, sized for
           the largest chunk, and reused.
         </P>
-        <H3>The twelve buffers</H3>
+        <H3>The thirteen buffers</H3>
         <P>
           Every buffer has a fixed binding number. A step (an entry point of the shader) is given
           only the ones it uses.
@@ -132,6 +132,16 @@ export function Gpu() {
               </>,
               <>tick</>,
             ],
+            [
+              <>12</>,
+              <Code>ran</Code>,
+              <>storage, atomic u32</>,
+              <>
+                One word: the neurons the dispatch ran the tick for. Every invocation adds its own;
+                the host sets it to 0 before the dispatch and reads it after.
+              </>,
+              <>tick</>,
+            ],
           ]}
         />
         <DataTable
@@ -186,7 +196,8 @@ export function Gpu() {
             back: a tick doesn't change them.
           </li>
           <li>
-            <b>Check</b> every version byte against "before + 1" (wrapping at 256).
+            <b>Check</b> that the shader reached every neuron: the count it left in <Code>ran</Code>{' '}
+            must be the chunk's neuron count.
           </li>
           <li>
             <b>Drain the outbox</b>, in a file that is a part of a network.
@@ -289,7 +300,7 @@ if (invocation >= invocations) { return; }                   // padding: nothing
             ],
             [
               <Code>shaders/bindings.wesl</Code>,
-              <>The twelve buffers, declared once and imported everywhere.</>,
+              <>The thirteen buffers, declared once and imported everywhere.</>,
             ],
             [
               <Code>shaders/api.wesl</Code>,
@@ -308,6 +319,15 @@ if (invocation >= invocations) { return; }                   // padding: nothing
                 A <Code>learn</Code> that changes nothing and <Code>LEARNS = false</Code>, so the
                 compiler drops the learning code. For a model with a <Code>learn</Code> function,{' '}
                 <Code>model.rs</Code> puts a module in its place that passes the model's on.
+              </>,
+            ],
+            [
+              <Code>shaders/setup.wesl</Code>,
+              <>
+                A <Code>setupNeuron</Code> and a <Code>setupSynapse</Code> that change nothing. For
+                a file created with <Code>--setup</Code>, <Code>model.rs</Code> puts a module in its
+                place that calls those of the set-up files in order (<Ref to="setup" />
+                ).
               </>,
             ],
             [
@@ -339,6 +359,7 @@ fn tick(@builtin(global_invocation_id) gid: vec3<u32>,
 
     let first = invocation * 4u;
     let end   = min(first + 4u, params.nodeCount);
+    atomicAdd(&ran[0], end - first);                             // the host checks the total
     for (var n = first; n < end; n++) {
         let position = getNeuronPosition(n);
         var received: array<i32, CHANNELS>;                      // what it was sent last tick
@@ -346,8 +367,7 @@ fn tick(@builtin(global_invocation_id) gid: vec3<u32>,
             received[c] = inbox[(params.firstNode + n) * CHANNELS + c];
         }
         let result = neuron(getNeuronInfo(n), received, context);   // the model
-        setNeuronVersion(n, getNeuronVersion(n) + 1u);           // byte n·17 of nodes
-        setNeuronInfo(n, result.info);
+        setNeuronInfo(n, result.info);                           // the version byte stays
         outputs[n] = result.output;                              // kept for the host
         if (result.output == 0u) { continue; }                   // nothing to send
         for (var i = 0u; i < params.edgesPerNode; i++) {
@@ -376,7 +396,9 @@ fn tick(@builtin(global_invocation_id) gid: vec3<u32>,
               <>Once per chunk, when a file is created.</>,
               <>
                 Asks the model's <Code>initNeuron</Code> and <Code>initSynapse</Code> for every
-                record of the chunk. Four neurons and their synapses per invocation.
+                record of the chunk, passes each through <Code>setupNeuron</Code> and{' '}
+                <Code>setupSynapse</Code> (<Ref to="setup" />) and writes the version and the info
+                they return. Four neurons and their synapses per invocation.
               </>,
             ],
             [
@@ -387,7 +409,8 @@ fn tick(@builtin(global_invocation_id) gid: vec3<u32>,
                 another part goes to the <Code>outbox</Code> in place of the <Code>atomicAdd</Code>.
                 Also adds each neuron's new record to the digest. If the model has a{' '}
                 <Code>learn</Code> function, the loop over the synapses runs for every neuron,
-                writes each synapse's new info and version, and adds them to the digest.
+                writes each synapse's new info, and adds it with the synapse's version to the
+                digest.
               </>,
             ],
             [

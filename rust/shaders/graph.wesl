@@ -6,10 +6,12 @@
 // was sent in the tick before (`inbox`), the model's `neuron` gives its new info and its output,
 // and for an output that isn't 0 the model's `synapse` says what each of its synapses adds to
 // the inbox of the neuron it leads to (`nextInbox`, which the neurons read in the next tick).
-// Both entry points count: `create` leaves version 0, `tick` adds 1 to the neuron's version.
+// A record's version byte says which kind of neuron or synapse it is. It is the user's: a
+// set-up file may give it a value in `create` (see `setup.wesl`), and nothing else writes it.
+// `tick` only reads it, and passes it to the model in the context.
 //
 // A model with a `learn` function also changes its synapses: in every tick, for every synapse,
-// `learn` gives the synapse's new info bytes, and its version goes up by one like its neuron's.
+// `learn` gives the synapse's new info bytes.
 // A synapse sends with the info it had before the tick; what it learned counts from the next.
 //
 // A file can be one shard of a network. What a synapse sends to a neuron of another shard goes
@@ -21,12 +23,13 @@
 // that ran the tick, whatever its chunks, so replicas of a shard can compare results.
 
 import package::constants::{DIGEST_BLOCK_SIZE, DIGEST_WORDS, DIMENSIONS_COUNT, INCOMING_RECORD_SIZE, NEURONS_PER_INVOCATION, NEURON_INFO_SIZE, OUTBOX_RECORD_SIZE};
-import package::structs::{NeuronContext, Position, SynapseContext};
-import package::bindings::{digest, dimensions, incoming, inbox, nextInbox, outbox, outputs, params};
+import package::structs::{Neuron, NeuronContext, Position, Synapse, SynapseContext};
+import package::bindings::{digest, dimensions, incoming, inbox, nextInbox, outbox, outputs, params, ran};
 import package::navigate::{NOT_IN_SHARD, getNeuronInfo, getNeuronPosition, getNeuronVersion, getShardNeuronIndex, getSynapseIndex, getSynapseInfo, getSynapseTo, getSynapseVersion, setNeuronInfo, setNeuronVersion, setSynapseInfo, setSynapseTo, setSynapseVersion};
 import package::api::mix;
 import package::model::{CHANNELS, initNeuron, initSynapse, neuron, synapse};
 import package::learning::{LEARNS, learn};
+import package::setup::{setupNeuron, setupSynapse};
 
 override WORKGROUP_SIZE: u32 = 256u;
 
@@ -79,19 +82,24 @@ fn create(
     for (var n = first; n < end; n++) {
         let position = getNeuronPosition(n);
         let seed = neuronSeed(position);
-        setNeuronVersion(n, 0u);
-        setNeuronInfo(n, initNeuron(NeuronContext(position, seed, 0u)));
+        let neuronContext = NeuronContext(position, seed, 0u, 0u);
+        let neuronMade = setupNeuron(Neuron(0u, initNeuron(neuronContext)), neuronContext);
+        let neuronVersion = neuronMade.version & 0xFFu;
+        setNeuronVersion(n, neuronVersion);
+        setNeuronInfo(n, neuronMade.info);
         for (var i = 0u; i < params.edgesPerNode; i++) {
             let s = getSynapseIndex(n, i);
-            let made = initSynapse(SynapseContext(position, nowhere, i, synapseSeed(seed, i), 0u));
+            let made = initSynapse(SynapseContext(position, nowhere, i, synapseSeed(seed, i), 0u, 0u, neuronVersion));
             // A target outside the space is brought back into it.
             var destination = made.destination;
             for (var d = 0u; d < DIMENSIONS_COUNT; d++) {
                 destination[d] = destination[d] % dimensions[d];
             }
-            setSynapseVersion(s, 0u);
+            let synapseContext = SynapseContext(position, destination, i, synapseSeed(seed, i), 0u, 0u, neuronVersion);
+            let synapseMade = setupSynapse(Synapse(0u, made.info), synapseContext);
+            setSynapseVersion(s, synapseMade.version & 0xFFu);
             setSynapseTo(s, destination);
-            setSynapseInfo(s, made.info);
+            setSynapseInfo(s, synapseMade.info);
         }
     }
 }
@@ -113,6 +121,7 @@ fn tick(
 
     let first = invocation * NEURONS_PER_INVOCATION;
     let end = min(first + NEURONS_PER_INVOCATION, params.nodeCount);
+    atomicAdd(&ran[0], end - first);
     for (var n = first; n < end; n++) {
         let position = getNeuronPosition(n);
         let seed = neuronSeed(position);
@@ -121,9 +130,8 @@ fn tick(
         for (var c = 0u; c < CHANNELS; c++) {
             received[c] = inbox[at + c];
         }
-        let result = neuron(getNeuronInfo(n), received, NeuronContext(position, seed, params.tick));
-        let version = (getNeuronVersion(n) + 1u) & 0xFFu;
-        setNeuronVersion(n, version);
+        let version = getNeuronVersion(n);
+        let result = neuron(getNeuronInfo(n), received, NeuronContext(position, seed, params.tick, version));
         setNeuronInfo(n, result.info);
         // The neuron's index in the file, its version and its info bytes, four to a word.
         var written = result.info;
@@ -142,12 +150,11 @@ fn tick(
         for (var i = 0u; i < params.edgesPerNode; i++) {
             let s = getSynapseIndex(n, i);
             let destination = getSynapseTo(s);
-            let context = SynapseContext(position, destination, i, synapseSeed(seed, i), params.tick);
+            let synapseVersion = getSynapseVersion(s);
+            let context = SynapseContext(position, destination, i, synapseSeed(seed, i), params.tick, synapseVersion, version);
             let synapseInfo = getSynapseInfo(s);
             if (LEARNS) {
                 let learned = learn(synapseInfo, result.info, result.output, context);
-                let synapseVersion = (getSynapseVersion(s) + 1u) & 0xFFu;
-                setSynapseVersion(s, synapseVersion);
                 setSynapseInfo(s, learned);
                 // Where the synapse leads, then its version and its info bytes.
                 var kept = learned;

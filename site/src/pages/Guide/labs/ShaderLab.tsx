@@ -7,14 +7,15 @@ import { whole } from '../../../model/sizes';
 export function ShaderLab() {
   const [neuronsText, setNeuronsText] = useState('10');
   const [edgesText, setEdgesText] = useState('2');
-  const [versionText, setVersionText] = useState('255');
+  const [countText, setCountText] = useState('255');
   const [order, setOrder] = useState<number[] | null>(null);
   const [done, setDone] = useState(0);
 
   const neurons = whole(neuronsText, 1, 24, 1);
   const edges = whole(edgesText, 1, 4, 1);
-  const version = whole(versionText, 0, 255);
-  const next = (version + 1) % 256;
+  // An info byte of a model that counts its ticks there, like the tests' still.wesl.
+  const count = whole(countText, 0, 255);
+  const next = (count + 1) % 256;
   const invocations = Math.ceil(neurons / 4);
   const reset = () => {
     setOrder(null);
@@ -58,10 +59,10 @@ export function ShaderLab() {
           onChange={change(setEdgesText)}
         />
         <Field
-          label="Version before"
+          label="Info byte before"
           width="s"
-          value={versionText}
-          onChange={change(setVersionText)}
+          value={countText}
+          onChange={change(setCountText)}
         />
         <Button size="small" onClick={run}>
           ▶ Dispatch
@@ -71,13 +72,13 @@ export function ShaderLab() {
         </Button>
       </Controls>
       <Soft>
-        Neuron version bytes, one box per neuron, grouped by the invocation that owns them. Below
-        each: its synapses, which a tick only reads (a model that learns writes them too, each
-        invocation its own).
+        One box per neuron, grouped by the invocation that owns it: an info byte in which this model
+        counts the neuron's ticks. Below each: its synapses, which a tick only reads (a model that
+        learns writes them too, each invocation its own).
       </Soft>
       <div className="invocations">
         {Array.from({ length: invocations }, (_, index) => index).map(invocation => {
-          const shown = finished.has(invocation) ? next : version;
+          const shown = finished.has(invocation) ? next : count;
           const first = 4 * invocation;
           const owned = Array.from(
             { length: Math.min(neurons, first + 4) - first },
@@ -91,7 +92,7 @@ export function ShaderLab() {
               <div className="row">
                 {owned.map(neuron => (
                   <div key={neuron} className="neuron">
-                    <b title={`neuron ${neuron}: version byte at byte ${neuron * 17} of nodes`}>
+                    <b title={`neuron ${neuron}: info byte 0, at byte ${neuron * 17 + 1} of nodes`}>
                       {shown}
                     </b>
                     <div className="synapses">
@@ -116,8 +117,9 @@ export function ShaderLab() {
           <>
             <b>Host check passed.</b> Invocations ran in the order {order.join(', ')}; any order
             gives the same bytes, because each owns its words and what synapses send is added
-            atomically. All {neurons} neuron versions are {version} + 1 = {next}
-            {next === 0 ? ' (255 wraps to 0; the host expects exactly that)' : ''}.
+            atomically. The shader counted {neurons} neurons, the chunk's count, and every neuron's
+            byte is {count} + 1 = {next}
+            {next === 0 ? ' (255 wraps to 0)' : ''}.
           </>
         ) : (
           <span className="soft">

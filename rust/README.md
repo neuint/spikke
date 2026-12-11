@@ -29,8 +29,8 @@ The page of `spikke monitor` is embedded when the binary is built:
 ## Commands
 
 ```
-spikke SPACE EDGES [OUT] [--model FILE] [--shard K/N] [--network ID] [--ram-budget SIZE]
-                         [--gpu-budget SIZE] [--adapter NAME]
+spikke SPACE EDGES [OUT] [--model FILE] [--setup FILE]… [--shard K/N] [--network ID]
+                         [--ram-budget SIZE] [--gpu-budget SIZE] [--adapter NAME]
 spikke PATH… [--ticks NUMBER] [--model FILE] [--ram-budget SIZE] [--gpu-budget SIZE]
              [--adapter NAME] [--allow-low-disk]
              [--input FILE] [--record FILE] [--record-outputs FILE]
@@ -53,6 +53,7 @@ spikke monitor [PATH…] [--port NUMBER] [--dev-origin URL]
 | Run ticks of it, in place | `spikke g.bin --ticks 100` | [A tick](https://neuint.github.io/spikke/guide.html#tick), [Planning: tiers and chunks](https://neuint.github.io/spikke/guide.html#plan), [The four run flows](https://neuint.github.io/spikke/guide.html#flow) |
 | Know what happens to your file, and on Ctrl-C | | [Safety and Ctrl-C](https://neuint.github.io/spikke/guide.html#safety), [Every refusal](https://neuint.github.io/spikke/guide.html#errors) |
 | Use your own neurons and synapses | `--model my.wesl` | [Writing a model](https://neuint.github.io/spikke/guide.html#model) |
+| Have several kinds of neuron and synapse, or change the new records | `--setup kinds.wesl` | [Versions and set-up files](https://neuint.github.io/spikke/guide.html#setup) |
 | Feed signals in, record the neurons | `--input in.txt --record out.rec` | [Signals in, records out](https://neuint.github.io/spikke/guide.html#feeds) |
 | Split a network into parts | `--shard 0/2`, `--network ID` | [Shards and networks](https://neuint.github.io/spikke/guide.html#shards) |
 | Run the parts in one process | `spikke p0.bin p1.bin --ticks 100` | [Shards run together](https://neuint.github.io/spikke/guide.html#together) |

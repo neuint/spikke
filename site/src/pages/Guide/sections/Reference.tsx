@@ -112,6 +112,16 @@ export function Reference() {
               </>,
             ],
             [
+              <Code>--setup FILE</Code>,
+              <>create</>,
+              <>
+                A set-up file, WESL: changes the version and the info of the records the model made
+                (<Ref to="setup" />
+                ). Given several times, they are applied in that order. The parts of a network need
+                the same ones.
+              </>,
+            ],
+            [
               <Code>--ram-budget SIZE</Code>,
               <>create, run</>,
               <>
@@ -264,7 +274,7 @@ export function Reference() {
               <>unsupported graph file version</>,
               <>
                 Made by another format version (2: before shards; 3: when every synapse was 16
-                bytes).
+                bytes; 6: when a tick counted in the version bytes).
               </>,
               <>Create the file again.</>,
             ],
@@ -285,6 +295,23 @@ export function Reference() {
                 dimensions need.
               </>,
               <>Use the build that made it.</>,
+            ],
+            [
+              <>--setup only applies when creating a file</>,
+              <>
+                <Code>--setup</Code> was given with a file that exists.
+              </>,
+              <>
+                A set-up changes new records, once. Create the file again with it, or leave it out.
+              </>,
+            ],
+            [
+              <>a set-up file declares setupNeuron, setupSynapse, or both</>,
+              <>The set-up file has neither function.</>,
+              <>
+                Write one (<Ref to="setup" />
+                ).
+              </>,
             ],
             [
               <>is in use by another spikke run</>,
@@ -433,12 +460,12 @@ export function Reference() {
             [
               <>
                 <Code>rust/src/model.rs</Code>, <Code>rust/shaders/api.wesl</Code>,{' '}
-                <Code>model.wesl</Code>
+                <Code>model.wesl</Code>, <Code>setup.wesl</Code>
               </>,
-              <>model</>,
+              <>model, setup</>,
               <>
-                Compiling a model with the shaders, its channels and hash; what a model is written
-                with; the built-in one.
+                Compiling a model and the set-up files with the shaders, its channels and hashes;
+                what a model is written with; the built-in one; the set-up that changes nothing.
               </>,
             ],
             [
@@ -623,6 +650,13 @@ export function Reference() {
             [<b>Peer</b>, <>Another machine's monitor, listed with its key.</>],
             [<b>Quorum</b>, <>How many replicas of a shard must vote the same for a tick.</>],
             [<b>Replica</b>, <>One process that computes one whole shard.</>],
+            [
+              <b>Set-up file</b>,
+              <>
+                A WESL file that changes the version and the info of new records when a file is
+                created (<Code>--setup</Code>).
+              </>,
+            ],
             [<b>Shard</b>, <>One of N equal parts of a network, in a file of its own.</>],
             [
               <b>Signal</b>,
@@ -649,8 +683,8 @@ export function Reference() {
             [
               <b>Version byte</b>,
               <>
-                The first byte of every record. A neuron's goes up by one in every tick; a synapse's
-                is 0.
+                The first byte of every record: which kind of neuron or synapse it is. 0, or what a
+                set-up file gave it; a tick reads it and never writes it.
               </>,
             ],
             [<b>Workgroup</b>, <>256 invocations that the GPU schedules together.</>],

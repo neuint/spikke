@@ -18,8 +18,7 @@ export function Model() {
           </li>
           <li>
             <b>Compute.</b> The model's <Code>neuron</Code> function turns the neuron's 16 info
-            bytes and its inbox into new info bytes and an <b>output</b>, a <Code>u32</Code>. The
-            neuron's version byte goes up by one.
+            bytes and its inbox into new info bytes and an <b>output</b>, a <Code>u32</Code>.
           </li>
           <li>
             <b>Send.</b> If the output isn't 0, the model's <Code>synapse</Code> function is asked
@@ -28,8 +27,8 @@ export function Model() {
           </li>
           <li>
             <b>Learn.</b> Only if the model has a <Code>learn</Code> function: every synapse gets
-            new info bytes from it, and its version byte goes up by one. A synapse sends with the
-            info it had <i>before</i> the tick; what it learned counts from the next tick on.
+            new info bytes from it. A synapse sends with the info it had <i>before</i> the tick;
+            what it learned counts from the next tick on.
           </li>
           <li>
             <b>Swap.</b> When every neuron has run, the next inboxes become the inboxes, the new
@@ -45,13 +44,18 @@ export function Model() {
                 Replaced by what <Code>neuron</Code> returns.
               </>,
             ],
-            [<>A neuron's version byte</>, <>Plus one, wrapping from 255 to 0.</>],
+            [
+              <>Version bytes, of neurons and of synapses</>,
+              <>
+                Nothing: a tick reads them and hands them to the model (<Ref to="setup" />
+                ).
+              </>,
+            ],
             [
               <>Synapses</>,
               <>
                 Only read, unless the model learns: then every synapse's info bytes are replaced by
-                what <Code>learn</Code> returns and its version byte goes up by one. Where a synapse
-                leads never changes.
+                what <Code>learn</Code> returns. Where a synapse leads never changes.
               </>,
             ],
             [<>Inboxes</>, <>Replaced by the sums of what was sent in this tick.</>],
@@ -192,6 +196,14 @@ fn learn(info: SynapseInfo, neuron: NeuronInfo, output: u32, context: SynapseCon
               </>,
             ],
             [
+              <Code>NeuronContext.version</Code>,
+              <Code>u32</Code>,
+              <>
+                The neuron's version byte (<Ref to="setup" />
+                ); 0 in <Code>initNeuron</Code>.
+              </>,
+            ],
+            [
               <Code>SynapseContext.source</Code>,
               <Code>Position</Code>,
               <>The neuron the synapse comes from.</>,
@@ -219,6 +231,18 @@ fn learn(info: SynapseInfo, neuron: NeuronInfo, output: u32, context: SynapseCon
               <>
                 The tick being run; 0 in <Code>initSynapse</Code>.
               </>,
+            ],
+            [
+              <Code>SynapseContext.version</Code>,
+              <Code>u32</Code>,
+              <>
+                The synapse's version byte; 0 in <Code>initSynapse</Code>.
+              </>,
+            ],
+            [
+              <Code>SynapseContext.neuronVersion</Code>,
+              <Code>u32</Code>,
+              <>The version byte of the neuron the synapse comes from.</>,
             ],
           ]}
         />
@@ -261,6 +285,20 @@ fn learn(info: SynapseInfo, neuron: NeuronInfo, output: u32, context: SynapseCon
               <Code>SynapseInit</Code>,
               <>
                 <Code>destination: Position</Code>, <Code>info: SynapseInfo</Code>.
+              </>,
+            ],
+            [
+              <Code>Neuron</Code>,
+              <>
+                <Code>version: u32</Code>, <Code>info: NeuronInfo</Code>: a neuron record, in a
+                set-up file.
+              </>,
+            ],
+            [
+              <Code>Synapse</Code>,
+              <>
+                <Code>version: u32</Code>, <Code>info: SynapseInfo</Code>: a synapse record without
+                where it leads, in a set-up file.
               </>,
             ],
           ]}
@@ -391,8 +429,8 @@ fn learn(info: SynapseInfo, neuron: NeuronInfo, output: u32, context: SynapseCon
             same tick learned, and every tier and every split gives the same bytes.
           </li>
           <li>
-            <b>The version byte</b> of every synapse goes up by one per tick, wrapping from 255 to
-            0, like a neuron's. In a model that doesn't learn it stays 0.
+            <b>The version byte</b> of a synapse stays what it was: <Code>learn</Code> returns the
+            info bytes only.
           </li>
           <li>
             <b>What it costs.</b> Without <Code>learn</Code> a tick only reads synapses: the host
@@ -454,8 +492,101 @@ spikke net.bin --ticks 1000 --model my.wesl    # run it; another model is refuse
         <Soft>
           <Code>rust/tests/models/ring.wesl</Code> is a model whose results can be worked out by
           hand (every neuron leads to the ones after it and sends in every tick), and{' '}
-          <Code>still.wesl</Code> one where nothing happens. The tests use both.
+          <Code>still.wesl</Code> one where a neuron only counts its ticks. The tests use both.
         </Soft>
+      </Section>
+      <Section id="setup" title={title('setup')} tags={['model']}>
+        <P>
+          Every record starts with a <b>version byte</b> (<Ref to="records" />
+          ). spikke gives it no meaning: it says which kind of neuron or synapse the record is, in
+          whatever sense your model needs. One model can hold several kinds of neuron (excitatory
+          and inhibitory, an input layer and the rest) and branch on the version it is handed.
+        </P>
+        <DataTable
+          head={[<>When</>, <>What happens to a version byte</>]}
+          rows={[
+            [
+              <>The file is created</>,
+              <>
+                0, then whatever the set-up files return for the record. Without a set-up file it
+                stays 0.
+              </>,
+            ],
+            [
+              <>A tick</>,
+              <>
+                Read and handed to the model: <Code>context.version</Code> in <Code>neuron</Code>,{' '}
+                <Code>context.version</Code> (the synapse's) and <Code>context.neuronVersion</Code>{' '}
+                (its neuron's) in <Code>synapse</Code> and <Code>learn</Code>. Never written, by a
+                model that learns either.
+              </>,
+            ],
+          ]}
+        />
+        <H3>A set-up file</H3>
+        <P>
+          A <b>set-up file</b> is a step between the model's <Code>initNeuron</Code> and{' '}
+          <Code>initSynapse</Code> and the file: it is given every new record and returns the record
+          the file gets. It is a WESL file with one or both of these functions:
+        </P>
+        <Pre>{`fn setupNeuron(neuron: Neuron, context: NeuronContext) -> Neuron
+fn setupSynapse(synapse: Synapse, context: SynapseContext) -> Synapse`}</Pre>
+        <P>
+          <Code>Neuron</Code> and <Code>Synapse</Code> hold a <Code>version</Code> and the{' '}
+          <Code>info</Code> bytes, so a set-up can change both. Pass it when the file is created,
+          with <Code>--setup FILE</Code>; several are applied in the order given, each to what the
+          one before returned:
+        </P>
+        <Pre>{`spikke 64x64x16 8 net.bin --model my.wesl --setup kinds.wesl --setup inputs.wesl
+spikke net.bin --ticks 1000 --model my.wesl      # a run needs the model only`}</Pre>
+        <Pre>{`// kinds.wesl: every fifth neuron along dimension 0 is of kind 2, the others of kind 1,
+// and the synapses of a kind-2 neuron start with a negative weight.
+import package::structs::{Neuron, NeuronContext, Synapse, SynapseContext};
+import package::api::{getCoordinate, getSynapseI16, setSynapseI16};
+
+fn setupNeuron(neuron: Neuron, context: NeuronContext) -> Neuron {
+    let kind = select(1u, 2u, getCoordinate(context.position, 0u) % 5u == 0u);
+    return Neuron(kind, neuron.info);
+}
+
+fn setupSynapse(synapse: Synapse, context: SynapseContext) -> Synapse {
+    var info = synapse.info;
+    if (context.neuronVersion == 2u) {
+        setSynapseI16(&info, 0u, -abs(getSynapseI16(info, 0u)));
+    }
+    return Synapse(context.neuronVersion, info);
+}`}</Pre>
+        <ul>
+          <li>
+            <b>What it is told.</b> The same contexts as a model's functions. <Code>version</Code>{' '}
+            is 0 in them (the record's own version is in the record); in <Code>setupSynapse</Code>,{' '}
+            <Code>context.neuronVersion</Code> is the version of the synapse's neuron as every
+            set-up file left it, and <Code>context.destination</Code> is where the synapse leads.
+          </li>
+          <li>
+            <b>What it can't change.</b> Where a synapse leads: that is the model's{' '}
+            <Code>initSynapse</Code>. A version is one byte: the low 8 bits of what is returned.
+          </li>
+          <li>
+            <b>The same rules as a model</b>: pure, with integers, so every tier, every split into
+            shards and every machine gives the same bytes. It runs on the GPU, inside the step that
+            creates the records.
+          </li>
+          <li>
+            <b>Only when the file is created.</b> <Code>--setup</Code> with an existing file is
+            refused. A run needs the model and not the set-up files.
+          </li>
+          <li>
+            <b>The header keeps a hash</b> of the set-up files' sources, in their order (0 without
+            any): the parts of one network must have been created with the same ones, and files that
+            differ in it aren't run together (<Ref to="shards" />
+            ).
+          </li>
+          <li>
+            <b>A file with neither function</b> is refused, and a mistake in one stops the creation
+            with the compiler's message, before anything is written.
+          </li>
+        </ul>
       </Section>
     </>
   );

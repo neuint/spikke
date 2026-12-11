@@ -1,4 +1,4 @@
-//! On-disk graph file format, version 6.
+//! On-disk graph file format, version 7.
 //!
 //! A file is a 360-byte header followed by the node section, the edge section and the inbox
 //! section, back to back with no padding. All integers are little-endian.
@@ -15,7 +15,8 @@
 //! | 32..36  | node record size (17)                     |
 //! | 36..40  | edge record size (`6 + 2·D`)              |
 //! | 40..44  | `D`: dimensions the space uses, 1 to 64   |
-//! | 44..60  | zero                                      |
+//! | 44..52  | hash of the set-up files, 0 without any   |
+//! | 52..60  | zero                                      |
 //! | 60..64  | shard index                               |
 //! | 64..68  | shard count                               |
 //! | 68..72  | zero                                      |
@@ -73,13 +74,14 @@ pub const MAX_DIMENSIONS: usize = 64;
 pub const MAX_DIMENSION_SIZE: u32 = 1 << 16;
 /// Size of one coordinate in bytes.
 pub const COORDINATE_BYTES: u64 = 2;
-/// Size of a node's version counter, the first byte of its record.
+/// Size of a node's version, the first byte of its record: which kind of node it is, set when
+/// the file is created (0, or what a set-up file gave it) and never written by a tick.
 pub const NODE_VERSION_BYTES: u64 = 1;
 /// Size of a node's info, after its version.
 pub const NODE_INFO_BYTES: u64 = 16;
 /// Size of one node record in bytes: version and info.
 pub const NODE_BYTES: u64 = NODE_VERSION_BYTES + NODE_INFO_BYTES;
-/// Size of an edge's version counter, the first byte of its record.
+/// Size of an edge's version, the first byte of its record: like a node's.
 pub const EDGE_VERSION_BYTES: u64 = 1;
 /// Size of an edge's info, after its "to".
 pub const EDGE_INFO_BYTES: u64 = 5;
@@ -89,7 +91,7 @@ pub const MAX_EDGE_BYTES: u64 =
     EDGE_VERSION_BYTES + MAX_DIMENSIONS as u64 * COORDINATE_BYTES + EDGE_INFO_BYTES;
 
 const MAGIC: &[u8; 8] = b"SPIKKEGR";
-const VERSION: u32 = 6;
+const VERSION: u32 = 7;
 const HEADER_LEN: usize = HEADER_BYTES as usize;
 const STATUS_COMPLETE: u32 = 0;
 const STATUS_WRITING: u32 = 1;
@@ -97,6 +99,8 @@ const STATUS_WRITING: u32 = 1;
 const DIMENSION_COUNT_OFFSET: usize = 40;
 /// Offset of the dimension sizes in the header: [`MAX_DIMENSIONS`] of them.
 const DIMENSIONS_OFFSET: usize = 104;
+/// Byte offset in the header of the hash of the set-up files.
+const SETUP_OFFSET: usize = 44;
 /// Offset of the shard index in the header; the shard count follows it.
 const SHARD_OFFSET: usize = 60;
 /// Offset of the network id in the header.
@@ -429,6 +433,8 @@ pub struct Shape {
     pub channels: u32,
     /// Hash of the source of the model the file was created with.
     pub model: u64,
+    /// Hash of the sources of the set-up files the file was created with, 0 without any.
+    pub setup: u64,
 }
 
 impl Shape {
@@ -486,7 +492,14 @@ impl Shape {
             network,
             channels: 1,
             model: 0,
+            setup: 0,
         })
+    }
+
+    /// The same shape for a file created with set-up files whose sources hash to `setup`.
+    #[must_use]
+    pub fn with_setup(self, setup: u64) -> Shape {
+        Shape { setup, ..self }
     }
 
     /// The same shape for a model with `channels` inbox values per node, whose source hashes to
@@ -602,6 +615,7 @@ impl Header {
         bytes[CHANNELS_OFFSET..CHANNELS_OFFSET + 4]
             .copy_from_slice(&self.shape.channels.to_le_bytes());
         bytes[MODEL_OFFSET..MODEL_OFFSET + 8].copy_from_slice(&self.shape.model.to_le_bytes());
+        bytes[SETUP_OFFSET..SETUP_OFFSET + 8].copy_from_slice(&self.shape.setup.to_le_bytes());
         bytes
     }
 
@@ -684,6 +698,7 @@ impl Header {
         let Ok(shape) = shape.with_model(channels, read_u64(bytes, MODEL_OFFSET)) else {
             return Err(FormatError::BadChannels(channels));
         };
+        let shape = shape.with_setup(read_u64(bytes, SETUP_OFFSET));
         if file_len != shape.file_len() {
             return Err(FormatError::LengthMismatch {
                 expected: shape.file_len(),
@@ -867,7 +882,7 @@ mod tests {
         };
         let bytes = header.encode();
         assert_eq!(&bytes[0..8], b"SPIKKEGR");
-        assert_eq!(&bytes[8..12], &6u32.to_le_bytes());
+        assert_eq!(&bytes[8..12], &7u32.to_le_bytes());
         assert_eq!(&bytes[12..16], &0u32.to_le_bytes());
         assert_eq!(&bytes[16..24], &1001u64.to_le_bytes());
         assert_eq!(&bytes[24..32], &3u64.to_le_bytes());
@@ -875,7 +890,7 @@ mod tests {
         assert_eq!(&bytes[36..40], &12u32.to_le_bytes());
         // The space uses 3 dimensions; the header holds the size of every one it has room for.
         assert_eq!(&bytes[40..44], &3u32.to_le_bytes());
-        assert_eq!(&bytes[44..60], &[0u8; 16]);
+        assert_eq!(&bytes[44..60], &[0u8; 16], "no set-up, and reserved");
         assert_eq!(bytes.len(), 360);
         assert!(
             bytes[104 + 4 * 3..]
@@ -896,13 +911,23 @@ mod tests {
         assert!(bytes[92..104].iter().all(|&b| b == 0));
 
         let header = Header {
-            shape: header.shape.with_model(3, 0x0123_4567_89ab_cdef).unwrap(),
+            shape: header
+                .shape
+                .with_model(3, 0x0123_4567_89ab_cdef)
+                .unwrap()
+                .with_setup(0x1122_3344_5566_7788),
             status: Status::Complete,
             tick: 0x1_0000_0002,
         };
         let bytes = header.encode();
         assert_eq!(&bytes[80..88], &0x1_0000_0002u64.to_le_bytes(), "tick");
         assert_eq!(&bytes[88..92], &3u32.to_le_bytes(), "channels");
+        assert_eq!(
+            &bytes[44..52],
+            &0x1122_3344_5566_7788u64.to_le_bytes(),
+            "set-up"
+        );
+        assert_eq!(&bytes[52..60], &[0; 8]);
         assert_eq!(&bytes[92..96], &[0; 4]);
         assert_eq!(
             &bytes[96..104],

@@ -26,6 +26,8 @@ pub struct Options {
     pub adapter: Option<String>,
     /// The model's WESL file (`--model`); `None` is the built-in model.
     pub model: Option<PathBuf>,
+    /// Set-up files (`--setup`, any number), in the order they are applied to a new file.
+    pub setups: Vec<PathBuf>,
     /// Signals from outside, added while ticks run (`--input`).
     pub input: Option<PathBuf>,
     /// Where the node records after every tick are appended (`--record`).
@@ -184,6 +186,13 @@ pub fn parse(args: &[String]) -> gpu::Result<Command> {
             "--model" => {
                 let value = once(arg, options.model.is_some(), iter.next(), "FILE")?;
                 options.model = Some(PathBuf::from(value));
+            }
+            "--setup" => {
+                let value = iter
+                    .next()
+                    .filter(|value| !value.trim().is_empty())
+                    .ok_or("--setup needs a FILE (try --help)")?;
+                options.setups.push(PathBuf::from(value));
             }
             "--input" => {
                 let value = once(arg, options.input.is_some(), iter.next(), "FILE")?;
@@ -409,6 +418,13 @@ pub fn parse(args: &[String]) -> gpu::Result<Command> {
     };
     if (shard.is_some() || network.is_some()) && !creates {
         return Err("--shard and --network only apply when creating a file (try --help)".into());
+    }
+    if !options.setups.is_empty() && !creates {
+        return Err(
+            "--setup only applies when creating a file: a set-up changes the records the \
+             model made, once (try --help)"
+                .into(),
+        );
     }
 
     let records = options.record.is_some() || options.record_outputs.is_some();
@@ -704,6 +720,25 @@ mod tests {
     }
 
     #[test]
+    fn parses_set_up_files_in_their_order() {
+        let Command::New { options, .. } = parse(&args(&[
+            "10x10", "2", "g.bin", "--setup", "a.wesl", "--model", "m.wesl", "--setup", "b.wesl",
+        ]))
+        .unwrap() else {
+            panic!("SPACE EDGES OUT creates a file");
+        };
+        assert_eq!(
+            options.setups,
+            [PathBuf::from("a.wesl"), PathBuf::from("b.wesl")]
+        );
+        let err = parse(&args(&["g.bin", "--setup", "a.wesl"])).unwrap_err();
+        assert!(
+            err.to_string().contains("only applies when creating"),
+            "{err}"
+        );
+    }
+
+    #[test]
     fn parses_ticks_and_model() {
         assert_eq!(
             parse(&args(&["g.bin", "--ticks", "250", "--model", "m.wesl"])).unwrap(),
@@ -756,6 +791,11 @@ mod tests {
             &["monitor", "--ticks", "3"],
             &["monitor", "--model", "m.wesl"],
             &["g.bin", "--model"],
+            &["g.bin", "--setup", "s.wesl"],
+            &["info", "--setup", "s.wesl"],
+            &["monitor", "--setup", "s.wesl"],
+            &["digest", "g.bin", "--setup", "s.wesl"],
+            &["10", "2", "--setup"],
         ] {
             assert!(parse(&args(bad)).is_err(), "{bad:?} should fail");
         }

@@ -40,3 +40,6 @@ import package::structs::Params;
 // What `neuron` returned as the output of each neuron of the chunk in this tick, one word per
 // neuron. Nothing in a tick reads it: the host does, for a recording or the monitor.
 @group(0) @binding(11) var<storage, read_write> outputs: array<u32>;
+// Word 0 counts the neurons the last `tick` dispatch ran: the host sets it to 0 before and
+// compares it with the chunk's neuron count after, so a dispatch that skipped some is an error.
+@group(0) @binding(12) var<storage, read_write> ran: array<atomic<u32>>;

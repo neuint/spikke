@@ -31,7 +31,7 @@ A node record is 17 bytes (version byte + 16 info bytes) and an edge record 8 by
 bytes: `6 + 2·D`, so never use a constant for it: `Shape::edge_bytes`, `getSynapseSize()` in the
 shader, `edgeBytes(dimensions)` on the page), `EDGES` per node. Positions and
 an edge's "from" aren't stored: they follow from the record's index. All in one binary graph file
-(format v6: 360-byte header with the dimension count, the shard, the network id, the tick count,
+(format v7: 360-byte header with the dimension count, the hash of the set-up files, the shard, the network id, the tick count,
 the model's channels and hash and the 64 dimension sizes, then the node, edge and inbox sections; see the guide's "file"
 section). A file holds one shard of a network: a run of consecutive nodes,
 `Shape::first_node` on; record `r` of the file is node `first_node + r`.
@@ -45,11 +45,22 @@ edge sends (`synapse`). In a tick the nodes read `inbox` and edges add to `nextI
 (atomically); the host swaps the two after every tick (`ChunkProcessor::end_tick`), so a signal
 sent in tick `t` is read in `t + 1` and every tier gives the same bytes. Keep that: a model's
 functions are pure and use integers, and nothing in a tick may depend on the order of chunks or
-invocations. Both inbox buffers hold the whole file and stay on the GPU for the run. A node's
-version byte counts its ticks; edges are only read by a tick, unless the model has a `learn`
-function (`Model::learns`): then `tick` writes every edge's info (what `learn` returns) and
-version after `synapse` read the old info, and the host reads the edges back and writes them
+invocations. Both inbox buffers hold the whole file and stay on the GPU for the run. Edges are only read by a tick, unless the model has a `learn`
+function (`Model::learns`): then `tick` writes every edge's info (what `learn` returns)
+after `synapse` read the old info, and the host reads the edges back and writes them
 with the nodes (`ChunkProcessor::tick_chunk_learning`, `read_edges`).
+
+A record's version byte is the user's: which kind of node or edge it is. `create` writes it (0,
+or what the set-up files return) and a tick never does, of a node or an edge, learning or not:
+keep that. The model reads it (`NeuronContext.version`, `SynapseContext.version` and
+`neuronVersion`). A set-up file (`--setup FILE`, any number, only when creating) is a WESL
+module with `setupNeuron`, `setupSynapse` or both, each from the record the model made (version
+and info) to the one the file gets; `create` calls them through the `setup` module, which
+`model.rs` generates to call the files' (modules `setup0`, `setup1`, …) in order. It can't
+change where an edge leads, and the parts of a network must have the same set-up hash
+(`Shape::setup`). That the GPU ran a tick for every node is checked by a count: `tick` adds the
+nodes of each invocation to `ran` (binding 12) and `ChunkProcessor::run_tick` compares it with
+the chunk's.
 
 `spikke A.bin B.bin … --ticks N` runs all the shards of one network together (`run_shards`):
 what an edge sends to a node of another shard goes to the `outbox` (a record of `D + 2` words:
@@ -111,13 +122,15 @@ has the details):
   file's space (`DIMENSIONS_LINE` in `model.rs`: keep the two the same), and `build.rs` and the
   shader tests compile it as written, with 5, `api.wesl`
   what a model is written with, `model.wesl` the built-in model, `learning.wesl` the `learn`
-  of a model without one (`model.rs` replaces it with `LEARNING` for a model that has one). A new framework module must be
+  of a model without one (`model.rs` replaces it with `LEARNING` for a model that has one), `setup.wesl` the
+  set-up of a file created without `--setup`. A new framework module must be
   added to `MODULES` in `model.rs`.
-- `rust/src/model.rs`: compiles a model with the shaders; its `CHANNELS` and the hash of its
-  source that a file keeps.
-- `rust/tests/models/`: `still.wesl` (nothing happens: the end-to-end tests use it to tell what
-  a run wrote), `ring.wesl` (results with a closed form), `echo.wesl` (outputs with a closed
-  form) and `hebb.wesl` (a model that learns, with a closed form).
+- `rust/src/model.rs`: compiles a model and the set-up files with the shaders; its `CHANNELS`
+  and the hashes of its source and of the set-up files that a file keeps.
+- `rust/tests/models/`: `still.wesl` (a tick only counts in a node's first info byte: the end-to-end tests
+  use it to tell what a run wrote), `ring.wesl` (results with a closed form), `echo.wesl` (outputs with a closed
+  form), `hebb.wesl` (a model that learns, with a closed form) and `kinds.wesl` (a model that does
+  what the version bytes say, with the set-up files `kinds_setup.wesl` and `kinds_tenfold.wesl`).
 - `rust/shaders/navigate_test.wesl`: test entry points for the helpers, compiled by `build.rs` to
   `$OUT_DIR/navigate_test.wgsl` and run by `src/shader_tests.rs`.
 - `rust/src/main.rs`: entry point (parse, run, print errors).
@@ -212,6 +225,7 @@ cargo run --release -- 64x64x16 3 g.bin # new graph: a 64 × 64 × 16 space, 3 e
 cargo run --release -- g.bin --ticks 100   # run 100 ticks of g.bin in place
 cargo run --release -- p0.bin p1.bin --ticks 100   # every shard of a network, together
 cargo run --release -- 64x64x16 3 m.bin --model my.wesl   # with your own model
+cargo run --release -- 64x64x16 3 k.bin --setup kinds.wesl   # set versions and info of the new records
 cargo run --release -- g.bin --adapter intel   # on the adapter whose info line contains "intel"
 cargo run --release -- 64x64x16 3 part.bin --shard 0/2   # only the first half of that network
 cargo run --release -- p0.bin --ticks 100 --manifest run.manifest --identity 0a.key   # a replica
@@ -275,7 +289,7 @@ with a scope: `<type>(<scope>): <message>`.
   of a space with an even number of dimensions share words too, but the edges of 4 nodes are
   always whole words).
 - An entry point's pipeline has only the bindings it uses: `Gpu::dispatch_bindings` takes each
-  buffer with its binding number (`create` 0 to 4, `tick` 0 to 8, 10 and 11, `deliver` 2, 6 and 9,
+  buffer with its binding number (`create` 0 to 4, `tick` 0 to 8 and 10 to 12, `deliver` 2, 6 and 9,
   `seal` 2, 6 and 10).
 - Declare bindings once, in `bindings.wesl`, and import them. naga's Metal
   backend can't pass a storage array where a function expects a value array

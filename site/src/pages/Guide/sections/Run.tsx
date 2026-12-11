@@ -144,8 +144,8 @@ export function Run() {
             place prints a warning that the file is being overwritten before it starts.
           </li>
           <li>
-            <b>The GPU is checked.</b> After every chunk the host compares every version byte with
-            what it was before plus one. A mismatch stops the run with the record's number.
+            <b>The GPU is checked.</b> The shader counts the neurons it ran the tick for, and after
+            every chunk the host compares that count with the chunk's. A mismatch stops the run.
           </li>
         </ol>
         <H3>Ctrl-C</H3>
@@ -609,8 +609,7 @@ shard 1 quorum 1              # a quorum of its own for one shard`}</Pre>
           <li>
             A replica keeps the result of a tick for the others when one of its group voted for
             another result, so the one that lost finds a result of the <i>same</i> tick to compare
-            with. Against a later tick every block of neuron records differs, since every version
-            byte went up.
+            with. Against a later tick far more blocks differ: every neuron that changed since.
           </li>
           <li>
             A replica that joins with only its file, or runs <Code>spikke sync</Code>, holds no

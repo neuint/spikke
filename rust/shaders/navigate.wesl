@@ -85,12 +85,12 @@ fn getFirstPosition() -> Position {
     return position;
 }
 
-// Version counter of chunk-local neuron `n`.
+// Version byte of chunk-local neuron `n`: which kind of neuron it is.
 fn getNeuronVersion(n: u32) -> u32 {
     return getNodesByte(n * NEURON_SIZE);
 }
 
-// Sets the version counter of chunk-local neuron `n` (low 8 bits of `version`). The invocation
+// Sets the version byte of chunk-local neuron `n` (low 8 bits of `version`). The invocation
 // must own the word it is in (see `setNodesByte`).
 fn setNeuronVersion(n: u32, version: u32) {
     setNodesByte(n * NEURON_SIZE, version);
@@ -136,12 +136,12 @@ fn getSynapseSize() -> u32 {
     return SYNAPSE_VERSION_SIZE + getSynapseToSize() + SYNAPSE_INFO_SIZE;
 }
 
-// Version counter of synapse `s`.
+// Version byte of synapse `s`: which kind of synapse it is.
 fn getSynapseVersion(s: u32) -> u32 {
     return getEdgesByte(s * getSynapseSize());
 }
 
-// Sets the version counter of synapse `s` (low 8 bits of `version`). The invocation must own
+// Sets the version byte of synapse `s` (low 8 bits of `version`). The invocation must own
 // the word it is in (see `setEdgesByte`): it does when it owns four consecutive neurons, counted
 // from a multiple of four, and `s` belongs to one of them.
 fn setSynapseVersion(s: u32, version: u32) {

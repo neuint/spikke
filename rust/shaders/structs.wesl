@@ -41,6 +41,9 @@ struct NeuronContext {
     seed: u32,
     // The tick being run, counted from 0; 0 in `initNeuron`.
     tick: u32,
+    // The neuron's version byte: which kind of neuron it is. Only a set-up file writes it
+    // (see `setup.wesl`), so it is 0 in `initNeuron` and in a file created without one.
+    version: u32,
 }
 
 // What `neuron` returns.
@@ -63,6 +66,11 @@ struct SynapseContext {
     seed: u32,
     // The tick being run, counted from 0; 0 in `initSynapse`.
     tick: u32,
+    // The synapse's version byte: which kind of synapse it is. Only a set-up file writes it, so
+    // it is 0 in `initSynapse` and in a file created without one.
+    version: u32,
+    // The version byte of the neuron the synapse comes from.
+    neuronVersion: u32,
 }
 
 // What `synapse` returns: `amount` is added to inbox value `channel` of the neuron the synapse
@@ -71,6 +79,20 @@ struct SynapseContext {
 struct Signal {
     channel: u32,
     amount: i32,
+}
+
+// A neuron as a set-up file sees and returns it: its version byte (0..=255, the low 8 bits are
+// kept) and its info bytes.
+struct Neuron {
+    version: u32,
+    info: NeuronInfo,
+}
+
+// A synapse as a set-up file sees and returns it. Where it leads is the model's to say
+// (`initSynapse`), and is in the context.
+struct Synapse {
+    version: u32,
+    info: SynapseInfo,
 }
 
 // What `initSynapse` returns: the neuron the new synapse leads to and its info bytes.

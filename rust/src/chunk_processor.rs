@@ -121,6 +121,8 @@ pub struct ChunkProcessor<'gpu> {
     digest: Buffer,
     /// The output of each node of the chunk in the tick it last ran, a word each.
     outputs: Buffer,
+    /// One word: the nodes the last `tick` dispatch ran, counted by the shader.
+    ran: Buffer,
     /// What the current tick sent to other shards so far.
     sent: Vec<Sent>,
     loaded: Option<Loaded>,
@@ -239,6 +241,7 @@ impl<'gpu> ChunkProcessor<'gpu> {
             incoming: gpu.storage((INCOMING_CAPACITY * size_of::<Incoming>()) as u64)?,
             digest: gpu.storage(digest::buffer_bytes(shape.nodes))?,
             outputs: gpu.storage(chunk_nodes * OUTPUT_BYTES)?,
+            ran: gpu.storage(size_of::<u32>() as u64)?,
             sent: Vec::new(),
             loaded: None,
             learns: model.learns,
@@ -340,11 +343,13 @@ impl<'gpu> ChunkProcessor<'gpu> {
     }
 
     /// Runs the current tick over the uploaded chunk: its nodes read their inboxes, and what
-    /// they send is added to the next inboxes. Adds the dispatch's GPU time to
+    /// they send is added to the next inboxes. Fails if the shader didn't reach every node of
+    /// the chunk (it counts those it ran). Adds the dispatch's GPU time to
     /// [`ChunkProcessor::gpu_time`].
     pub fn run_tick(&mut self) -> Result<()> {
         let chunk = self.loaded.ok_or("no chunk was uploaded before the tick")?;
         self.write_params(chunk)?;
+        self.gpu.upload(&self.ran, &[0u8; 4])?;
         self.gpu_time += self.gpu.dispatch_bindings(
             &self.tick,
             &[
@@ -359,9 +364,20 @@ impl<'gpu> ChunkProcessor<'gpu> {
                 (8, &self.outbox),
                 (10, &self.digest),
                 (11, &self.outputs),
+                (12, &self.ran),
             ],
             Self::group_count(chunk),
         )?;
+        let mut ran = [0u8; 4];
+        self.gpu.read_into(&self.ran, &mut ran)?;
+        let ran = u64::from(u32::from_le_bytes(ran));
+        if ran != chunk.count {
+            return Err(format!(
+                "the GPU ran the tick for {ran} of the {} nodes of the chunk at node {}",
+                chunk.count, chunk.first_node
+            )
+            .into());
+        }
         self.drain_outbox()
     }
 
@@ -530,17 +546,14 @@ impl<'gpu> ChunkProcessor<'gpu> {
     }
 
     /// Runs the current tick over one chunk: uploads its records, dispatches, reads the nodes
-    /// back into `nodes`, and checks that the shader reached every node (each version went up
-    /// by one). For a model that doesn't learn: its edges stay as they are.
+    /// back into `nodes`. For a model that doesn't learn: its edges stay as they are.
     pub fn tick_chunk(&mut self, first_node: u64, nodes: &mut [u8], edges: &[u8]) -> Result<()> {
         if self.learns {
             return Err("the model learns: its edges must be read back after a tick".into());
         }
-        let before = versions(nodes);
         self.upload(first_node, nodes, edges)?;
         self.run_tick()?;
-        self.read_nodes(nodes)?;
-        check_versions(first_node, nodes, &before, 1)
+        self.read_nodes(nodes)
     }
 
     /// [`ChunkProcessor::tick_chunk`] for any model: when it learns, the edges are read back
@@ -551,14 +564,13 @@ impl<'gpu> ChunkProcessor<'gpu> {
         nodes: &mut [u8],
         edges: &mut [u8],
     ) -> Result<()> {
-        let before = versions(nodes);
         self.upload(first_node, nodes, edges)?;
         self.run_tick()?;
         self.read_nodes(nodes)?;
         if self.learns {
             self.read_edges(edges)?;
         }
-        check_versions(first_node, nodes, &before, 1)
+        Ok(())
     }
 
     /// Drops what the running tick did so far to the inboxes, the digest and the signals for
@@ -626,35 +638,6 @@ impl<'gpu> ChunkProcessor<'gpu> {
     #[must_use]
     pub fn gpu_time(&self) -> Duration {
         self.gpu_time
-    }
-}
-
-/// The version byte (the first) of each node record in `nodes`.
-pub fn versions(nodes: &[u8]) -> Vec<u8> {
-    nodes
-        .chunks_exact(NODE_BYTES as usize)
-        .map(|record| record[0])
-        .collect()
-}
-
-/// Checks that the shader reached every node: each version went up by `ticks` (wrapping) from
-/// `before`. `first` is the index of the first node, for the error message.
-pub fn check_versions(first: u64, nodes: &[u8], before: &[u8], ticks: u64) -> Result<()> {
-    let after = versions(nodes);
-    let step = ticks as u8;
-    let bad = after
-        .iter()
-        .zip(before)
-        .position(|(&after, &before)| after != before.wrapping_add(step));
-    match bad {
-        Some(k) => Err(format!(
-            "node {}: the GPU didn't run the tick for it (version {} after {})",
-            first + k as u64,
-            after[k],
-            before[k]
-        )
-        .into()),
-        None => Ok(()),
     }
 }
 
@@ -753,7 +736,7 @@ mod tests {
             // been sent before the first tick.
             let (zero, one) = if ticks == 1 { (0, 0) } else { (4, 2) };
             for (n, record) in nodes.chunks_exact(NODE).enumerate() {
-                assert_eq!(record[0], ticks as u8, "version of node {n}");
+                assert_eq!(record[0], 0, "a tick leaves the version of node {n}");
                 let info = &record[1..];
                 assert_eq!(i32_at(info, 0), zero, "channel 0 of node {n}");
                 assert_eq!(i32_at(info, 4), one, "channel 1 of node {n}");

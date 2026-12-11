@@ -65,7 +65,7 @@ describe('header', () => {
   it('lays out the fields of format.rs', () => {
     const header = encodeHeader(parseSpace('7x11x13'), 3n, 0, 1, '3fa9c2e17b04d6a8', 0);
     expect(String.fromCharCode(...header.bytes.slice(0, 8))).toBe('SPIKKEGR');
-    expect(header.bytes[8]).toBe(6);
+    expect(header.bytes[8]).toBe(7);
     expect(header.bytes.slice(16, 18)).toEqual([0xe9, 0x03]);
     expect(header.bytes[32]).toBe(17);
     expect(header.bytes[36]).toBe(12);
@@ -77,7 +77,7 @@ describe('header', () => {
     expect(header.bytes.slice(356)).toEqual([1, 0, 0, 0]);
     expect(header.bytes.slice(72, 80)).toEqual([0xa8, 0xd6, 0x04, 0x7b, 0xe1, 0xc2, 0xa9, 0x3f]);
     expect(header.bytes.length).toBe(360);
-    expect(header.bytes.slice(8, 12)).toEqual([6, 0, 0, 0]);
+    expect(header.bytes.slice(8, 12)).toEqual([7, 0, 0, 0]);
     // A new file: tick 0, one channel.
     expect(header.bytes.slice(80, 92)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]);
     const run = encodeHeader(parseSpace('7x11x13'), 3n, 0, 1, '1', 0, 258n, 3, 'ab');

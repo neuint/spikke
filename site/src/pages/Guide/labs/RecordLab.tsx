@@ -80,9 +80,8 @@ export function RecordLab() {
             {value.coordinates.length} + 5 = {size} bytes
             {size % 4 === 0 ? ` = ${size / 4} whole words` : ', not a whole number of words'}. The
             coordinate <Code>{last}</Code> is stored as{' '}
-            <Code>{`${hex2(last & 255)} ${hex2(last >> 8)}`}</Code>: low byte first. After one more
-            processing run the version is <Code>{(value.version + 1) % 256}</Code>
-            {value.version === 255 ? ' (it wraps).' : '.'}
+            <Code>{`${hex2(last & 255)} ${hex2(last >> 8)}`}</Code>: low byte first. The version
+            stays <Code>{value.version}</Code> through every tick: only a set-up file sets it.
           </>
         )}
       </Out>

@@ -17,7 +17,7 @@ export const HEADER_FIELDS: HeaderField[] = [
     to: 12,
     tone: 2,
     about:
-      'The format version, 6. Bumped on any change to the layout, so old files are refused, not misread.',
+      'The format version, 7. Bumped on any change to the layout, so old files are refused, not misread.',
   },
   {
     name: 'status',
@@ -58,7 +58,15 @@ export const HEADER_FIELDS: HeaderField[] = [
     about:
       'A u32: how many dimensions the space uses, D. The synapse record size and the sizes at byte 104 must agree with it, or the file is refused.',
   },
-  { name: 'reserved', from: 44, to: 60, tone: 0, about: 'Zeros.' },
+  {
+    name: 'set-up hash',
+    from: 44,
+    to: 52,
+    tone: 5,
+    about:
+      'A u64: a hash of the set-up files the file was created with, in their order; 0 without any. The parts of a network must have the same.',
+  },
+  { name: 'reserved', from: 52, to: 60, tone: 0, about: 'Zeros.' },
   {
     name: 'shard',
     from: 60,
@@ -164,7 +172,7 @@ export function encodeHeader(
   [...'SPIKKEGR'].forEach((letter, i) => {
     bytes[i] = letter.charCodeAt(0);
   });
-  put(bytes, 8, 6, 4);
+  put(bytes, 8, 7, 4);
   put(bytes, 12, status, 4);
   put(bytes, 16, nodes, 8);
   put(bytes, 24, edges, 8);

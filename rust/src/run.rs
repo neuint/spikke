@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use aws_lc_rs::digest::{Context, SHA256};
 
-use crate::chunk_processor::{self, ChunkProcessor, Incoming, OUTPUT_BYTES, Sent};
+use crate::chunk_processor::{ChunkProcessor, Incoming, OUTPUT_BYTES, Sent};
 use crate::cli::{Command, KeyAction, Options};
 use crate::format::{NODE_BYTES, Shape, Shard, Status};
 use crate::gpu::{self, Gpu};
@@ -159,7 +159,8 @@ fn key(action: KeyAction, path: &Path) -> gpu::Result<()> {
 fn print_usage() {
     println!(
         "\
-usage: spikke SPACE EDGES [OUT] [--model FILE] [--shard K/N] [--network ID]
+usage: spikke SPACE EDGES [OUT] [--model FILE] [--setup FILE]… [--shard K/N]
+                                [--network ID]
                                 [--ram-budget SIZE] [--gpu-budget SIZE] [--adapter NAME]
        spikke PATH… [--ticks NUMBER] [--model FILE] [--ram-budget SIZE]
                     [--gpu-budget SIZE] [--adapter NAME] [--allow-low-disk]
@@ -211,6 +212,13 @@ usage: spikke SPACE EDGES [OUT] [--model FILE] [--shard K/N] [--network ID]
                      learn function how its edges change (default: the built-in
                      one, leaky integrate-and-fire neurons wired at random); a
                      file runs with the model that created it
+  --setup FILE       when creating: a set-up file, WESL with setupNeuron,
+                     setupSynapse or both: each takes a record the model made
+                     (its version byte, 0, and its info) and returns the one
+                     the file gets; several are applied in the order given; a
+                     tick never changes a version byte, and the model reads it
+                     (context.version); the parts of a network need the same
+                     set-up files
   --input FILE       signals from outside, one per line as TICK NODE CHANNEL
                      AMOUNT: added to what NODE (its index in the whole network)
                      reads on CHANNEL at tick count TICK; never kept in a file;
@@ -374,6 +382,9 @@ pub fn print_model(shape: Shape, options: &Options, tick: u64) {
         shape.channels,
         progress::human_bytes(shape.inbox_section_bytes())
     );
+    if shape.setup != 0 {
+        println!("set-up: {:016x}", shape.setup);
+    }
 }
 
 /// Prints the tier and chunking chosen for a graph within `budgets`.
@@ -416,8 +427,10 @@ fn create(shape: Shape, out: &Path, options: &Options) -> gpu::Result<()> {
         return Err(format!("{shown}: folder {} doesn't exist", folder.display()).into());
     }
 
-    let model = Model::load(options.model.as_deref())?;
-    let shape = shape.with_model(model.channels, model.hash)?;
+    let model = Model::load_with_setups(options.model.as_deref(), &options.setups)?;
+    let shape = shape
+        .with_model(model.channels, model.hash)?
+        .with_setup(model.setup);
     let setup = Setup::try_new(shape, model, options)?;
 
     let free = system::free_disk_bytes(out)?;
@@ -692,11 +705,13 @@ fn check_parts(mut files: Vec<(PathBuf, GraphFile)>) -> gpu::Result<Vec<(PathBuf
             && other.edges_per_node == shape.edges_per_node
             && other.shard.count() == shape.shard.count()
             && other.channels == shape.channels
-            && other.model == shape.model;
+            && other.model == shape.model
+            && other.setup == shape.setup;
         if !same {
             return Err(format!(
                 "{first_shown} and {shown} have the same network id but differ in space, edges \
-                 per node, number of parts or model: they aren't parts of one network"
+                 per node, number of parts, model or set-up files: they aren't parts of one \
+                 network"
             )
             .into());
         }
@@ -873,7 +888,7 @@ fn run_shards(paths: &[PathBuf], ticks: u64, options: &Options) -> gpu::Result<(
         }
         processor.set_inboxes(&inboxes)?;
         let resident = if in_file {
-            Resident { before: None }
+            Resident::NONE
         } else {
             Resident::start(&mut processor, &plan, &nodes, &edges)?
         };
@@ -994,9 +1009,9 @@ fn finish_shards(run: ShardRun) -> gpu::Result<()> {
 
     let mut gpu_time = Duration::ZERO;
     for part in &mut parts {
-        let resident = mem::replace(&mut part.resident, Resident { before: None });
+        let resident = mem::replace(&mut part.resident, Resident::NONE);
         resident
-            .finish(&part.processor, &mut part.nodes, ticks)
+            .finish(&part.processor, &mut part.nodes)
             .map_err(corrupted)?;
         if !part.in_file {
             finish_edges(&part.processor, &part.plan, &mut part.edges).map_err(corrupted)?;
@@ -1481,11 +1496,14 @@ fn create_in_ram(
 /// its upload before the first tick and its read-back after the last. A graph of several chunks
 /// is streamed through the GPU in every tick, and needs neither.
 struct Resident {
-    /// The node versions before the first tick, when the graph is one chunk.
-    before: Option<Vec<u8>>,
+    /// Whether the graph is one chunk, uploaded before the first tick.
+    on_gpu: bool,
 }
 
 impl Resident {
+    /// A graph that is streamed, or not started yet.
+    const NONE: Resident = Resident { on_gpu: false };
+
     fn start(
         processor: &mut ChunkProcessor,
         plan: &Plan,
@@ -1493,22 +1511,18 @@ impl Resident {
         edges: &[u8],
     ) -> gpu::Result<Resident> {
         if plan.chunk_count != 1 {
-            return Ok(Resident { before: None });
+            return Ok(Resident::NONE);
         }
         processor.upload(0, nodes, edges)?;
-        Ok(Resident {
-            before: Some(chunk_processor::versions(nodes)),
-        })
+        Ok(Resident { on_gpu: true })
     }
 
-    /// Copies the nodes back after `ticks` ticks and checks that the GPU ran every one of them
-    /// for every node.
-    fn finish(self, processor: &ChunkProcessor, nodes: &mut [u8], ticks: u64) -> gpu::Result<()> {
-        let Some(before) = self.before else {
+    /// Copies the nodes back after the last tick.
+    fn finish(self, processor: &ChunkProcessor, nodes: &mut [u8]) -> gpu::Result<()> {
+        if !self.on_gpu {
             return Ok(());
-        };
-        processor.read_nodes(nodes)?;
-        chunk_processor::check_versions(0, nodes, &before, ticks)
+        }
+        processor.read_nodes(nodes)
     }
 }
 
@@ -1689,7 +1703,7 @@ fn tick_in_ram(
         }
     }
     run.ticks = done;
-    resident.finish(processor, nodes, done)?;
+    resident.finish(processor, nodes)?;
     finish_edges(processor, plan, edges)?;
     bar.finish();
     Ok(())

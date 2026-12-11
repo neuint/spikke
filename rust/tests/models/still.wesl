@@ -1,5 +1,5 @@
-// A model for tests in which nothing happens: new records are zero, a neuron keeps its info and
-// never sends. A tick then only counts: every neuron's version goes up by one.
+// A model for tests in which next to nothing happens: new records are zero and a neuron never
+// sends. A tick only counts: byte 0 of every neuron's info goes up by one, wrapping at 256.
 
 import package::structs::{NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseContext, SynapseInfo, SynapseInit};
 
@@ -16,7 +16,10 @@ fn initSynapse(context: SynapseContext) -> SynapseInit {
 }
 
 fn neuron(info: NeuronInfo, inbox: array<i32, CHANNELS>, context: NeuronContext) -> NeuronResult {
-    return NeuronResult(info, 0u);
+    var next = info;
+    var bytes = info;
+    next[0] = (bytes[0] + 1u) & 0xFFu;
+    return NeuronResult(next, 0u);
 }
 
 fn synapse(info: SynapseInfo, output: u32, context: SynapseContext) -> Signal {

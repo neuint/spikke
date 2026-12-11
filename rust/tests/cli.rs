@@ -5,13 +5,21 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 /// A model in which nothing happens: new records are zero and a tick only adds one to every
-/// node's version, so the tests can tell what a run wrote from the bytes alone.
+/// node's first info byte, so the tests can tell what a run wrote from the bytes alone.
 const STILL_MODEL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/models/still.wesl");
 /// A model whose results have a closed form; the file says what it does.
 const RING_MODEL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/models/ring.wesl");
 /// A model that learns, with a closed form: see the file.
 const HEBB_MODEL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/models/hebb.wesl");
 /// A model whose outputs say where and when: `1 + coordinate 0 + 1000 · tick`.
+/// A model whose neurons and synapses do what their version bytes say, and two set-up files that
+/// set those; the files say what they do.
+const KINDS_MODEL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/models/kinds.wesl");
+const KINDS_SETUP: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/models/kinds_setup.wesl");
+const KINDS_TENFOLD: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/models/kinds_tenfold.wesl"
+);
 const ECHO_MODEL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/models/echo.wesl");
 
 /// Runs the binary with `args` and extra environment variables, capturing its output. A job
@@ -65,15 +73,16 @@ const INBOX_OFFSET: usize = EDGE_OFFSET + SPACE_NODES * 3 * EDGE_BYTES;
 /// Length of a `SPACE` graph file with 3 edges per node and one inbox value per node.
 const SPACE_FILE_LEN: usize = INBOX_OFFSET + SPACE_NODES * 4;
 
-/// Version byte of node `node`, read from a whole graph file.
-fn node_version(file: &[u8], node: usize) -> u8 {
-    file[HEADER + NODE_BYTES * node]
+/// The ticks node `node` counted (its first info byte), read from a whole graph file.
+fn node_ticks(file: &[u8], node: usize) -> u8 {
+    file[HEADER + NODE_BYTES * node + 1]
 }
 
 /// Asserts that every node record of a graph file of `nodes` nodes and `edges_per_node` edges
-/// per node has version `version`, and that every other byte of the sections is zero, as after
-/// `version` ticks of [`STILL_MODEL`] over a new file.
-fn assert_versions(file: &[u8], nodes: usize, edges_per_node: usize, version: u8, label: &str) {
+/// per node counts `ticks` ticks in its first info byte, and that every other byte of the
+/// sections is zero (the version bytes too: a tick never writes one), as after `ticks` ticks of
+/// [`STILL_MODEL`] over a new file.
+fn assert_ticks(file: &[u8], nodes: usize, edges_per_node: usize, ticks: u8, label: &str) {
     let edge_offset = HEADER + NODE_BYTES * nodes;
     // The edge record size is in the header: it follows from the number of dimensions.
     let edge_bytes = u32::from_le_bytes(file[36..40].try_into().expect("4 bytes")) as usize;
@@ -92,9 +101,10 @@ fn assert_versions(file: &[u8], nodes: usize, edges_per_node: usize, version: u8
         .chunks_exact(NODE_BYTES)
         .enumerate()
     {
-        assert_eq!(record[0], version, "{label}: version of node {node}");
+        assert_eq!(record[0], 0, "{label}: version of node {node}");
+        assert_eq!(record[1], ticks, "{label}: ticks of node {node}");
         assert!(
-            record[1..].iter().all(|&b| b == 0),
+            record[2..].iter().all(|&b| b == 0),
             "{label}: info of node {node}"
         );
     }
@@ -181,7 +191,7 @@ fn all_tiers_write_identical_files() {
     );
     assert_eq!(bytes_a[12..16], [0, 0, 0, 0], "status must be complete");
     assert_success_with(&output, "nodes created (GPU time ");
-    assert_versions(&bytes_a, SPACE_NODES, 3, 0, "new file");
+    assert_ticks(&bytes_a, SPACE_NODES, 3, 0, "new file");
 }
 
 #[test]
@@ -208,7 +218,7 @@ fn five_dimensional_space_in_ram_and_file_tiers() {
     for size in files[0][124..HEADER].chunks_exact(4) {
         assert_eq!(size, &[1, 0, 0, 0], "a dimension the space doesn't use");
     }
-    assert_versions(&files[0], 2310, 2, 0, "5-D file");
+    assert_ticks(&files[0], 2310, 2, 0, "5-D file");
 }
 
 #[test]
@@ -338,13 +348,13 @@ fn processing_in_place_counts_runs_across_tiers() {
     assert!(text(&output.stdout).contains("tier: file"));
 
     let bytes = fs::read(&g).expect("read");
-    assert_versions(&bytes, SPACE_NODES, 3, 2, "after two runs in place");
+    assert_ticks(&bytes, SPACE_NODES, 3, 2, "after two runs in place");
     assert_eq!(bytes[80..88], 2u64.to_le_bytes(), "tick count");
     assert_eq!(bytes[12..16], [0, 0, 0, 0], "status must be complete");
 }
 
 /// Pattern for byte `k` of the node and edge sections; it takes every value, 255 included (a
-/// version that wraps to 0).
+/// count that wraps to 0).
 fn pattern_byte(k: usize) -> u8 {
     (k.wrapping_mul(31).wrapping_add(7) % 256) as u8
 }
@@ -357,8 +367,8 @@ fn fill_with_pattern(bytes: &mut [u8]) {
     }
 }
 
-/// Asserts that one tick over a [`fill_with_pattern`] file incremented the version of every node
-/// and kept every other byte of the nodes and the edges. The inboxes were read, and hold what
+/// Asserts that one tick over a [`fill_with_pattern`] file incremented the first info byte of
+/// every node and kept every other byte of the nodes and the edges, the version bytes too. The inboxes were read, and hold what
 /// was sent in the tick: nothing.
 fn assert_pattern_processed_once(bytes: &[u8], label: &str) {
     assert_eq!(
@@ -368,7 +378,7 @@ fn assert_pattern_processed_once(bytes: &[u8], label: &str) {
     );
     let mut expected: Vec<u8> = (0..bytes.len() - HEADER).map(pattern_byte).collect();
     for record in expected[..EDGE_OFFSET - HEADER].chunks_exact_mut(NODE_BYTES) {
-        record[0] = record[0].wrapping_add(1);
+        record[1] = record[1].wrapping_add(1);
     }
     expected[INBOX_OFFSET - HEADER..].fill(0);
     for (k, (&got, &want)) in bytes[HEADER..].iter().zip(&expected).enumerate() {
@@ -377,7 +387,7 @@ fn assert_pattern_processed_once(bytes: &[u8], label: &str) {
 }
 
 #[test]
-fn processing_in_place_counts_versions_and_keeps_data_in_every_tier() {
+fn processing_in_place_counts_ticks_and_keeps_data_in_every_tier() {
     let dir = tempfile::tempdir().expect("tempdir");
     let g = dir.path().join("g.bin");
     let mut pattern = create_graph(&g);
@@ -535,7 +545,7 @@ const RAM_TIER: [&str; 2] = ["--gpu-budget", "3200"];
 /// been through `runs` ticks.
 fn assert_complete_after_runs(bytes: &[u8], runs: u8) {
     assert_eq!(bytes[12..16], [0, 0, 0, 0], "status must be complete");
-    assert_versions(bytes, SPACE_NODES, 3, runs, "complete file");
+    assert_ticks(bytes, SPACE_NODES, 3, runs, "complete file");
 }
 
 // The file tier counts one step per chunk (17 chunks here); the gpu and ram tiers count each
@@ -584,9 +594,9 @@ fn interrupt_while_writing_ram_tier_overwrite_marks_file_corrupted() {
     assert_failure_with(&output, "is corrupted (2 of 17 chunks done)");
     let bytes = fs::read(&g).expect("read");
     assert_eq!(bytes[12], 1, "status must stay 1");
-    // Chunks hold 60 nodes: the first two are written with the new version, the rest not.
+    // Chunks hold 60 nodes: the first two are written with the new count, the rest not.
     for (node, runs) in [(0, 1), (119, 1), (120, 0), (1000, 0)] {
-        assert_eq!(node_version(&bytes, node), runs, "version of node {node}");
+        assert_eq!(node_ticks(&bytes, node), runs, "ticks of node {node}");
     }
 }
 
@@ -853,7 +863,7 @@ fn monitor_does_not_keep_a_run_off_the_file() {
         token,
     );
     assert_eq!(status, 200);
-    assert_eq!(neuron[0], 1, "the monitor reads what the run wrote");
+    assert_eq!(neuron[..2], [0, 1], "the monitor reads what the run wrote");
 }
 
 #[test]
@@ -955,7 +965,7 @@ fn shards_are_parts_of_one_network() {
         whole.len(),
         "the parts cover the space exactly"
     );
-    assert_versions(&stitched, SPACE_NODES, 3, 1, "stitched parts");
+    assert_ticks(&stitched, SPACE_NODES, 3, 1, "stitched parts");
 
     assert_failure_with(
         &spikke(
@@ -1192,10 +1202,10 @@ fn an_edge_takes_two_bytes_for_each_dimension_of_the_space() {
             HEADER + nodes * NODE_BYTES + nodes * 2 * edge_bytes + nodes * 4,
             "{space}: file length"
         );
-        assert_versions(&file, nodes, 2, 0, space);
+        assert_ticks(&file, nodes, 2, 0, space);
         // A tick in place keeps the size and counts every node once.
         assert_success_with(&spikke(&[path_str(&out)], &[]), "done:");
-        assert_versions(&fs::read(&out).expect("read graph"), nodes, 2, 1, space);
+        assert_ticks(&fs::read(&out).expect("read graph"), nodes, 2, 1, space);
     }
 }
 
@@ -1243,7 +1253,7 @@ fn ticks_of_a_model_give_its_closed_form_in_every_tier() {
         .chunks_exact(NODE_BYTES)
         .enumerate()
     {
-        assert_eq!(record[0], 5, "version of node {node}");
+        assert_eq!(record[0], 0, "version of node {node}");
         let info = &record[1..];
         assert_eq!(i32_at(info, 0), 4, "channel 0 of node {node}");
         assert_eq!(i32_at(info, 4), 2, "channel 1 of node {node}");
@@ -1254,6 +1264,204 @@ fn ticks_of_a_model_give_its_closed_form_in_every_tier() {
     for (node, inbox) in file[INBOX_OFFSET..].chunks_exact(8).enumerate() {
         assert_eq!((i32_at(inbox, 0), i32_at(inbox, 4)), (4, 2), "inbox {node}");
     }
+}
+
+/// The version [`KINDS_SETUP`] then [`KINDS_TENFOLD`] give node `node` of a `SPACE` network.
+fn kind(node: usize) -> i32 {
+    ((node % 7 % 3 + 1) * 10) as i32
+}
+
+/// Creates `out` with [`KINDS_MODEL`] and the set-up files `setups`, as a part of network 7.
+fn create_kinds(out: &Path, setups: &[&str], options: &[&str]) -> Output {
+    let mut args = vec![SPACE, "3", path_str(out), "--model", KINDS_MODEL];
+    for setup in setups {
+        args.extend(["--setup", setup]);
+    }
+    args.extend(["--network", "7"]);
+    args.extend(options);
+    spikke(&args, &[])
+}
+
+#[test]
+fn set_up_files_set_versions_that_the_model_reads_and_ticks_keep() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut created: Vec<Vec<u8>> = Vec::new();
+    let mut ran: Vec<Vec<u8>> = Vec::new();
+    for (tier, options) in [
+        ("gpu", &[][..]),
+        ("ram", &RAM_TIER[..]),
+        ("file", &FILE_TIER[..]),
+    ] {
+        let g = dir.path().join(format!("{tier}.bin"));
+        let output = create_kinds(&g, &[KINDS_SETUP, KINDS_TENFOLD], options);
+        assert_success_with(&output, &format!("tier: {tier}"));
+        assert_success_with(&output, "set-up: ");
+        created.push(fs::read(&g).expect("read"));
+        // A run needs the model, not the set-up files: they did their work.
+        let mut run = vec![path_str(&g), "--model", KINDS_MODEL, "--ticks", "4"];
+        run.extend(options);
+        assert_overwrote(&spikke(&run, &[]));
+        ran.push(fs::read(&g).expect("read"));
+    }
+    for files in [&created, &ran] {
+        assert!(files[1] == files[0], "ram tier differs from gpu tier");
+        assert!(files[2] == files[0], "file tier differs from gpu tier");
+    }
+    let (new, after) = (&created[0], &ran[0]);
+    assert_ne!(new[44..52], [0; 8], "the header keeps the set-up hash");
+    assert_eq!(new[52..60], [0; 8]);
+
+    let node = |bytes: &[u8], n: usize| bytes[HEADER + n * NODE_BYTES..][..NODE_BYTES].to_vec();
+    let edge = |bytes: &[u8], n: usize, i: usize| {
+        bytes[EDGE_OFFSET + (n * 3 + i) * EDGE_BYTES..][..EDGE_BYTES].to_vec()
+    };
+    for n in 0..SPACE_NODES {
+        let version = kind(n) as u8;
+        // The first set-up file's version (in byte 9 of the info) and its 7, then ten times it.
+        let mut record = vec![0u8; NODE_BYTES];
+        record[0] = version;
+        record[1 + 8] = 7;
+        record[1 + 9] = version / 10;
+        assert_eq!(node(new, n), record, "new node {n}");
+        // Every tick but the first read what the three neurons before sent: synapse `i` of
+        // neuron `n - i - 1` sends that neuron's version × (i + 2), plus its version.
+        let mut read = 0;
+        for i in 0..3 {
+            read += kind((n + SPACE_NODES - i - 1) % SPACE_NODES) * (i as i32 + 3);
+        }
+        record[1..5].copy_from_slice(&(3 * read).to_le_bytes());
+        record[1 + 4] = version;
+        record[1 + 5] = 4;
+        assert_eq!(node(after, n), record, "node {n} after 4 ticks");
+        for i in 0..3 {
+            let synapse = edge(new, n, i);
+            assert_eq!(
+                synapse[0],
+                i as u8 + 2,
+                "version of synapse {i} of node {n}"
+            );
+            // After the position: info byte 1 is the neuron's version after every set-up file.
+            assert_eq!(
+                synapse[7..9],
+                [0, version],
+                "info of synapse {i} of node {n}"
+            );
+        }
+    }
+    assert!(
+        after[EDGE_OFFSET..INBOX_OFFSET] == new[EDGE_OFFSET..INBOX_OFFSET],
+        "ticks changed the synapses"
+    );
+}
+
+#[test]
+fn set_up_files_are_applied_in_the_order_given() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let g = dir.path().join("g.bin");
+    assert_success_with(
+        &create_kinds(&g, &[KINDS_TENFOLD, KINDS_SETUP], &[]),
+        "set-up: ",
+    );
+    let other = dir.path().join("other.bin");
+    assert_success_with(
+        &create_kinds(&other, &[KINDS_SETUP, KINDS_TENFOLD], &[]),
+        "set-up: ",
+    );
+    let bytes = fs::read(&g).expect("read");
+    for n in 0..SPACE_NODES {
+        let record = &bytes[HEADER + n * NODE_BYTES..][..NODE_BYTES];
+        // Ten times the model's 0, then the other file's version over it.
+        assert_eq!(record[0], (n % 7 % 3 + 1) as u8, "version of node {n}");
+        assert_eq!(record[1 + 8..1 + 10], [7, 0], "info of node {n}");
+    }
+    let other = fs::read(&other).expect("read");
+    assert_ne!(bytes[44..52], other[44..52], "the hash covers the order");
+
+    // Without a set-up file every version is 0, and the header says there was none.
+    let plain = dir.path().join("plain.bin");
+    assert_success_with(&create_kinds(&plain, &[], &[]), "nodes created");
+    let plain = fs::read(&plain).expect("read");
+    assert_eq!(plain[44..52], [0; 8]);
+    assert!(
+        plain[HEADER..INBOX_OFFSET]
+            .chunks_exact(NODE_BYTES)
+            .take(SPACE_NODES)
+            .all(|record| record[0] == 0),
+        "a version without a set-up file"
+    );
+}
+
+#[test]
+fn parts_created_with_the_same_set_up_files_are_the_whole_network() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let setups = [KINDS_SETUP, KINDS_TENFOLD];
+    let whole = dir.path().join("whole.bin");
+    assert_success_with(&create_kinds(&whole, &setups, &[]), "nodes created");
+    let mut parts: Vec<String> = Vec::new();
+    for k in 0..3 {
+        let part = dir.path().join(format!("p{k}.bin"));
+        let shard = format!("{k}/3");
+        assert_success_with(
+            &create_kinds(&part, &setups, &["--shard", &shard]),
+            "nodes created",
+        );
+        parts.push(path_str(&part).to_string());
+    }
+    let created = fs::read(&whole).expect("read");
+    assert!(
+        stitch(&parts, 1) == created[HEADER..],
+        "new parts differ from the whole"
+    );
+    let model = ["--model", KINDS_MODEL, "--ticks", "4"];
+    assert_overwrote(&spikke(&[&[path_str(&whole)][..], &model].concat(), &[]));
+    let mut run: Vec<&str> = parts.iter().map(String::as_str).collect();
+    run.extend(model);
+    assert_success_with(&spikke(&run, &[]), "4 ticks");
+    let after = fs::read(&whole).expect("read");
+    assert!(
+        stitch(&parts, 1) == after[HEADER..],
+        "the parts differ from the whole after 4 ticks"
+    );
+
+    // A part made with other set-up files is a part of another network.
+    let odd = dir.path().join("odd.bin");
+    assert_success_with(
+        &create_kinds(&odd, &[KINDS_SETUP], &["--shard", "2/3"]),
+        "nodes created",
+    );
+    let mut mixed: Vec<&str> = vec![&parts[0], &parts[1], path_str(&odd)];
+    mixed.extend(model);
+    assert_failure_with(&spikke(&mixed, &[]), "set-up files");
+}
+
+#[test]
+fn refuses_set_up_files_that_set_nothing_up_and_set_up_of_an_existing_file() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let g = dir.path().join("g.bin");
+    let empty = dir.path().join("empty.wesl");
+    fs::write(&empty, "// no functions\n").expect("write");
+    assert_failure_with(
+        &create_kinds(&g, &[path_str(&empty)], &[]),
+        "a set-up file declares",
+    );
+    let broken = dir.path().join("broken.wesl");
+    fs::write(&broken, "fn setupNeuron() -> u32 { return 1u; }\n").expect("write");
+    assert_failure_with(&create_kinds(&g, &[path_str(&broken)], &[]), "broken.wesl");
+    let missing = dir.path().join("missing.wesl");
+    assert_failure_with(
+        &create_kinds(&g, &[path_str(&missing)], &[]),
+        "reading set-up",
+    );
+    assert!(!g.exists(), "a refused set-up left a file");
+
+    assert_success_with(&create_kinds(&g, &[KINDS_SETUP], &[]), "nodes created");
+    assert_failure_with(
+        &spikke(
+            &[path_str(&g), "--model", KINDS_MODEL, "--setup", KINDS_SETUP],
+            &[],
+        ),
+        "--setup only applies when creating",
+    );
 }
 
 #[test]
@@ -2530,7 +2738,8 @@ fn a_replica_is_refused_what_is_not_its_shard_or_its_run() {
 #[test]
 fn the_monitor_shows_a_replica_while_it_runs() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let run = TestRun::new(dir.path(), "built-in", "f7", [1, 1, 1], "");
+    // The still model counts a neuron's ticks in its first info byte.
+    let run = TestRun::new(dir.path(), STILL_MODEL, "f7", [1, 1, 1], "");
     let file = run.replica("0a").file.clone();
     let before = fs::read(&file).expect("read the shard");
     let nodes = (before.len() - HEADER) / (NODE_BYTES + 3 * EDGE_BYTES + 4);
@@ -2595,9 +2804,9 @@ fn the_monitor_shows_a_replica_while_it_runs() {
     let (status, neurons) = monitor.get(&format!("{bytes}?section=neurons&first=0&count=3"), token);
     assert_eq!(status, 200, "neurons: {}", text(&neurons));
     assert_eq!(neurons.len(), 3 * NODE_BYTES);
-    assert!(neurons[0] > 0, "no tick in the node records");
-    assert_eq!(neurons[0], neurons[NODE_BYTES]);
-    assert_eq!(neurons[0], neurons[2 * NODE_BYTES]);
+    assert!(neurons[1] > 0, "no tick in the node records");
+    assert_eq!(neurons[1], neurons[NODE_BYTES + 1]);
+    assert_eq!(neurons[1], neurons[2 * NODE_BYTES + 1]);
     let (status, synapses) =
         monitor.get(&format!("{bytes}?section=synapses&first=7&count=2"), token);
     assert_eq!(status, 200);
@@ -2773,9 +2982,14 @@ fn a_recording_holds_the_nodes_after_every_tick() {
         1u64.to_le_bytes(),
         "tick of the first frame"
     );
-    // Frame k is after tick k + 1: the version byte says so, and the last is what the file holds.
+    // Frame k is after tick k + 1, which the model wrote as tick k (info bytes 12..16); the
+    // last is what the file holds.
     for tick in 0..3 {
-        assert_eq!(recording[48 + tick * frame], tick as u8 + 1, "frame {tick}");
+        assert_eq!(
+            i32_at(&recording[48 + tick * frame + 1..], 12),
+            tick as i32,
+            "frame {tick}"
+        );
     }
     let after = fs::read(&whole).expect("read");
     let nodes = HEADER + 330 * NODE_BYTES..HEADER + 340 * NODE_BYTES;
@@ -3155,9 +3369,9 @@ fn a_model_that_learns_changes_its_synapses_the_same_in_every_tier() {
         [bytes[at], bytes[at + 7], bytes[at + 8]]
     };
     assert_eq!(synapse(&before, 0, 0), [0, 1, 0]);
-    assert_eq!(synapse(&after, 0, 0), [5, 4, 4]);
-    assert_eq!(synapse(&after, 0, 2), [5, 6, 4]);
-    assert_eq!(synapse(&after, 1, 1), [5, 4, 3]);
+    assert_eq!(synapse(&after, 0, 0), [0, 4, 4]);
+    assert_eq!(synapse(&after, 0, 2), [0, 6, 4]);
+    assert_eq!(synapse(&after, 1, 1), [0, 4, 3]);
     // Neuron 3 reads what neurons 2, 1 and 0 sent it through their synapses 0, 1 and 2, with
     // the weights they had before each tick: 1, 2, 3 at first.
     let read = |bytes: &[u8], node: usize| -> i32 {

@@ -34,6 +34,7 @@ const GROUPS: Group[] = [
     sections: [
       ['tick', 'A tick: signals and inboxes'],
       ['model', 'Writing a model'],
+      ['setup', 'Versions and set-up files'],
     ],
   },
   {
