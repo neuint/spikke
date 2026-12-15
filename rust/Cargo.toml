@@ -1,0 +1,52 @@
+[package]
+name = "spikke"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+# Rust implementation of the WebGPU API; uses Metal on macOS, Vulkan/DX12
+# elsewhere. Compute shaders are written in WGSL.
+wgpu = "30"
+# Blocks on wgpu's async adapter/device/map calls; this is a CLI.
+pollster = "1"
+# Safe casts between `&[f32]` / `#[repr(C)]` params structs and bytes.
+bytemuck = { version = "1", features = ["derive"] }
+# Progress bars on stderr; hidden automatically when stderr isn't a terminal.
+indicatif = "0.18"
+# Ctrl-C handler, so a run can stop between chunks and clean up.
+ctrlc = "3"
+# Total RAM, for the default RAM budget.
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
+# Safe `statvfs`, to refuse runs whose file can't fit on its filesystem.
+rustix = { version = "1", features = ["fs"] }
+
+# Small blocking HTTP server for `spikke monitor`: one thread, no async runtime.
+tiny_http = "0.12"
+# The JSON answers of `spikke monitor`.
+serde_json = "1"
+# The encrypted link between monitors on different machines: TLS 1.3 with both sides proving
+# an Ed25519 key the other lists. aws-lc-rs is the crypto provider rustls recommends: its key
+# exchange is the post-quantum hybrid (X25519MLKEM768). It is C code, built by `cc`.
+rustls = { version = "0.23", default-features = false, features = ["std", "aws_lc_rs", "prefer-post-quantum"] }
+# Reads the public key out of the certificate a peer presents.
+rustls-webpki = { version = "0.103", default-features = false, features = ["std", "aws-lc-rs"] }
+# Makes key pairs (`spikke key new`) and the self-signed certificate that carries one.
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
+# SHA-256 for `spikke digest`; the crypto library rustls already uses.
+aws-lc-rs = "1"
+# Compiles the WESL shaders (WGSL plus `import`) with the model, built in or from `--model FILE`,
+# into one WGSL module when a run starts. 0.4: later versions need a newer Rust than the
+# toolchain in use.
+wesl = "0.4"
+# Reads the network file as YAML events, so every scalar stays the text written (the key decides
+# what a value is, not YAML's guess) and every error has its line.
+saphyr-parser = "0.4"
+
+[dev-dependencies]
+tempfile = "3"
+
+[build-dependencies]
+# Compiles the shaders at build time too, so a mistake in them stops the build, and makes the
+# test entry points; see build.rs.
+wesl = "0.4"

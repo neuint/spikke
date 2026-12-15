@@ -1,0 +1,1134 @@
+/* Layout of the documentation site, and the drawings the component library has no part for
+   (byte rows, bars, lanes). Everything else is @neuint/system-ui, whose colours these repeat. */
+:root {
+  color-scheme: dark;
+  --sui-font: ui-monospace, SFMono-Regular, Menlo, Consolas, "Courier New", monospace;
+  --sui-surface: #0b100c;
+  --bg: #080b09;
+  --panel: #0b100c;
+  --line: #23301f;
+  --ink: #d9e2d0;
+  --ink-soft: #8a967f;
+  --primary: 173, 255, 47;
+  --highlight: 47, 241, 255;
+  --warning: 255, 203, 47;
+  --danger: 255, 60, 40;
+  --violet: 190, 160, 255;
+}
+* {
+  box-sizing: border-box;
+}
+html {
+  scroll-behavior: smooth;
+}
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 15px / 1.6 var(--sui-font);
+}
+.page {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  max-width: 1320px;
+  margin: 0 auto;
+}
+.nav {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  height: 100vh;
+  overflow-y: auto;
+  padding: 24px 12px 24px 20px;
+  border-right: 1px solid var(--line);
+  font-size: 13px;
+}
+.nav-group {
+  margin: 16px 0 4px;
+}
+.nav a {
+  display: block;
+  padding: 2px 8px;
+}
+.nav a[aria-current="true"] {
+  background: rgba(var(--primary), 0.12);
+}
+.main {
+  min-width: 0;
+  max-width: 1020px;
+  padding: 36px 32px 120px;
+}
+@media (max-width: 900px) {
+  .page {
+    display: block;
+  }
+  .nav {
+    display: none;
+  }
+  .main {
+    padding: 24px 14px 80px;
+  }
+}
+.section {
+  margin-top: 56px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+  scroll-margin-top: 8px;
+}
+.section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.section-head h2,
+.main h1 {
+  margin: 0;
+}
+.main h3 {
+  margin: 28px 0 6px;
+}
+.prose p,
+.prose ul,
+.prose ol {
+  margin: 10px 0;
+}
+.prose li {
+  margin: 4px 0;
+}
+.prose b {
+  color: rgb(var(--primary));
+  font-weight: 700;
+}
+.prose a {
+  display: inline;
+}
+.stack {
+  display: grid;
+  gap: 14px;
+  margin: 16px 0;
+}
+.pre {
+  margin: 14px 0;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+.pre pre,
+.out {
+  margin: 0;
+  padding: 12px 14px;
+  overflow-x: auto;
+  font: 13px / 1.55 var(--sui-font);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.pre pre {
+  white-space: pre;
+  overflow-wrap: normal;
+}
+.out {
+  padding: 8px 0 0;
+  color: var(--ink);
+}
+.out.error {
+  color: rgb(var(--danger));
+}
+.soft {
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+/* The library's tables keep every cell on one line and scroll sideways, which suits data; here
+   most cells are sentences, so they wrap and the table stays as wide as the text. A word is
+   broken only when it alone is wider than its column. */
+.table-scroll {
+  margin: 14px 0;
+}
+.main table th,
+.main table td {
+  white-space: normal;
+  overflow-wrap: break-word;
+  vertical-align: top;
+}
+.main table td code {
+  overflow-wrap: break-word;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.lab {
+  margin: 18px 0;
+}
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 16px;
+  margin-bottom: 12px;
+}
+/* A field is as wide as its label when the label is the longer of the two, so a label is one
+   line. The input itself asks for no width and takes what its field has. */
+.controls .w-s,
+.controls .w-m,
+.controls .w-l {
+  width: max-content;
+  max-width: 100%;
+}
+.controls .w-s {
+  min-width: 110px;
+}
+.controls .w-m {
+  min-width: 180px;
+}
+.controls .w-l {
+  min-width: 300px;
+}
+.controls label {
+  white-space: nowrap;
+}
+.controls input:not([type]),
+.controls input[type="text"] {
+  width: 0;
+}
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+@media (max-width: 760px) {
+  .split {
+    grid-template-columns: 1fr;
+  }
+}
+canvas {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+/* Tones of drawn parts: t1 primary, t2 highlight, t3 warning, t4 violet, t5 danger, t0 none. */
+.t0 {
+  --tone: 138, 150, 127;
+}
+.t1 {
+  --tone: var(--primary);
+}
+.t2 {
+  --tone: var(--highlight);
+}
+.t3 {
+  --tone: var(--warning);
+}
+.t4 {
+  --tone: var(--violet);
+}
+.t5 {
+  --tone: var(--danger);
+}
+.bytes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin: 8px 0;
+}
+.bytes span,
+.bytes button {
+  min-width: 26px;
+  padding: 2px 4px;
+  border: 1px solid rgba(var(--tone), 0.45);
+  background: rgba(var(--tone), 0.12);
+  color: rgb(var(--tone));
+  font: 13px var(--sui-font);
+  text-align: center;
+}
+.bytes button {
+  cursor: pointer;
+}
+/* A long run of bytes (the header): rows of 32, so a byte's column says where it is. */
+.bytes.rows {
+  display: grid;
+  grid-template-columns: repeat(32, minmax(0, 1fr));
+  max-width: 960px;
+}
+.bytes.rows span {
+  min-width: 0;
+  padding: 2px 0;
+}
+@media (max-width: 1100px) {
+  .bytes.rows {
+    grid-template-columns: repeat(16, minmax(0, 1fr));
+    max-width: 480px;
+  }
+}
+.bytes .dim {
+  opacity: 0.3;
+}
+.bytes .hot {
+  background: rgba(var(--tone), 0.4);
+}
+/* A request cut into its parts, each with what it is underneath. */
+.parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin: 14px 0;
+}
+.parts div {
+  padding: 6px 10px;
+  border: 1px solid rgba(var(--tone), 0.45);
+  background: rgba(var(--tone), 0.1);
+}
+.parts code {
+  display: block;
+  color: rgb(var(--tone));
+  font: 13px var(--sui-font);
+  overflow-wrap: anywhere;
+}
+.parts small {
+  display: block;
+  color: var(--ink-soft);
+  font-size: 11px;
+}
+/* The cells of a synapseTarget section, in the lab of the guide: a hole is dashed, and the cells
+   a step wrote are lit. */
+.parts.heap div {
+  min-width: 96px;
+}
+.parts .hole {
+  border-style: dashed;
+  background: none;
+}
+.parts .hole code {
+  color: var(--ink-soft);
+}
+.parts .hot {
+  background: rgba(var(--tone), 0.35);
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+.bar {
+  display: flex;
+  gap: 2px;
+  margin: 10px 0;
+}
+.bar div {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 6px 8px;
+  overflow: hidden;
+  border: 1px solid rgba(var(--tone), 0.5);
+  background: rgba(var(--tone), 0.14);
+  color: rgb(var(--tone));
+  font-size: 12px;
+  text-align: center;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.bar .gone {
+  --tone: var(--danger);
+  background: none;
+  border-style: dashed;
+}
+.odometer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+.odometer div {
+  min-width: 96px;
+  padding: 8px 10px;
+  border: 1px solid rgba(var(--primary), 0.5);
+  text-align: center;
+}
+.odometer b {
+  display: block;
+  color: rgb(var(--primary));
+  font-size: 26px;
+  line-height: 1.2;
+}
+.odometer span {
+  color: var(--ink-soft);
+  font-size: 11px;
+}
+.odometer .off {
+  opacity: 0.35;
+  border-style: dashed;
+}
+.odometer .tick b {
+  animation: tick 0.25s ease-out;
+}
+@keyframes tick {
+  from {
+    transform: translateY(-8px);
+    opacity: 0.3;
+  }
+}
+.meter {
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr) 200px;
+  gap: 12px;
+  align-items: center;
+  margin: 6px 0;
+  font-size: 13px;
+}
+.meter > span:last-child {
+  text-align: right;
+}
+.meter.win {
+  color: rgb(var(--highlight));
+}
+@media (max-width: 760px) {
+  .meter {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+  .meter > span:last-child {
+    text-align: left;
+  }
+}
+.lanes {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: 8px 10px;
+  align-items: center;
+  margin: 12px 0;
+}
+.cells {
+  display: flex;
+  gap: 6px;
+}
+.cells div {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 34px;
+  padding: 6px 4px;
+  border: 1px dashed var(--line);
+  color: var(--ink-soft);
+  font-size: 12px;
+  text-align: center;
+  transition:
+    background 0.3s,
+    border-color 0.3s;
+}
+.cells .head {
+  flex: 0 0 118px;
+}
+.cells .hidden {
+  visibility: hidden;
+}
+.cells .zero {
+  border: 1px solid var(--ink-soft);
+}
+.cells .old {
+  border: 1px solid rgb(var(--warning));
+  background: rgba(var(--warning), 0.12);
+  color: rgb(var(--warning));
+}
+.cells .new,
+.cells .complete {
+  border: 1px solid rgb(var(--primary));
+  background: rgba(var(--primary), 0.12);
+  color: rgb(var(--primary));
+}
+.cells .busy {
+  border: 1px solid rgb(var(--highlight));
+  background: rgba(var(--highlight), 0.14);
+  color: rgb(var(--highlight));
+}
+.cells .writing {
+  border: 1px solid rgb(var(--danger));
+  background: rgba(var(--danger), 0.14);
+  color: rgb(var(--danger));
+}
+.words {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 6px;
+  margin: 10px 0;
+}
+.word {
+  padding: 3px;
+  border: 1px solid var(--line);
+}
+.word.race {
+  border-color: rgb(var(--danger));
+}
+.word small {
+  display: block;
+  color: var(--ink-soft);
+  font-size: 10px;
+}
+.word div {
+  display: flex;
+  gap: 2px;
+}
+.word span {
+  flex: 1;
+  padding: 2px 0;
+  background: rgba(var(--tone), 0.16);
+  color: rgb(var(--tone));
+  font-size: 12px;
+  text-align: center;
+}
+.word .version {
+  outline: 1px solid rgb(var(--tone));
+  outline-offset: -1px;
+}
+.word .lost {
+  background: rgba(var(--danger), 0.3);
+  color: rgb(var(--danger));
+  font-weight: 700;
+}
+.invocations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 10px 0;
+}
+.invocation {
+  padding: 6px;
+  border: 1px solid var(--line);
+  transition: border-color 0.3s;
+}
+.invocation.done {
+  border-color: rgb(var(--primary));
+}
+.invocation small {
+  color: var(--ink-soft);
+  font-size: 11px;
+}
+.invocation .row {
+  display: flex;
+  gap: 5px;
+  margin-top: 4px;
+}
+.invocation .neuron {
+  display: grid;
+  gap: 3px;
+  justify-items: center;
+}
+.invocation b,
+.invocation i {
+  display: grid;
+  place-items: center;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-style: normal;
+  transition: background 0.3s;
+}
+.invocation b {
+  width: 44px;
+  height: 28px;
+}
+.invocation i {
+  min-width: 20px;
+  height: 18px;
+  padding: 0 2px;
+  font-size: 10.5px;
+}
+.invocation .synapses {
+  display: flex;
+  gap: 2px;
+}
+.invocation.done b,
+.invocation.done i {
+  background: rgba(var(--primary), 0.16);
+  border-color: rgba(var(--primary), 0.6);
+  color: rgb(var(--primary));
+}
+.sequence {
+  overflow-x: auto;
+}
+.sequence svg {
+  display: block;
+  min-width: 720px;
+  width: 100%;
+  font: 12px var(--sui-font);
+}
+.sequence .lifeline {
+  stroke: var(--line);
+  stroke-dasharray: 4 4;
+}
+.sequence .box {
+  fill: var(--panel);
+  stroke: var(--ink-soft);
+}
+.sequence .tls {
+  fill: rgba(var(--violet), 0.07);
+  stroke: rgba(var(--violet), 0.6);
+  stroke-dasharray: 5 4;
+}
+.sequence text {
+  fill: var(--ink-soft);
+}
+.sequence .title {
+  fill: var(--ink);
+  font-weight: 700;
+}
+.sequence .mid {
+  text-anchor: middle;
+}
+.sequence .message {
+  stroke: var(--line);
+  stroke-width: 1.5;
+  fill: none;
+  transition: stroke 0.3s;
+}
+.sequence .done .message {
+  stroke: rgb(var(--primary));
+}
+.sequence .done text {
+  fill: var(--ink);
+}
+.sequence .fail .message {
+  stroke: rgb(var(--danger));
+}
+.sequence .fail text {
+  fill: rgb(var(--danger));
+}
+.ladder {
+  display: grid;
+  gap: 4px;
+  margin: 14px 0;
+}
+.ladder a {
+  display: grid;
+  grid-template-columns: 28px 190px minmax(0, 1fr);
+  gap: 10px;
+  align-items: baseline;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  text-decoration: none;
+  transition:
+    border-color 0.3s,
+    background 0.3s;
+}
+.ladder a:hover,
+.ladder a.lit {
+  border-color: rgb(var(--primary));
+  background: rgba(var(--primary), 0.08);
+}
+.ladder i {
+  color: rgb(var(--highlight));
+  font-style: normal;
+}
+.ladder b {
+  color: rgb(var(--primary));
+}
+.ladder span {
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+@media (max-width: 760px) {
+  .ladder a {
+    grid-template-columns: 28px minmax(0, 1fr);
+  }
+  .ladder span {
+    grid-column: 2;
+  }
+}
+
+/* The library keeps body text to 68 characters; beside full-width tables and labs the guide
+   reads better a little wider. */
+.wide.wide {
+  max-width: 96ch;
+}
+.soft.soft {
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+
+/* Drawings of the animated labs: boxes, wires and their moving parts. The library has no
+   diagram component; these repeat its colours. */
+.lede {
+  max-width: 96ch;
+}
+.scroll {
+  overflow-x: auto;
+}
+.lab svg.drawing {
+  display: block;
+  width: 100%;
+  min-width: 720px;
+  height: auto;
+}
+.main svg text {
+  fill: var(--ink);
+  font: 12px var(--sui-font);
+}
+.main svg .t-title {
+  font-weight: 700;
+  font-size: 13px;
+}
+.main svg .t-soft {
+  fill: var(--ink-soft);
+  font-size: 11px;
+}
+.main svg .t-mid {
+  text-anchor: middle;
+}
+.main svg .t-vio {
+  fill: rgb(var(--violet));
+  font-weight: 700;
+}
+.main svg .t-bad {
+  fill: rgb(var(--danger));
+  font-weight: 700;
+}
+svg .panel {
+  fill: var(--panel);
+  stroke: var(--line);
+}
+svg .box {
+  fill: var(--panel);
+  stroke: var(--ink-soft);
+  stroke-width: 1.2;
+}
+svg .box.hot {
+  fill: rgba(var(--primary), 0.16);
+  stroke: rgb(var(--primary));
+  stroke-width: 2.4;
+}
+svg .acc {
+  fill: rgba(var(--primary), 0.12);
+  stroke: rgb(var(--primary));
+  stroke-width: 1.5;
+}
+svg .warm {
+  fill: rgba(var(--warning), 0.12);
+  stroke: rgb(var(--warning));
+  stroke-width: 1.5;
+}
+svg .vio {
+  fill: rgba(var(--violet), 0.12);
+  stroke: rgb(var(--violet));
+  stroke-width: 1.5;
+}
+svg .wait {
+  fill: none;
+  stroke: var(--ink-soft);
+  stroke-dasharray: 4 4;
+}
+svg .wire {
+  stroke: var(--ink-soft);
+  stroke-width: 1.5;
+  fill: none;
+}
+svg .dash {
+  stroke-dasharray: 4 4;
+}
+svg .head {
+  fill: var(--ink-soft);
+}
+svg .barrier {
+  stroke: rgb(var(--violet));
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+}
+svg .commit {
+  stroke: rgb(var(--primary));
+  stroke-width: 2.5;
+}
+svg .track {
+  fill: var(--bg);
+  stroke: var(--line);
+}
+svg .bar-run {
+  fill: rgb(var(--primary));
+}
+svg .bar-stop {
+  fill: rgb(var(--violet));
+}
+svg .bar-bad {
+  fill: rgb(var(--danger));
+}
+svg .packet,
+svg .packet {
+  fill: rgba(var(--warning), 0.2);
+  stroke: rgb(var(--warning));
+  stroke-width: 1.5;
+}
+svg .result {
+  fill: var(--bg);
+  stroke: var(--ink-soft);
+}
+svg .result.done {
+  fill: rgba(var(--primary), 0.16);
+  stroke: rgb(var(--primary));
+  stroke-width: 2;
+}
+svg .result.wrong {
+  fill: rgba(var(--danger), 0.18);
+  stroke: rgb(var(--danger));
+  stroke-width: 2;
+}
+/* The network of shards run together. */
+svg .syn {
+  stroke: var(--ink-soft);
+  stroke-width: 1;
+  opacity: 0.22;
+}
+svg .syn-x {
+  stroke: var(--ink-soft);
+  stroke-width: 1;
+  opacity: 0.2;
+  stroke-dasharray: 3 4;
+}
+svg .n-ring {
+  fill: var(--panel);
+  stroke: var(--ink-soft);
+  stroke-width: 1.3;
+}
+svg .n-level {
+  fill: rgb(var(--primary));
+}
+svg .n-fire {
+  fill: rgb(var(--warning));
+}
+svg .cellbox {
+  fill: rgba(var(--warning), 0.16);
+  stroke: rgb(var(--warning));
+  stroke-width: 1;
+}
+.main svg .celltext {
+  font-size: 10px;
+  font-weight: 700;
+  text-anchor: middle;
+}
+svg .sig {
+  fill: rgb(var(--warning));
+}
+svg .sig-neg {
+  fill: rgb(var(--violet));
+}
+svg .pill {
+  fill: none;
+  stroke: var(--line);
+}
+svg .pill.on {
+  fill: rgba(var(--primary), 0.16);
+  stroke: rgb(var(--primary));
+}
+svg .pill.wait.on {
+  fill: rgba(var(--violet), 0.16);
+  stroke: rgb(var(--violet));
+}
+.main svg .pilltext {
+  font-size: 9.5px;
+  text-anchor: middle;
+  fill: var(--ink-soft);
+}
+.main svg .pilltext.on {
+  fill: var(--ink);
+  font-weight: 700;
+}
+svg .inst {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1.5;
+}
+svg .inst.done {
+  stroke: rgb(var(--violet));
+  stroke-width: 2.5;
+}
+svg .tray {
+  fill: var(--bg);
+  stroke: var(--ink-soft);
+  stroke-width: 1;
+}
+svg .bus {
+  stroke: var(--ink);
+  stroke-width: 4;
+}
+svg .r-dot {
+  fill: var(--ink);
+}
+svg .r-now {
+  fill: rgb(var(--warning));
+}
+svg .tick {
+  stroke: var(--ink-soft);
+  stroke-width: 1;
+}
+
+/* The guide's last line: the way to the coverage page. */
+.guide-end {
+  margin-top: 56px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+
+/* The coverage page (coverage.html): the matrix of what the end-to-end tests cover, and a card a
+   test with its animated picture. */
+.matrix {
+  width: 100%;
+  min-width: 940px;
+  margin: 12px 0;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 12px;
+}
+.matrix col.matrix-row-col {
+  width: 250px;
+}
+.matrix col.matrix-count-col {
+  width: 48px;
+}
+.matrix th,
+.matrix td {
+  padding: 4px;
+  border: 1px solid var(--line);
+  vertical-align: middle;
+}
+.matrix thead th {
+  color: var(--ink-soft);
+  font-weight: 400;
+  text-align: center;
+}
+.matrix .matrix-mode {
+  color: var(--ink);
+  font-weight: 700;
+}
+.matrix .first {
+  border-left: 2px solid var(--ink-soft);
+}
+.matrix .matrix-row {
+  color: var(--ink);
+  font-weight: 400;
+  text-align: left;
+}
+.matrix .matrix-count {
+  color: var(--ink-soft);
+  text-align: right;
+}
+.matrix .cell {
+  text-align: center;
+}
+.matrix .matrix-group th,
+.matrix .matrix-group td {
+  border-top: 2px solid var(--ink-soft);
+}
+.matrix .matrix-group .matrix-row {
+  font-weight: 700;
+}
+.matrix-group-head {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.matrix .matrix-test .matrix-row {
+  padding-left: 18px;
+}
+.matrix .matrix-test .matrix-row a {
+  color: var(--ink);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.matrix .matrix-test .matrix-row a:hover code,
+.matrix .matrix-test .matrix-row a:focus-visible code {
+  text-decoration: underline;
+}
+.matrix .matrix-test .matrix-row code {
+  font-size: 11px;
+}
+.matrix .matrix-test .cell[colspan] {
+  text-align: left;
+}
+.matrix .cell.checked {
+  background: rgba(var(--primary), 0.07);
+}
+.matrix .cell.unchecked {
+  background: rgba(var(--warning), 0.07);
+}
+.matrix .cell.bug {
+  background: rgba(var(--danger), 0.08);
+}
+.matrix .cell.gap,
+.matrix-legend .swatch.gap {
+  background: repeating-linear-gradient(
+    135deg,
+    transparent 0 5px,
+    rgba(var(--danger), 0.16) 5px 7px
+  );
+}
+.matrix .cell.blank,
+.matrix-legend .swatch.blank {
+  background: var(--panel);
+}
+.matrix .matrix-break td {
+  padding: 14px 6px 6px;
+  border-left: 0;
+  border-right: 0;
+  color: var(--ink-soft);
+}
+.chip {
+  display: inline-block;
+  min-width: 24px;
+  margin: 1px;
+  padding: 0 3px;
+  border: 1px solid rgba(var(--tone), 0.6);
+  background: rgba(var(--tone), 0.14);
+  color: rgb(var(--tone));
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.chip.checked {
+  --tone: var(--primary);
+}
+.chip.unchecked {
+  --tone: var(--warning);
+  border-style: dashed;
+}
+.chip.bug {
+  --tone: var(--danger);
+  text-decoration: line-through;
+}
+a.chip:hover,
+a.chip:focus-visible {
+  background: rgba(var(--tone), 0.4);
+}
+.matrix-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+  margin: 12px 0;
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+.matrix-legend .swatch {
+  display: inline-block;
+  width: 26px;
+  height: 18px;
+  margin-right: 4px;
+  border: 1px solid var(--line);
+  vertical-align: middle;
+}
+.cases {
+  display: grid;
+  gap: 22px;
+  margin: 18px 0;
+}
+.case {
+  scroll-margin-top: 12px;
+}
+/* The library's card titles are capitals; a test's name reads better as it is written. */
+.case > header {
+  flex-wrap: wrap;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.case-title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: baseline;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.case-title code {
+  color: var(--ink);
+  font: 700 14px var(--sui-font);
+}
+.case-number {
+  color: var(--ink-soft);
+}
+.case-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.case-note.case-note {
+  margin: 4px 0;
+  font-size: 12px;
+}
+.case-scenario {
+  margin: 6px 0 10px;
+}
+.player {
+  margin: 12px 0 0;
+}
+.player-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.player svg.picture {
+  display: block;
+  width: 100%;
+  min-width: 720px;
+  height: auto;
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+.checks {
+  margin: 10px 0 0;
+  padding-left: 20px;
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+.checks li {
+  margin: 3px 0;
+  transition: color 0.3s;
+}
+.checks li::marker {
+  content: "○  ";
+}
+.checks li.lit {
+  color: var(--ink);
+}
+.checks li.lit::marker {
+  content: "✓  ";
+  color: rgb(var(--primary));
+}
+/* A known bug's checks: what the test means to hold, which doesn't yet. */
+.checks.intended li.lit::marker {
+  content: "✗  ";
+  color: rgb(var(--danger));
+}
+.main svg .cv-small {
+  font-size: 9px;
+}
+.main svg .cv-ok {
+  fill: rgb(var(--primary));
+}
+.main svg .cv-warn {
+  fill: rgb(var(--warning));
+  font-weight: 700;
+}
+svg .cv-ctrlc {
+  stroke: rgb(var(--warning));
+  stroke-width: 2.5;
+}
+svg .cv-edited {
+  stroke: rgb(var(--violet));
+}
+svg .cv-cut {
+  fill: none;
+  stroke: rgb(var(--danger));
+  stroke-width: 1.5;
+  stroke-dasharray: 4 4;
+}
+svg .cv-relay {
+  fill: none;
+  stroke: rgb(var(--violet));
+  stroke-width: 2;
+}
