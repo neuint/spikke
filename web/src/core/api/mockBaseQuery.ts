@@ -160,20 +160,34 @@ function recordBytes(replica: MockReplica, section: string, record: number): num
   const perNeuron = section === 'synapses' ? replica.edgesPerNode : 1;
   const index = replica.firstNode * perNeuron + record;
   const tick = replica.tick + Math.floor((Date.now() - startedAt) / 1000);
+  // In a run some records change every tick, so the page has changes to show: info bytes 0–3
+  // of every fifth neuron, info byte 0 of every seventh synapse and the "to" of one synapse in 61.
+  const changes = (every: number, salt: number) =>
+    replica.running && hash(index, salt) % every === 0;
   if (section === 'neurons') {
     const bytes = [1];
-    for (let i = 0; i < NODE_BYTES - 1; i++) bytes.push(hash(index, i) & 255);
+    const changing = changes(5, 7);
+    for (let i = 0; i < NODE_BYTES - 1; i++) {
+      bytes.push(changing && i < 4 ? hash(index + tick, i) & 255 : hash(index, i) & 255);
+    }
     return bytes;
   }
   if (section === 'synapses') {
-    let to = hash(index, 99) % nodeCount(replica);
+    let to = changes(61, 9)
+      ? hash(index + tick, 99) % nodeCount(replica)
+      : hash(index, 99) % nodeCount(replica);
     const bytes = [1];
     for (const size of replica.sizes) {
       const coordinate = to % size;
       to = Math.floor(to / size);
       bytes.push(coordinate & 255, coordinate >> 8);
     }
-    for (let i = 0; i < EDGE_INFO_BYTES; i++) bytes.push(hash(index, bytes.length) & 255);
+    const changing = changes(7, 8);
+    for (let i = 0; i < EDGE_INFO_BYTES; i++) {
+      bytes.push(
+        changing && i === 0 ? hash(index + tick, 3) & 255 : hash(index, bytes.length) & 255,
+      );
+    }
     return bytes;
   }
   if (section === 'inboxes') {

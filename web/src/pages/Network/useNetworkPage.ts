@@ -54,6 +54,7 @@ import {
   wordRange,
 } from '@features/wordView';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useChangeView } from './useChangeView';
 
 const OUTPUTS_POLLING_INTERVAL = 1000;
 const NO_BYTES: number[] = [];
@@ -84,6 +85,8 @@ export function useNetworkPage() {
     dispatch(resetView());
     dispatch(resetWords());
   }, [dispatch, networkKey]);
+
+  const change = useChangeView(network, networkKey, !showsWords);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: partsKey stands for network.parts
   const missing = useMemo((): NeuronRange[] => (network ? gapsOf(network) : []), [partsKey]);
@@ -231,6 +234,7 @@ export function useNetworkPage() {
       : `${network.parts.length} of ${network.shardCount} shards, on ${held}`;
 
   return {
+    ...change,
     replica,
     network,
     title: network

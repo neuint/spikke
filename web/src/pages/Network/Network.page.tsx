@@ -1,5 +1,6 @@
 import { Fallback, PageLayout } from '@core';
 import { Alert, Card, Text } from '@ds';
+import { ChangeControls } from '@features/changeGlow';
 import { MatrixView, SpaceCanvas, ViewControls } from '@features/spaceView';
 import { Display, DisplaySwitch, WordControls, WordList } from '@features/wordView';
 import type { FC } from 'react';
@@ -68,6 +69,15 @@ export const Network: FC = () => {
           </>
         ) : (
           <>
+            <ChangeControls
+              state={page.changeGlow}
+              status={page.changeStatus}
+              onNeuronByte={page.onNeuronByte}
+              onSynapseByte={page.onSynapseByte}
+              onNeuronBytes={page.onNeuronBytes}
+              onSynapseBytes={page.onSynapseBytes}
+              onTo={page.onTo}
+            />
             <ViewControls
               sizes={page.sizes}
               view={page.view}
@@ -84,6 +94,8 @@ export const Network: FC = () => {
               selected={page.view.selected}
               targets={page.targets}
               onSelect={page.onSelect}
+              moments={page.moments}
+              onNeuronsInView={page.onNeuronsInView}
             />
             <div className={styles.below}>
               <Text as="p" typing={false}>
