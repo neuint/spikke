@@ -7,6 +7,7 @@ export {
   Button,
   ButtonGroup,
   Card,
+  Checkbox,
   Input,
   Slider,
   Spinner,

@@ -1,4 +1,5 @@
 import { byteInspectorSlice } from '@features/byteInspector/store';
+import { changeGlowSlice } from '@features/changeGlow/store';
 import { spaceViewSlice } from '@features/spaceView/store';
 import { wordViewSlice } from '@features/wordView/store';
 import { configureStore } from '@reduxjs/toolkit';
@@ -11,6 +12,7 @@ export const createStore = () =>
     reducer: {
       [selectionSlice.name]: selectionSlice.reducer,
       [byteInspectorSlice.name]: byteInspectorSlice.reducer,
+      [changeGlowSlice.name]: changeGlowSlice.reducer,
       [spaceViewSlice.name]: spaceViewSlice.reducer,
       [wordViewSlice.name]: wordViewSlice.reducer,
       [monitorApi.reducerPath]: monitorApi.reducer,
