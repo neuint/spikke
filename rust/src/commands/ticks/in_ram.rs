@@ -216,7 +216,7 @@ pub(super) fn tick_in_ram(
         run.outgrown = moved.outgrown.filter(|_| done < run.ticks);
         let stop = ctrl_c || run.outgrown.is_some();
         if !stop && done < run.ticks {
-            run.feeds.deliver_next(processor, shape)?;
+            run.feeds.deliver_next(processor, shape, &[])?;
         }
         processor.end_tick()?;
         // One chunk leaves its outputs on the GPU, where a view finds them.

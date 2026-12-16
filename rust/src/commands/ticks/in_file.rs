@@ -95,7 +95,7 @@ pub(super) fn tick_in_file(
         run.outgrown = moved.outgrown.filter(|_| done < run.ticks);
         let stop = ctrl_c || run.outgrown.is_some();
         if !stop && done < run.ticks {
-            run.feeds.deliver_next(run.processor, shape)?;
+            run.feeds.deliver_next(run.processor, shape, &[])?;
         }
         run.processor.end_tick()?;
         if let Some(watch) = run.watch {

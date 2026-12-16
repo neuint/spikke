@@ -8,6 +8,7 @@ use crate::commands::key;
 use crate::commands::monitor;
 use crate::commands::replica;
 use crate::commands::ticks;
+use crate::engine::network_file;
 use crate::platform::error;
 use crate::platform::gpu;
 use crate::platform::system;
@@ -56,7 +57,19 @@ pub fn run(command: Command) -> error::Result<()> {
             ticks,
             options,
             replica: settings,
-        } => replica::run(ticks, &options, &settings),
+        } => {
+            // A network file without replicas is run in this process, every shard together.
+            if network_file::read(&settings.network)?
+                .manifest()
+                .replicas
+                .is_empty()
+            {
+                settings.check_one_process()?;
+                ticks::run_network(&settings.network, ticks, &options)
+            } else {
+                replica::run(ticks, &options, &settings)
+            }
+        }
         Command::Sync { replica: settings } => replica::sync(&settings),
         Command::Digest { paths } => digest::digest(&paths),
         Command::Key { action, path } => key::key(action, &path),

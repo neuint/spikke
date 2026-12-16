@@ -22,6 +22,7 @@ cargo run --release -- g.bin --ticks 100           # run 100 ticks of it, in pla
 cargo run --release -- digest g.bin                # the tick and a SHA-256 of its state
 cargo run --release -- create net.yaml --shard 1   # the shard file of a network that net.yaml describes
 cargo run --release -- run net.yaml --shard 1 --ticks 100   # this machine's replica of its run
+cargo run --release -- run live.yaml --ticks 1000000  # a network file without replicas: every shard here, with its WebSocket
 cargo run --release -- monitor g.bin               # look at it in a browser (needs ../web/build)
 cargo run --release -- --help                      # every command and option
 ```
@@ -64,6 +65,7 @@ spikke monitor [PATH…] [--port NUMBER] [--dev-origin URL]
 | Split a network into equal parts | `--shard 0/2`, `--network ID` | [Shards and networks](https://neuint.github.io/spikke/#shards) |
 | Describe a whole network in one file: shards of any sizes, the model, the replicas and their machines | `net.yaml`, `spikke create net.yaml` | [The network file](https://neuint.github.io/spikke/#netfile) |
 | Run the parts in one process | `spikke p0.bin p1.bin --ticks 100` | [Shards run together](https://neuint.github.io/spikke/#together) |
+| Send signals into a running network and get its outputs as they come, over a WebSocket | `inputs`, `outputs`, `socket` in `net.yaml`, `spikke run net.yaml` | [Live signals over a WebSocket](https://neuint.github.io/spikke/#socket) |
 | Run the parts in processes or on machines of their own, with copies that check each other | `spikke run net.yaml --shard 0`, `spikke sync net.yaml --shard 0` | [Replicas, votes and quorum](https://neuint.github.io/spikke/#replicas) |
 | Hear when a shard is too large or too small for its machine | a warning of `spikke run`, with the sizes that would even the ticks | [A run that diagnoses itself](https://neuint.github.io/spikke/#balance) |
 | Check that two runs agree | `spikke digest PATH…` | [A tick](https://neuint.github.io/spikke/#tick) |

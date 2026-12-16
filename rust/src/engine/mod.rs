@@ -13,6 +13,7 @@
 //! - `barrier`: what the host does between the last dispatch of a tick and its end: signals
 //!   routed, edits applied, lists moved.
 //! - `inputs`: signals from outside (`--input`).
+//! - `socket_io`: the WebSocket of a run of one process: live signals in, outputs out.
 //! - `recorder`: recordings of a run (`--record`, `--record-outputs`).
 //! - `report`: what a run prints about itself.
 //! - `watch`: what a run of one process shows the monitor of its machine.
@@ -32,6 +33,7 @@ pub mod report;
 pub mod sections;
 #[cfg(test)]
 pub mod shader_tests;
+pub mod socket_io;
 #[cfg(test)]
 pub mod testing;
 pub mod watch;

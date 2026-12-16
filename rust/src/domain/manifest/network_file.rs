@@ -5,6 +5,7 @@
 use std::ops::Range;
 
 use crate::domain::format::Dimensions;
+use crate::domain::manifest::live_io::{self, LiveIo};
 use crate::domain::manifest::members::Manifest;
 use crate::domain::manifest::own::Own;
 use crate::domain::manifest::reading;
@@ -14,7 +15,7 @@ use crate::domain::manifest::yaml::{self, Entry};
 use crate::platform::error;
 
 /// The keys of a network file.
-const KEYS: [&str; 12] = [
+const KEYS: [&str; 15] = [
     "network",
     "space",
     "edges",
@@ -27,6 +28,9 @@ const KEYS: [&str; 12] = [
     "log",
     "from",
     "replicas",
+    "inputs",
+    "outputs",
+    "socket",
 ];
 
 /// The most `retries` a file can ask for: a fault that comes back this often isn't one a new
@@ -49,6 +53,10 @@ pub struct NetworkFile {
     pub model: Option<String>,
     /// The set-up files, in the order they are applied to a new file: paths like `model`.
     pub setups: Vec<String>,
+    /// The neurons a run of one process takes signals into and sends the outputs of, and
+    /// where its socket listens; `None` when the file names none. Not in the manifest's hash:
+    /// a file that lists replicas has none.
+    pub live: Option<LiveIo>,
     /// What each replica says of its own machine, in the order of `manifest.replicas`.
     owns: Vec<Own>,
 }
@@ -73,6 +81,11 @@ impl NetworkFile {
         };
         let listed = replicas::listed(entries, ranges.len() as u32)?;
         let quorums = replicas::quorums(entries, &own_quorums, &listed.replicas)?;
+        let live = live_io::read(
+            entries,
+            dimensions.node_count(),
+            !listed.replicas.is_empty(),
+        )?;
         let retries_allowed = format!("a number from 0 to {MAX_RETRIES}");
         let log_allowed = format!("a number of ticks from 1 to {MAX_LOG}");
         let manifest = Manifest {
@@ -111,6 +124,7 @@ impl NetworkFile {
                 .map(reading::files)
                 .transpose()?
                 .unwrap_or_default(),
+            live,
             owns: listed.owns,
         })
     }

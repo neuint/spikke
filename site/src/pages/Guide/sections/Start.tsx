@@ -58,6 +58,10 @@ export function Start() {
             ],
             [<>Feed signals in and record what happens</>, <Ref to="feeds" named />],
             [
+              <>Talk to a running network: signals in, outputs out, live</>,
+              <Ref to="socket" named />,
+            ],
+            [
               <>Split a network over files, processes and machines</>,
               <>
                 <Ref to="shards" named />, <Ref to="netfile" named />, <Ref to="together" named />,{' '}

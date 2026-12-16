@@ -8,6 +8,7 @@ use crate::commands::ticks::finish_shards;
 use crate::commands::ticks::part::{Loading, Part, Planned};
 use crate::commands::ticks::tick_run::Feeds;
 use crate::domain::format::Shape;
+use crate::domain::manifest::LiveIo;
 use crate::domain::model::Model;
 use crate::domain::plan::{Asks, Budgets, KeptLists, Plan};
 use crate::domain::synapse_target::{ListSizes, SynapseTargets};
@@ -16,6 +17,7 @@ use crate::engine::options::Options;
 use crate::engine::planning;
 use crate::engine::report;
 use crate::engine::sections;
+use crate::engine::socket_io::SocketIo;
 use crate::engine::watch::{self, Watch};
 use crate::platform::error;
 use crate::platform::gpu::Gpu;
@@ -28,6 +30,18 @@ use crate::platform::interrupt::Interrupt;
 /// has run, then overwritten. A part that doesn't stays in its file (the `file` tier) and is
 /// changed by every tick, so it is marked "being written" from the first tick to the end.
 pub fn run_shards(paths: &[PathBuf], ticks: u64, options: &Options) -> error::Result<()> {
+    run_parts(paths, ticks, options, None)
+}
+
+/// Runs the parts `paths` as [`run_shards`] does, with the socket `live` names, if any: what
+/// its clients send is added at the next tick that starts, and the outputs of every tick go to
+/// them.
+pub(super) fn run_parts(
+    paths: &[PathBuf],
+    ticks: u64,
+    options: &Options,
+    live: Option<&LiveIo>,
+) -> error::Result<()> {
     let files = open_parts(paths)?;
     let shapes: Vec<Shape> = files.iter().map(|(_, file)| file.shape()).collect();
     let first_tick = files[0].1.tick();
@@ -44,7 +58,12 @@ pub fn run_shards(paths: &[PathBuf], ticks: u64, options: &Options) -> error::Re
 
     let start = Instant::now();
     let network = 0..shapes[0].dimensions.node_count();
-    let feeds = Feeds::open(options, shapes[0], network, first_tick, ticks)?;
+    let mut feeds = Feeds::open(options, shapes[0], network, first_tick, ticks)?;
+    if let Some(live) = live {
+        let socket = SocketIo::open(live, shapes[0].network, shapes[0].channels, first_tick)?;
+        socket.announce();
+        feeds.socket = Some(socket);
+    }
     let loading = Loading {
         gpu: &gpu,
         model: &model,

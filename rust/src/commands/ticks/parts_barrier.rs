@@ -82,14 +82,21 @@ pub(super) fn pass(
 pub(super) fn end_tick(
     parts: &mut [Part],
     shapes: &[Shape],
-    feeds: &Feeds,
+    feeds: &mut Feeds,
     another_follows: bool,
 ) -> error::Result<()> {
+    // What the socket's clients sent goes to the next tick, when there is one.
+    let live = if another_follows {
+        feeds.take_live()
+    } else {
+        Vec::new()
+    };
     for (part, &shape) in parts.iter_mut().zip(shapes) {
         if another_follows {
-            feeds.deliver_next(&mut part.processor, shape)?;
+            feeds.deliver_next(&mut part.processor, shape, &live)?;
         }
         part.processor.end_tick()?;
     }
+    feeds.end_tick(parts[0].processor.tick());
     Ok(())
 }

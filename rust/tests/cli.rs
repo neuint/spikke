@@ -39,6 +39,9 @@ const DRIFT_MODEL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/models/dri
 /// A model whose neurons count the synapses of their list and sum their sources' coordinate 0:
 /// see the file.
 const INCOMING_MODEL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/models/incoming.wesl");
+/// A model whose neurons' output is the sum of everything they ever received, so a signal sent
+/// over the socket shows in every later output: see the file.
+const TALLY_MODEL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/models/tally.wesl");
 
 /// How many copies of a `synapseTarget` section a run keeps in RAM: two on a GPU that shares the
 /// host's memory (an integrated GPU or a CPU), where its GPU copy is RAM too, and one otherwise.
@@ -8725,4 +8728,213 @@ fn replicas_stop_together_when_one_shards_lists_outgrow_their_room() {
             );
         }
     }
+}
+
+/// A network file of `SPACE` with 3 edges per neuron in three shards, of `model`, and `more`
+/// keys after those, written as `net.yaml` in `dir`.
+fn one_process_network(dir: &Path, model: &str, more: &str) -> std::path::PathBuf {
+    let network = dir.join("net.yaml");
+    let text = format!("space: {SPACE}\nedges: 3\nshards: 3\nmodel: {model}\n{more}");
+    fs::write(&network, text).expect("write the network file");
+    network
+}
+
+/// A running network's output up to its socket line, read from `run`'s stdout: its address and
+/// the lines before it. The rest of the output is read on, so the run never waits for it.
+fn socket_of(run: &mut Spawned, tier: &Tier, parts: usize) -> String {
+    use std::io::{BufRead, BufReader};
+
+    let stdout = run.stdout.take().expect("stdout is piped");
+    let mut lines = BufReader::new(stdout).lines().map_while(Result::ok);
+    let mut seen: Vec<String> = Vec::new();
+    let mut address = None;
+    while address.is_none()
+        || seen
+            .iter()
+            .filter(|line| line.starts_with("tier: "))
+            .count()
+            < parts
+    {
+        let line = lines
+            .next()
+            .unwrap_or_else(|| panic!("the run ended:\n{}", seen.join("\n")));
+        if let Some(rest) = line.strip_prefix("socket: ws://") {
+            address = rest.split_whitespace().next().map(str::to_string);
+        }
+        seen.push(line);
+    }
+    let tiers = seen
+        .iter()
+        .filter(|line| line.starts_with("tier: "))
+        .count();
+    let in_tier = seen
+        .iter()
+        .filter(|line| line.starts_with(&format!("tier: {} ", tier.name)))
+        .count();
+    assert_eq!(
+        in_tier,
+        tiers,
+        "every part in tier {}:\n{}",
+        tier.name,
+        seen.join("\n")
+    );
+    std::thread::spawn(move || lines.for_each(drop));
+    address.expect("the run prints its socket")
+}
+
+/// A message from the socket, as JSON.
+fn socket_message(socket: &mut tungstenite::WebSocket<std::net::TcpStream>) -> serde_json::Value {
+    match socket.read().expect("a message from the run") {
+        tungstenite::Message::Text(text) => serde_json::from_str(&text).expect("JSON"),
+        other => panic!("not text: {other:?}"),
+    }
+}
+
+/// A network run from its network file takes the signals a client sends over the socket into
+/// its input neurons at the next tick, refuses a signal to a neuron that isn't an input, and
+/// sends the outputs of its output neurons after every tick, in the order the file names them,
+/// in every tier. The outputs of [`TALLY_MODEL`] are what each neuron received so far, so they
+/// show the signals in every frame after them, however many frames the client misses.
+#[test]
+fn the_socket_takes_signals_and_sends_outputs_while_a_network_runs() {
+    use serde_json::json;
+    use std::time::{Duration, Instant};
+    use tungstenite::Message;
+
+    for tier in &TIERS {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let keys = "inputs: [0..4, 990]\noutputs: [990, 1, 500]\nsocket: 127.0.0.1:0\n";
+        let network = one_process_network(dir.path(), TALLY_MODEL, keys);
+        assert_success_with(&spikke(&["create", path_str(&network)], &[]), "done:");
+        let run = tier.args(&["run", path_str(&network), "--ticks", "100000000"]);
+        let mut running = start_spikke(&run, &[]);
+        let address = socket_of(&mut running, tier, 3);
+
+        let stream = std::net::TcpStream::connect(&address).expect("connect");
+        stream
+            .set_read_timeout(Some(Duration::from_secs(60)))
+            .expect("a timeout");
+        let (mut socket, _) =
+            tungstenite::client(format!("ws://{address}/"), stream).expect("a handshake");
+        let hello = socket_message(&mut socket);
+        assert_eq!(hello["type"], "hello", "{hello}");
+        assert_eq!(hello["channels"], 1, "{hello}");
+        assert_eq!(hello["inputs"], json!([[0, 4], [990, 991]]), "{hello}");
+        assert_eq!(
+            hello["outputs"],
+            json!([[990, 991], [1, 2], [500, 501]]),
+            "{hello}"
+        );
+
+        let refused = r#"{"signals": [[500, 0, 1]]}"#;
+        socket.send(Message::text(refused)).expect("send");
+        let signals = r#"{"signals": [[990, 0, 7], [1, 0, 5], [1, 0, 2]]}"#;
+        socket.send(Message::text(signals)).expect("send");
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let (mut last_tick, mut error, mut tallied) = (0u64, None, false);
+        while !(tallied && error.is_some()) {
+            assert!(
+                Instant::now() < deadline,
+                "{}: no tally, error {error:?}",
+                tier.name
+            );
+            let message = socket_message(&mut socket);
+            match message["type"].as_str() {
+                Some("error") => error = Some(message["error"].to_string()),
+                Some("outputs") => {
+                    let tick = message["tick"].as_u64().expect("a tick count");
+                    assert!(
+                        tick > last_tick,
+                        "{}: tick {tick} after {last_tick}",
+                        tier.name
+                    );
+                    last_tick = tick;
+                    // Before the signals are read every output is 0, after it their sums.
+                    let outputs = &message["outputs"];
+                    tallied = *outputs == json!([7, 7, 0]);
+                    let before = *outputs == json!([0, 0, 0]);
+                    assert!(tallied || before, "{}: outputs {outputs}", tier.name);
+                }
+                _ => panic!("{}: {message}", tier.name),
+            }
+        }
+        let error = error.expect("an error");
+        assert!(
+            error.contains("neuron 500 is not one of the inputs"),
+            "{error}"
+        );
+    }
+}
+
+/// `run NETWORK` of a network file that lists no replicas runs every shard in this process, from
+/// the files beside it, as running the shard files together does; and a network of one shard
+/// runs as its one file does.
+#[test]
+fn a_network_file_without_replicas_runs_every_shard_in_one_process() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let network = one_process_network(dir.path(), RING_MODEL, "");
+    assert_success_with(&spikke(&["create", path_str(&network)], &[]), "done:");
+    let files: Vec<String> = (0..3)
+        .map(|shard| path_str(&dir.path().join(format!("net.{shard}of3.bin"))).to_string())
+        .collect();
+    let others = copies(&files, "together");
+    let output = spikke(&["run", path_str(&network), "--ticks", "3"], &[]);
+    assert_success_with(&output, "now at tick 3");
+    assert!(
+        !text(&output.stdout).contains("socket:"),
+        "no socket without inputs or outputs"
+    );
+    let together_run = together(&others, &["--ticks", "3", "--model", RING_MODEL]);
+    assert_success_with(&spikke(&together_run, &[]), "now at tick 3");
+    for (file, other) in files.iter().zip(&others) {
+        assert!(
+            fs::read(file).expect("read") == fs::read(other).expect("read"),
+            "{file}"
+        );
+    }
+
+    let one = dir.path().join("one.yaml");
+    let text = format!("space: {SPACE}\nedges: 3\nmodel: {RING_MODEL}\n");
+    fs::write(&one, text).expect("write the network file");
+    assert_success_with(&spikke(&["create", path_str(&one)], &[]), "done:");
+    let file = path_str(&dir.path().join("one.bin")).to_string();
+    let copy = copies(std::slice::from_ref(&file), "alone");
+    assert_success_with(
+        &spikke(&["run", path_str(&one), "--ticks", "3"], &[]),
+        "now at tick 3",
+    );
+    let alone = [&copy[0][..], "--ticks", "3", "--model", RING_MODEL];
+    assert_success_with(&spikke(&alone, &[]), "now at tick 3");
+    assert!(fs::read(&file).expect("read") == fs::read(&copy[0]).expect("read"));
+}
+
+/// A network file without replicas refuses what only a replica takes, files that aren't there
+/// and a socket whose port is taken, each before any tick runs.
+#[test]
+fn a_run_of_one_process_refuses_what_it_cannot_do() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    let port = taken.local_addr().expect("an address").port();
+    let keys = format!("outputs: 0..10\nsocket: 127.0.0.1:{port}\n");
+    let network = one_process_network(dir.path(), STILL_MODEL, &keys);
+    let net = path_str(&network);
+    assert_failure_with(
+        &spikke(&["run", net, "--ticks", "1"], &[]),
+        "is not there: it is the file of shard 0",
+    );
+    assert_success_with(&spikke(&["create", net], &[]), "done:");
+    for flag in [
+        &["--shard", "0"][..],
+        &["--replica", "a"],
+        &["--listen", "127.0.0.1:1"],
+    ] {
+        let run = [&["run", net, "--ticks", "1"][..], flag].concat();
+        assert_failure_with(
+            &spikke(&run, &[]),
+            "lists no replicas, so it runs every shard",
+        );
+    }
+    let output = spikke(&["run", net, "--ticks", "1"], &[]);
+    assert_failure_with(&output, &format!("listening on ws://127.0.0.1:{port}"));
+    assert!(!text(&output.stdout).contains("done:"), "no tick ran");
 }

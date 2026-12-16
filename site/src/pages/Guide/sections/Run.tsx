@@ -281,6 +281,8 @@ export function Run() {
           <Code>--record</Code> writes down what the neurons hold after every tick, and{' '}
           <Code>--record-outputs</Code> what they returned in it. They work wherever ticks run: one
           file, shards together, in every tier, and for a replica (the last part of this section).
+          To send signals while a network runs, and get its outputs as they come, see{' '}
+          <Ref to="socket" />.
         </P>
         <H3>
           <Code>--input FILE</Code>: signals from outside
@@ -565,6 +567,120 @@ export function Run() {
           To run each part in a process of its own, on this machine or others, and in several copies
           that check each other, see <Ref to="replicas" />.
         </P>
+      </Section>
+      <Section id="socket" title={title('socket')} tags={['run']}>
+        <P>
+          A network can talk to a program while it runs: the program sends signals into the{' '}
+          <b>input neurons</b> and gets the outputs of the <b>output neurons</b> after every tick,
+          over a WebSocket. The network file names them, and <Code>spikke run NETWORK</Code> of a
+          file that lists no replicas runs every shard in one process, as{' '}
+          <Code>spikke p0.bin p1.bin …</Code> does (<Ref to="together" />
+          ), with the socket open.
+        </P>
+        <Pre>{`space: 64x64x16
+edges: 3
+shards: 2
+inputs: [0..64, 100]          # a run FIRST..END (END not included), an index, or a list
+outputs: [65000..65536, 7]    # in this order in every frame
+socket: 127.0.0.1:9100        # this default if left out; port 0 takes any free one`}</Pre>
+        <Pre>{`spikke create net.yaml                 # net.0of2.bin and net.1of2.bin beside it
+spikke run net.yaml --ticks 1000000    # prints: socket: ws://127.0.0.1:9100 (65 input …)`}</Pre>
+        <H3>Nothing waits for the socket</H3>
+        <ul>
+          <li>
+            Ticks run as fast as they do without it. A signal that arrives is added at the next tick
+            that starts, like a line of <Code>--input</Code> (<Ref to="feeds" />) for that tick; one
+            that arrives after the last tick began is lost.
+          </li>
+          <li>
+            After every tick the run reads the outputs back from the GPU (as{' '}
+            <Code>--record-outputs</Code> does, in every tier) and makes their frame the newest. A
+            client gets the newest frame each time it is ready for one: a slow client misses frames,
+            never gets an old one, and holds up nothing, nor does one that stops reading.
+          </li>
+          <li>
+            So a run with a socket can't be repeated: which tick a signal lands in depends on when
+            it came. <b>A signal is never written to a file</b>, as with <Code>--input</Code>; what
+            the neurons made of it is.
+          </li>
+          <li>
+            Several clients may connect, up to 64: each gets every frame it keeps up with, and their
+            signals add up.
+          </li>
+        </ul>
+        <H3>The messages</H3>
+        <P>Every message is JSON text, one a WebSocket message.</P>
+        <DataTable
+          head={[<>Who</>, <>Message</>, <>When</>]}
+          rows={[
+            [
+              <>run</>,
+              <Code>{`{"type":"hello","network":"…","tick":T,"channels":C,"inputs":[[0,64],[100,101]],"outputs":[[65000,65536],[7,8]]}`}</Code>,
+              <>
+                As a client connects: the network id, its tick count, the model's inbox values per
+                neuron, and the neurons as <Code>[first, end]</Code> runs.
+              </>,
+            ],
+            [
+              <>run</>,
+              <Code>{`{"type":"outputs","tick":T,"outputs":[0,1,…]}`}</Code>,
+              <>
+                After a tick: the output of each output neuron in the order the file names them (
+                <Code>u32</Code>, what <Code>neuron</Code> returned, 0 for nothing), and{' '}
+                <Code>T</Code> the network's tick count after that tick.
+              </>,
+            ],
+            [
+              <>client</>,
+              <Code>{`{"signals":[[neuron, channel, amount], …]}`}</Code>,
+              <>
+                Any time: each amount (a 32-bit integer) is added to what the neuron reads on that
+                channel in the next tick that starts.
+              </>,
+            ],
+            [
+              <>run</>,
+              <Code>{`{"type":"error","error":"…"}`}</Code>,
+              <>
+                A message it can't take: not JSON, a neuron that isn't an input, a channel the model
+                doesn't have, an amount past 32 bits. The whole message is dropped; the run goes on.
+              </>,
+            ],
+          ]}
+        />
+        <Pre>{`# Python, with the websockets package
+import json
+from websockets.sync.client import connect
+
+with connect("ws://127.0.0.1:9100") as socket:
+    hello = json.loads(socket.recv())
+    socket.send(json.dumps({"signals": [[0, 0, 100], [5, 0, -20]]}))
+    while True:
+        frame = json.loads(socket.recv())
+        if frame["type"] == "outputs":
+            print(frame["tick"], frame["outputs"])`}</Pre>
+        <H3>Only this machine</H3>
+        <ul>
+          <li>
+            A client can change what a network does, so the socket listens only on{' '}
+            <Code>127.0.0.1</Code> or <Code>[::1]</Code>: another address in <Code>socket</Code> is
+            refused. Machines reach each other only over the encrypted link (<Ref to="link" />
+            ).
+          </li>
+          <li>
+            A browser lets any page open a WebSocket to this machine, and says which page in{' '}
+            <Code>Origin</Code>. The socket takes pages of <Code>localhost</Code>,{' '}
+            <Code>127.0.0.1</Code> and <Code>[::1]</Code> (any port), and programs that send no{' '}
+            <Code>Origin</Code>; a page of another site is refused, so a site you visit can't drive
+            your network.
+          </li>
+          <li>
+            Replicas (<Ref to="replicas" />) must all add a signal at the same tick to vote for the
+            same result, which a live socket can't promise: a network file that lists replicas and
+            has <Code>inputs</Code>, <Code>outputs</Code> or <Code>socket</Code> is refused. Give
+            replicas their signals with <Code>--input</Code>.
+          </li>
+        </ul>
       </Section>
       <Section id="replicas" title={title('replicas')} tags={['run']}>
         <P>

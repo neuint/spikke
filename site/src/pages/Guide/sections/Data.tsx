@@ -449,7 +449,10 @@ spikke create net.yaml --shard 1     # or only one, on the machine that will run
           <b>the same file on every machine</b>, so a machine needs the file and one word on which
           shard is its own (<Code>--shard 1</Code>): everything else is known from the file. A
           network made and run with flags needs none; a run of replicas (<Ref to="replicas" />)
-          always has one.
+          always has one. A file that lists no replicas is run with every shard in one process, and
+          its <Code>inputs</Code>, <Code>outputs</Code> and <Code>socket</Code> open a WebSocket for
+          live signals (<Ref to="socket" />
+          ).
         </P>
         <Pre>{`network: 5f3a9c0e11d2b7a4    # optional: the network's id, up to 16 hex digits
 space: 64x64x16              # as SPACE on the command line
@@ -468,6 +471,10 @@ checkpoint: 100              # ticks between writes of the files; only at the en
 retries: 2                   # times a tick without a quorum is computed again; 0 if left out, at most 8
 log: 4                       # ticks whose votes and batches are kept; 4 if left out
 from: 70                     # only in a .next file: the tick it holds from
+
+inputs: [0..64, 100]         # only without replicas: neurons a client may send signals to
+outputs: 4000..4096          # neurons whose outputs go to the clients after every tick
+socket: 127.0.0.1:9100       # where the WebSocket listens; this default if left out
 
 replicas:                    # not needed to create; required to run and sync
   - name: 0a
@@ -610,8 +617,10 @@ spikke sync net.yaml --shard 1                 # bring its file to where a run u
           count and quorum, <Code>checkpoint</Code>, <Code>retries</Code>, <Code>log</Code>,{' '}
           <Code>from</Code>, and each replica's name, shard, address and key. It does not cover{' '}
           <Code>model</Code> and <Code>setup</Code> (they are paths, and every file's header holds
-          the hashes of their contents), nor a machine's own settings, nor comments, order and
-          quotes: the same file with other paths on another machine is the same run.
+          the hashes of their contents), nor a machine's own settings, nor <Code>inputs</Code>,{' '}
+          <Code>outputs</Code> and <Code>socket</Code> (a file that lists replicas has none), nor
+          comments, order and quotes: the same file with other paths on another machine is the same
+          run.
         </P>
       </Section>
     </>

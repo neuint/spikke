@@ -43,15 +43,16 @@ pub(super) fn run_tick(
         connects: Vec::new(),
     };
     let mut kept: Vec<bool> = Vec::new();
-    let recording = feeds.outputs.is_some();
+    let reading_outputs = feeds.wants_outputs();
     // The parts are in the order of their nodes, and so are the frames of a recording.
     for ((part, &shape), watch) in parts.iter_mut().zip(shapes).zip(watches) {
         if part.in_file {
             tick_part_in_file(part, shape, feeds, bar, interrupt)?;
             kept.push(false);
         } else {
-            // The outputs are read back for a recording, or while the monitor looks.
-            let keep = recording || watch.is_watched();
+            // The outputs are read back for a recording or the socket, or while the monitor
+            // looks.
+            let keep = reading_outputs || watch.is_watched();
             kept.push(keep);
             tick_part_in_ram(part, shape, keep, feeds, bar, interrupt)?;
         }
@@ -103,8 +104,10 @@ fn tick_part_in_ram(
         }
         recorder.records(shape.first_node, &part.nodes)?;
     }
-    if let (Some(recorder), Some(outputs)) = (&mut feeds.outputs, &part.outputs) {
-        recorder.records(shape.first_node, outputs)?;
+    if feeds.wants_outputs()
+        && let Some(outputs) = &part.outputs
+    {
+        feeds.record_outputs(shape.first_node, outputs)?;
     }
     Ok(())
 }
@@ -148,10 +151,12 @@ fn tick_part_in_file(
         if let Some(recorder) = &mut feeds.recorder {
             recorder.records(shape.first_node + chunk.start, &part.nodes)?;
         }
-        if let (Some(recorder), Some(outputs)) = (&mut feeds.outputs, &mut part.outputs) {
+        if feeds.wants_outputs()
+            && let Some(outputs) = &mut part.outputs
+        {
             outputs.resize(size::to_usize((chunk.end - chunk.start) * OUTPUT_BYTES), 0);
             part.processor.read_outputs(outputs)?;
-            recorder.records(shape.first_node + chunk.start, outputs)?;
+            feeds.record_outputs(shape.first_node + chunk.start, outputs)?;
         }
         interrupt.chunk_done();
     }

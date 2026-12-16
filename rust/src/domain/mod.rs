@@ -12,8 +12,12 @@
 //! - `edit`: the edits of synapses that neurons ask for, in the order they apply.
 //! - `edge_changes`: which edge records changed since the file was last written.
 //! - `digest`: the digest words of a tick computed on the host, as the shader computes them.
+//! - `socket_messages`: what a run's socket and its clients say: the hello, the signals a
+//!   client sends, and the outputs of a tick (`OutputFrame`).
 //! - `vote`: signed votes and the commit rule.
 //! - `manifest`: who runs which shard of a run, and the quorums.
+//! - `node_set`: neurons a network file names, as runs of consecutive nodes in the order
+//!   written.
 //! - `balance`: what a replica finds out about the balance of its run from the times of its
 //!   ticks: a shard that is too large or too small, a replica slower than its group.
 //! - `events`: what happened in a run, for the monitor's page.
@@ -27,7 +31,9 @@ pub mod events;
 pub mod format;
 pub mod manifest;
 pub mod model;
+pub mod node_set;
 pub mod plan;
+pub mod socket_messages;
 pub mod synapse_target;
 pub mod traffic;
 pub mod vote;

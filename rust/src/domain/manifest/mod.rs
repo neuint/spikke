@@ -21,6 +21,9 @@
 //! log: 100                      # ticks whose votes and signals stay for replicas that are behind; 4 if left out
 //! retries: 1                    # times a tick without a quorum is computed again; 0 if left out
 //! from: 5000                    # only in a file that takes over a run under way: the tick it holds from
+//! inputs: [0..64, 100]          # only without replicas: neurons a client may send signals to,
+//! outputs: 4000..4096           # neurons whose outputs go to the clients after every tick,
+//! socket: 127.0.0.1:9100        # and where the WebSocket listens (this machine only)
 //! replicas:                     # none in a file that only describes a network to create
 //!   - name: 0a
 //!     shard: 0
@@ -36,6 +39,8 @@
 //!
 //! Its modules:
 //!
+//! - `live_io`: `LiveIo`, the `inputs` and `outputs` neurons of a run of one process and the
+//!   socket they go through.
 //! - `members`: a manifest once read: the network, its shards, replicas and quorums, and its
 //!   hash.
 //! - `network_file`: reading a network file, and refusing one that describes no network or a
@@ -48,6 +53,7 @@
 //!   id that follows from them.
 //! - `yaml`: a YAML file as the text written: maps, lists and scalars with their lines.
 
+mod live_io;
 mod members;
 mod network_file;
 mod own;
@@ -58,5 +64,6 @@ mod shards;
 mod testing;
 mod yaml;
 
+pub use live_io::LiveIo;
 pub use members::{Manifest, Replica};
 pub use network_file::NetworkFile;

@@ -12,6 +12,8 @@
 //! - `system`: total RAM, free disk space, random bytes.
 //! - `hash`: SHA-256.
 //! - `size`: byte counts as `usize`.
+//! - `websocket`: a WebSocket server on this machine whose clients send what a run takes and
+//!   get its newest message, never holding it up.
 
 pub mod error;
 pub mod gpu;
@@ -22,3 +24,4 @@ pub mod link;
 pub mod progress;
 pub mod size;
 pub mod system;
+pub mod websocket;

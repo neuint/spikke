@@ -5,6 +5,7 @@ use std::ops::Range;
 use std::path::PathBuf;
 
 use crate::domain::format::{NODE_BYTES, Shape};
+use crate::domain::socket_messages::LiveSignal;
 use crate::domain::synapse_target::SynapseTargets;
 use crate::engine::barrier::Outgrown;
 use crate::engine::chunk_processor::{ChunkProcessor, OUTPUT_BYTES};
@@ -13,6 +14,7 @@ use crate::engine::inputs::Inputs;
 use crate::engine::options::Options;
 use crate::engine::recorder::Recorder;
 use crate::engine::sections::{self, IO_SLICE_BYTES};
+use crate::engine::socket_io::SocketIo;
 use crate::engine::watch::Watch;
 use crate::platform::error;
 use crate::platform::size;
@@ -56,14 +58,16 @@ impl TickRun<'_, '_> {
     }
 }
 
-/// What a run takes from outside and gives besides its files: `--input`, `--record` and
-/// `--record-outputs`.
+/// What a run takes from outside and gives besides its files: `--input`, `--record`,
+/// `--record-outputs` and the network file's socket.
 #[derive(Default)]
 pub(super) struct Feeds {
     pub(super) inputs: Option<Inputs>,
     pub(super) recorder: Option<Recorder>,
     /// The recording of the outputs.
     pub(super) outputs: Option<Recorder>,
+    /// The socket clients send signals to and get the outputs from.
+    pub(super) socket: Option<SocketIo>,
 }
 
 impl Feeds {
@@ -118,25 +122,63 @@ impl Feeds {
                 OUTPUT_BYTES,
             )?,
             inputs,
+            socket: None,
         })
     }
 
-    /// Room for the outputs of `nodes` nodes in a tick, if they are recorded.
+    /// Whether the outputs of the nodes are read back after every tick: for a recording or
+    /// for the socket.
+    pub(super) fn wants_outputs(&self) -> bool {
+        let socket = self.socket.as_ref().is_some_and(SocketIo::wants_outputs);
+        self.outputs.is_some() || socket
+    }
+
+    /// Gives the outputs of the tick under way of consecutive nodes from `first_node` to the
+    /// recording and the socket.
+    pub(super) fn record_outputs(&mut self, first_node: u64, outputs: &[u8]) -> error::Result<()> {
+        if let Some(socket) = &mut self.socket {
+            socket.outputs(first_node, outputs);
+        }
+        match &mut self.outputs {
+            Some(recorder) => recorder.records(first_node, outputs),
+            None => Ok(()),
+        }
+    }
+
+    /// Sends the socket's clients the outputs of the tick that left the tick count `tick`.
+    pub(super) fn end_tick(&mut self, tick: u64) {
+        if let Some(socket) = &mut self.socket {
+            socket.end_tick(tick);
+        }
+    }
+
+    /// The signals the socket's clients sent for the next tick.
+    pub(super) fn take_live(&self) -> Vec<LiveSignal> {
+        self.socket.as_ref().map(SocketIo::take).unwrap_or_default()
+    }
+
+    /// Room for the outputs of `nodes` nodes in a tick, if they are read back.
     pub(super) fn output_room(&self, nodes: u64) -> Option<Vec<u8>> {
-        self.outputs
-            .as_ref()
-            .map(|_| vec![0u8; size::to_usize(nodes * OUTPUT_BYTES)])
+        self.wants_outputs()
+            .then(|| vec![0u8; size::to_usize(nodes * OUTPUT_BYTES)])
     }
 
     /// Adds what the nodes of `processor`'s file read from outside in the tick after the one
-    /// that is about to end. Not after the last tick of a run: a file never holds an input.
+    /// that is about to end: the input file's signals of that tick and `live`, those the
+    /// socket's clients sent. Not after the last tick of a run: a file never holds an input.
     pub(super) fn deliver_next(
         &self,
         processor: &mut ChunkProcessor,
         shape: Shape,
+        live: &[LiveSignal],
     ) -> error::Result<()> {
-        if let Some(inputs) = &self.inputs {
-            processor.deliver(&inputs.incoming(processor.tick() + 1, shape))?;
+        let mut incoming = match &self.inputs {
+            Some(inputs) => inputs.incoming(processor.tick() + 1, shape),
+            None => Vec::new(),
+        };
+        incoming.extend(SocketIo::incoming(live, shape));
+        if self.inputs.is_some() || !incoming.is_empty() {
+            processor.deliver(&incoming)?;
         }
         Ok(())
     }

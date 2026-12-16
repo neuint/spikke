@@ -57,7 +57,16 @@ usage: spikke SPACE EDGES [OUT] [--model FILE] [--setup FILE]… [--shard K/N]
                      run goes on with from the tick of its from key. A replica
                      whose shard holds the others back or waits for them, or
                      that is slower than its shard's other replicas, warns so,
-                     with the shard sizes that would even the ticks
+                     with the shard sizes that would even the ticks. A network
+                     file that lists no replicas runs every shard in this
+                     process, from the files beside it (net.0of3.bin …), and
+                     with its inputs and outputs keys opens a WebSocket on its
+                     socket key (this machine only; 127.0.0.1:9100 by default):
+                     a client sends {{\"signals\": [[neuron, channel, amount]]}},
+                     added at the next tick that starts, and gets the outputs
+                     of the output neurons after every tick it keeps up with;
+                     nothing waits for a client, and a signal is never written
+                     to a file
   sync NETWORK [FILE]
                      bring this machine's shard file to where the running
                      replicas of its shard are, without computing

@@ -180,7 +180,8 @@ for its parts; change `DIGEST_LABEL` with what it covers.
 
 A **network file** is one YAML file that describes a network and its run, the same on every
 machine: `space`, `edges`, `model`, `setup`, `shards` (a count, or a list with each shard's
-`neurons` and `quorum`), `quorum`, `checkpoint`, `retries`, `log`, `from`, and `replicas` (each
+`neurons` and `quorum`), `quorum`, `checkpoint`, `retries`, `log`, `from`, `inputs`, `outputs`
+and `socket` (only without replicas: see the live socket below), and `replicas` (each
 `name`, `shard`, `address`, `key`, and its machine's own `file`, `identity`, `listen`, `adapter`,
 `ram-budget`, `gpu-budget`). It replaces the manifest file and `--manifest`, which is refused
 with the command to use. `domain/manifest/` reads it as the text written (`yaml.rs`: the key
@@ -200,6 +201,28 @@ entry's setting). `spikke create NETWORK [OUT]` (`commands/create/from_network.r
 file of every shard, or of the one `--shard K` or `--replica NAME` names, and checks that none
 exists before it creates any. Beside a network file `--model`, `--setup`, `--network` and the
 `K/N` form of `--shard` are refused: the file says those.
+
+**The live socket.** `spikke run NETWORK` of a network file that lists no replicas
+(`app/dispatch.rs` reads it to choose) runs every shard in this process from the default files
+beside it (`commands/ticks/network_run.rs`, then `run_parts`, the loop of `run_shards`), and
+refuses `FILE`, `--shard`, `--replica`, `--identity` and `--listen`
+(`ReplicaOptions::check_one_process`). Its `inputs` and `outputs` (`FIRST..END`, an index, or a
+list of those, in the whole network: a `NodeSet`, `domain/node_set.rs`, in the order written)
+and `socket` (a loopback address only, `127.0.0.1:9100` when left out) are read by
+`domain/manifest/live_io.rs` into `NetworkFile::live` (`LiveIo`), not into the manifest's hash;
+beside `replicas` they are refused, since replicas must add a signal at the same tick. The run
+opens a WebSocket (`engine/socket_io.rs`: `SocketIo`, in `Feeds::socket`; the messages are
+`domain/socket_messages.rs`; the server is `platform/websocket/`, a thread per client,
+`tungstenite`). A client gets a hello, then after every tick `{"type":"outputs","tick":T,
+"outputs":[…]}` (the outputs of the `outputs` neurons in the order named, read back as
+`--record-outputs` reads them, in every tier); it sends `{"signals":[[neuron, channel,
+amount]]}`, which `parts_barrier::end_tick` takes once a tick and delivers with the inputs of
+the next tick (`Feeds::deliver_next`), and never after the last tick, so no file holds one.
+**Nothing waits for a client:** a slow one gets the newest frame and misses the others, a
+message that can't be written stays the only one on its way, and a signal that comes after the
+last tick began is lost. Keep that, and keep the socket on this machine: a handshake whose
+`Origin` isn't a page of `localhost`, `127.0.0.1` or `[::1]` is refused
+(`platform/websocket/origin.rs`).
 
 `spikke run NETWORK [FILE]` runs this machine's shard as one replica of a run of several
 processes (`commands/replica/`): every replica of a shard computes every tick, signs a vote for the
@@ -324,9 +347,10 @@ has the details):
   coordinate 0), `drift.wesl` (every edge moves one node further in every tick, so its lists
   compact every second tick) and `grow.wesl` (every node adds a synapse in every
   tick with `connect`, a bijection of the space, so every list grows by one a tick and the
-  lists outgrow the room a run plans for them, with a closed form) and `funnel.wesl` (the
+  lists outgrow the room a run plans for them, with a closed form), `funnel.wesl` (the
   synapses `connect` adds all lead into shard 0 of three of `SPACE`, so only that shard's lists
-  outgrow their room).
+  outgrow their room) and `tally.wesl` (a neuron outputs the sum of everything it received, so
+  a signal sent over the live socket shows in every later output).
 - `rust/shaders/core/navigate_test.wesl`: test entry points for the helpers, compiled by `build.rs` to
   `$OUT_DIR/navigate_test.wgsl` and run by `src/engine/shader_tests/`.
 - `rust/src/main.rs`: entry point (parse, run, print errors). The rest of `rust/src` is five
@@ -350,7 +374,8 @@ has the details):
     overwrite; `tick_run.rs`: `TickRun` and `Feeds`), and all the shards of a network together
     (`shards.rs`: `run_shards`; `part.rs`: a part and its loading; `tick_parts.rs`: the loop,
     of `part_tick.rs`, a tick of every part, and `parts_barrier.rs`, its barrier;
-    `finish_shards.rs`: the files written).
+    `finish_shards.rs`: the files written); and `run NETWORK` of a network file without
+    replicas (`network_run.rs`: `run_network`), its shards together with the live socket.
   - `replica/`: `spikke run NETWORK`, one replica of a run, and `spikke sync NETWORK`
     (`run.rs`, with `options.rs`, the network file and which replica of it this is, and
     `prepare.rs`, what it does before its threads start, and `sync.rs`): `main_thread/` is the run (`ReplicaRun`: the
@@ -386,6 +411,8 @@ has the details):
   - `barrier/`: what the host does at a tick's barrier: `route` and `route_barrier`,
     `destination_changes`, the edits (`apply_edits_in_ram`, `apply_edits_in_file`) and the
     lists (`move_lists`, `upload_lists`, `fit_lists`, `outgrown_lists`, `outgrown`).
+  - `socket_io.rs`: `SocketIo`, the live socket of a run of one process: the signals clients
+    sent for the next tick, and the outputs frame of every tick.
   - `inputs.rs`: `--input`, signals from outside by the tick count that reads them. An
     input is never written to a file: `Feeds::deliver_next` in `commands/ticks/tick_run.rs`
     adds it just before the tick that reads it and not after the last tick of a run, so a run
@@ -420,6 +447,9 @@ has the details):
     section (layout, append and remove, the barrier's changes and connects, compaction, a
     chunk's view and `ListSizes`), and the routing of connects to the part that holds the
     destination.
+  - `node_set.rs`: `NodeSet`, neurons a network file names, as runs in the order written.
+  - `socket_messages.rs`: what the live socket and its clients say (the hello, the signals, an
+    error, `OutputFrame`), as JSON text.
   - `edit.rs`: the edits nodes ask for (`Edit`, in the order they are applied), their
     routing to the shard that holds each edge, and applying one to a record.
   - `edge_changes.rs`: `EdgeChanges`, one bit per edge record of a file changed since it
@@ -427,8 +457,10 @@ has the details):
   - `digest.rs`: the digest words of a tick computed on the host (must match `graph.wesl`).
   - `manifest/`: the network file as text: its YAML (`yaml.rs`), the nodes of every shard and
     the network id that follows from them (`shards.rs`), and the `Manifest` of a run: the
-    network, replicas, quorums, checkpoints, `retries`, `log` and `from`. Its hash covers what
-    replicas must agree on: change the label in `hash` with what a manifest holds.
+    network, replicas, quorums, checkpoints, `retries`, `log` and `from`; and the live
+    socket's `inputs`, `outputs` and `socket` (`live_io.rs`), which are not in the manifest. Its
+    hash covers what replicas must agree on: change the label in `hash` with what a manifest
+    holds.
   - `vote/`: signed votes, the commit rule and evidence (pure, like `plan/`).
   - `balance/`: what a replica finds out about the balance of its run from the ticks it
     measured, times as numbers: the last 100 ticks (`Window`, `WINDOW`) and their medians, the
@@ -456,6 +488,9 @@ has the details):
     Ctrl-C cleans up or reports before it quits.
   - `system.rs`: total RAM and free disk space.
   - `progress.rs`: progress bars on stderr and byte formatting.
+  - `websocket/`: a WebSocket server on this machine (`Hub`): clients' messages parsed and kept
+    for the run, the newest message for every client, a thread per client that never holds the
+    run up; pages of other sites refused by `Origin`.
   - `hash.rs`: SHA-256. `size.rs`: byte counts as `usize`. `error.rs`: the `Result` of every
     fallible step.
 - `rust/tests/structure.rs`: reads `rust/src` as text and holds the rules of "Code

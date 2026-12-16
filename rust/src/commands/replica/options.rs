@@ -24,6 +24,27 @@ pub struct ReplicaOptions {
     pub listen: Option<String>,
 }
 
+impl ReplicaOptions {
+    /// Refuses what only a replica takes, for a network file that lists none, whose run is
+    /// every shard in one process: a shard file, which replica this is, where it listens.
+    pub fn check_one_process(&self) -> error::Result<()> {
+        let selection = &self.selection;
+        let named = selection.shard.is_some()
+            || selection.replica.is_some()
+            || selection.identity.is_some();
+        if self.file.is_some() || named || self.listen.is_some() {
+            return Err(format!(
+                "{} lists no replicas, so it runs every shard in this process from the files \
+                 beside it: FILE, --shard, --replica, --identity and --listen only apply to a \
+                 replica (try --help)",
+                self.network.display()
+            )
+            .into());
+        }
+        Ok(())
+    }
+}
+
 /// The manifest a run went by before `manifest`, which takes over at a tick: the file beside
 /// it without the `.next` its name ends with, where the other machines of the run have it too.
 /// `None` when there is no such file: then every tick is judged by `manifest`.

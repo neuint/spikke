@@ -49,6 +49,7 @@ const GROUPS: Group[] = [
       ['safety', 'Safety and Ctrl-C'],
       ['feeds', 'Signals in, records out'],
       ['together', 'Shards run together'],
+      ['socket', 'Live signals over a WebSocket'],
       ['replicas', 'Replicas, votes and quorum'],
       ['balance', 'A run that diagnoses itself'],
     ],

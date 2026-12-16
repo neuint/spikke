@@ -23,6 +23,10 @@ rustix = { version = "1", features = ["fs"] }
 
 # Small blocking HTTP server for `spikke monitor`: one thread, no async runtime.
 tiny_http = "0.12"
+# The WebSocket a run of one process takes live signals from and sends its outputs to
+# (`platform/websocket/`): blocking, a thread per client, no async runtime. No TLS: it only
+# listens on this machine.
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 # The JSON answers of `spikke monitor`.
 serde_json = "1"
 # The encrypted link between monitors on different machines: TLS 1.3 with both sides proving

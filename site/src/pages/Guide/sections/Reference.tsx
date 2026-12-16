@@ -40,7 +40,11 @@ export function Reference() {
                 Runs this machine's shard as one replica of the run the network file describes (
                 <Ref to="replicas" />
                 ). Which replica: the one of <Code>--identity</Code>'s key, else{' '}
-                <Code>--replica NAME</Code>, else the only replica of <Code>--shard K</Code>.
+                <Code>--replica NAME</Code>, else the only replica of <Code>--shard K</Code>. A
+                network file that lists no replicas runs every shard in this process, from the files
+                beside it, with the WebSocket of its <Code>inputs</Code> and <Code>outputs</Code> (
+                <Ref to="socket" />
+                ).
               </>,
             ],
             [
@@ -507,6 +511,47 @@ export function Reference() {
               </>,
             ],
             [
+              <>lists no replicas, so it runs every shard in this process</>,
+              <>
+                <Code>run NETWORK</Code> of a network file without replicas was given a{' '}
+                <Code>FILE</Code>, <Code>--shard</Code>, <Code>--replica</Code>,{' '}
+                <Code>--identity</Code> or <Code>--listen</Code>, which only a replica takes.
+              </>,
+              <>
+                Leave them out, or list the replicas in the file (<Ref to="socket" />
+                ).
+              </>,
+            ],
+            [
+              <>only applies to a run of one process, and this file lists replicas</>,
+              <>
+                The network file has <Code>inputs</Code>, <Code>outputs</Code> or{' '}
+                <Code>socket</Code> and replicas: replicas must all add a signal at the same tick,
+                which a live socket can't promise.
+              </>,
+              <>
+                Use <Code>--input FILE</Code> for replicas, or run without them.
+              </>,
+            ],
+            [
+              <>socket takes an address of this machine</>,
+              <>
+                <Code>socket</Code> names an address other than <Code>127.0.0.1</Code> or{' '}
+                <Code>[::1]</Code>, or a host name.
+              </>,
+              <>
+                The socket changes a run, so it only listens on this machine: reach it from
+                elsewhere through a tunnel you trust.
+              </>,
+            ],
+            [
+              <>listening on ws://…</>,
+              <>The socket's port is taken, often by another run.</>,
+              <>
+                Pick another port, or <Code>0</Code> for any free one: the run prints it.
+              </>,
+            ],
+            [
               <>line N: … is not a key of</>,
               <>The network file has a key its format doesn't know, perhaps misspelt.</>,
               <>The message lists the keys that place takes.</>,
@@ -706,6 +751,19 @@ export function Reference() {
               <>run</>,
               <>
                 <Code>--input</Code> and <Code>--record</Code>.
+              </>,
+            ],
+            [
+              <>
+                <Code>rust/src/engine/socket_io.rs</Code>,{' '}
+                <Code>rust/src/domain/socket_messages.rs</Code>, <Code>node_set.rs</Code>,{' '}
+                <Code>rust/src/platform/websocket/</Code>
+              </>,
+              <>run</>,
+              <>
+                The live socket of a run of one process: its messages and output frames as pure
+                code, the neurons a network file names, and a WebSocket server that never waits for
+                a client.
               </>,
             ],
             [

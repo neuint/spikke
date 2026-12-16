@@ -3225,4 +3225,72 @@ export const CATALOGUE: Case[] = [
     picture: 'monitor',
     detail: { kind: 'monitor', machines: 1, files: [], run: 'none' },
   },
+  {
+    name: 'the_socket_takes_signals_and_sends_outputs_while_a_network_runs',
+    group: 'Live socket',
+    mode: 'shards together',
+    tiers: ALL,
+    voting: false,
+    scenario:
+      'Writes a network file of 7x11x13 with 3 edges per neuron in three shards, of the tally model (a neuron outputs the sum of all it received), with inputs [0..4, 990], outputs [990, 1, 500] and socket 127.0.0.1:0, creates its shards and runs it with run NETWORK for 100000000 ticks in each tier, then connects a WebSocket client to the address it prints and sends a signal to neuron 500 and signals of 7 to neuron 990 and 5 and 2 to neuron 1. The run is killed when the checks are done.',
+    checks: [
+      'Every part prints a plan line with the tier, before the socket takes clients.',
+      'The hello names 1 channel, the inputs [[0, 4], [990, 991]] and the outputs [[990, 991], [1, 2], [500, 501]].',
+      'The signal to neuron 500 is answered with an error that has "neuron 500 is not one of the inputs".',
+      'Every frame of outputs has a higher tick than the one before, and its outputs are [0, 0, 0] until the signals are read and [7, 7, 0] from then on, within 60 seconds.',
+    ],
+    picture: 'shards',
+    detail: {
+      kind: 'shards',
+      space: '7x11x13',
+      edges: 3,
+      parts: 3,
+      ticks: 100000000,
+      together: true,
+    },
+  },
+  {
+    name: 'a_network_file_without_replicas_runs_every_shard_in_one_process',
+    group: 'Live socket',
+    mode: 'shards together',
+    tiers: ['gpu'],
+    tierUnchecked: ['gpu'],
+    voting: false,
+    scenario:
+      'Writes a network file of a ring network of 7x11x13 with 3 edges per neuron in three shards and no replicas, creates its shards, copies them, runs the file with run NETWORK for 3 ticks and the copies together with spikke PATH… for 3 ticks. Then does the same with a network file of one shard and its one file.',
+    checks: [
+      'run NETWORK prints "now at tick 3" and no socket line.',
+      'Each shard file equals its copy run together, byte for byte.',
+      'The file of a network of one shard equals its copy run alone.',
+    ],
+    picture: 'shards',
+    detail: {
+      kind: 'shards',
+      space: '7x11x13',
+      edges: 3,
+      parts: 3,
+      ticks: 3,
+      together: true,
+    },
+  },
+  {
+    name: 'a_run_of_one_process_refuses_what_it_cannot_do',
+    group: 'Live socket',
+    mode: 'refusal',
+    tiers: [],
+    voting: false,
+    scenario:
+      'Writes a network file of 7x11x13 in three shards without replicas, with outputs 0..10 and a socket on a port the test holds. Runs it before its shards exist, then creates them and runs it with --shard 0, --replica a and --listen 127.0.0.1:1, and without them.',
+    checks: [
+      'Before the shards exist: "is not there: it is the file of shard 0".',
+      'With each flag a replica takes: "lists no replicas, so it runs every shard".',
+      'On the taken port: "listening on ws://127.0.0.1:PORT", and no tick runs ("done:" is not printed).',
+    ],
+    picture: 'refusal',
+    detail: {
+      kind: 'refusal',
+      command: 'spikke run net.yaml --ticks 1',
+      message: 'listening on ws://127.0.0.1:PORT',
+    },
+  },
 ];
