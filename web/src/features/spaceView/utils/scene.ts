@@ -1,7 +1,8 @@
 import {
-  isOnSlice,
+  indexOf,
   nodeCount,
   type Point3,
+  type Position,
   type ProjectionMatrix,
   positionOf,
   project,
@@ -58,10 +59,8 @@ export type ScenePoint = {
   index: number;
   x: number;
   y: number;
-  /** Larger is further away. */
+  /** Larger is further away: what is drawn first. */
   depth: number;
-  /** Size factor from perspective. */
-  scale: number;
 };
 
 /**
@@ -89,11 +88,12 @@ function extentOf(sizes: Sizes): number {
   return Math.max(...sizes.slice(0, SHOWN_DIMENSIONS)) + (sizes.length > SHOWN_DIMENSIONS ? 2 : 0);
 }
 
-/** A camera that fits a space: how many pixels a unit is, and how far away the camera stands. */
-type Lens = { zoom: number; distance: number };
-
-function toScreen(point: Point3, camera: Camera, lens: Lens, width: number, height: number) {
-  const { zoom, distance } = lens;
+/**
+ * Where a point of the space is on the screen, `zoom` pixels a unit. There is no perspective:
+ * depth only orders the drawing, so neurons that differ only along the direction the camera
+ * looks are drawn at one place, at one size.
+ */
+function toScreen(point: Point3, camera: Camera, zoom: number, width: number, height: number) {
   const cosYaw = Math.cos(camera.yaw);
   const sinYaw = Math.sin(camera.yaw);
   const cosPitch = Math.cos(camera.pitch);
@@ -102,35 +102,52 @@ function toScreen(point: Point3, camera: Camera, lens: Lens, width: number, heig
   const z = -point[0] * sinYaw + point[2] * cosYaw;
   const y = point[1] * cosPitch - z * sinPitch;
   const depth = point[1] * sinPitch + z * cosPitch;
-  // The nearest a point comes is a quarter of the distance: whatever is turned into view, no
-  // point gets behind the camera, where its size would be negative.
-  const scale = distance / Math.max(distance / 4, distance + depth);
   return {
-    x: width / 2 + camera.panX + x * zoom * scale,
-    y: height / 2 + camera.panY - y * zoom * scale,
+    x: width / 2 + camera.panX + x * zoom,
+    y: height / 2 + camera.panY - y * zoom,
     depth,
-    scale,
   };
 }
 
-/**
- * The lens for a space at the camera's zoom. The camera stands twice the space's extent away
- * (never nearer than 14), so a large space is seen whole and not from inside.
- */
-function lensOf(sizes: Sizes, camera: Camera, width: number, height: number): Lens {
-  const extent = extentOf(sizes);
-  return {
-    zoom: ((Math.min(width, height) * 0.8) / extent) * camera.zoom,
-    distance: Math.max(14, 2 * extent),
-  };
+/** Pixels a unit of the space is at the camera's zoom: at zoom 1 the space fits the view. */
+export function pixelsPerUnit(sizes: Sizes, camera: Camera, width: number, height: number): number {
+  return ((Math.min(width, height) * 0.8) / extentOf(sizes)) * camera.zoom;
+}
+
+/** Where each position of the space is on the screen, for a camera. */
+export function screenOf(
+  sizes: Sizes,
+  matrix: ProjectionMatrix,
+  camera: Camera,
+  width: number,
+  height: number,
+): (position: Position) => Omit<ScenePoint, 'index'> {
+  const zoom = pixelsPerUnit(sizes, camera, width, height);
+  return position => toScreen(project(matrix, sizes, position), camera, zoom, width, height);
+}
+
+/** How many coordinates of each dimension a drawing with `steps` has: one where it is sliced. */
+function drawnAlong(sizes: Sizes, slice: Slice, steps: number[]): number[] {
+  return sizes.map((size, dimension) =>
+    slice[dimension] === null ? Math.ceil(size / steps[dimension]) : 1,
+  );
 }
 
 /**
- * How far apart the drawn neurons are: every neuron while the space has at most `limit`, else
- * every `stride`-th, so the drawing always spans the whole space.
+ * How far apart the drawn neurons are along each dimension: 1 everywhere while the slice has
+ * at most `limit` neurons; else the step of the dimension with the most coordinates drawn is
+ * doubled until it has. The drawn neurons are a grid that spans every dimension: every
+ * `k`-th neuron by index wouldn't, since a `k` that divides the first size draws only a few of
+ * its coordinates (every 16th of a 64 × 64 × 16 space is on the planes x = 0, 16, 32, 48).
  */
-export function strideFor(neurons: number, limit: number): number {
-  return Math.max(1, Math.ceil(neurons / limit));
+export function stepsFor(sizes: Sizes, slice: Slice, limit: number): number[] {
+  const steps = sizes.map(() => 1);
+  for (;;) {
+    const along = drawnAlong(sizes, slice, steps);
+    if (along.reduce((count, coordinates) => count * coordinates, 1) <= limit) return steps;
+    const widest = along.indexOf(Math.max(...along));
+    steps[widest] *= 2;
+  }
 }
 
 /** The screen position of one neuron, wherever the slice is. */
@@ -143,14 +160,14 @@ export function placeNeuron(
   index: number,
 ): ScenePoint | null {
   if (index < 0 || index >= nodeCount(sizes)) return null;
-  const lens = lensOf(sizes, camera, width, height);
+  const zoom = pixelsPerUnit(sizes, camera, width, height);
   const point = project(matrix, sizes, positionOf(sizes, index));
-  return { index, ...toScreen(point, camera, lens, width, height) };
+  return { index, ...toScreen(point, camera, zoom, width, height) };
 }
 
 /**
- * Screen positions of the drawn neurons that are on the slice, furthest first: at most `limit`
- * of them, spread over the whole space (see `strideFor`).
+ * Screen positions of the drawn neurons, all on the slice, furthest first: at most `limit` of
+ * them, a grid over the whole space (see `stepsFor`).
  */
 export function buildScene(
   sizes: Sizes,
@@ -161,16 +178,22 @@ export function buildScene(
   height: number,
   limit: number,
 ): ScenePoint[] {
-  const lens = lensOf(sizes, camera, width, height);
-  const count = nodeCount(sizes);
-  const stride = strideFor(count, limit);
+  const zoom = pixelsPerUnit(sizes, camera, width, height);
+  const steps = stepsFor(sizes, slice, limit);
+  const along = drawnAlong(sizes, slice, steps);
+  const count = along.reduce((total, coordinates) => total * coordinates, 1);
   const points: ScenePoint[] = [];
-  for (let index = 0; index < count; index += stride) {
-    const position = positionOf(sizes, index);
-    if (!isOnSlice(position, slice)) continue;
+  for (let drawn = 0; drawn < count; drawn++) {
+    // The `drawn`-th point of the grid, dimension 0 the least significant.
+    let rest = drawn;
+    const position = along.map((coordinates, dimension) => {
+      const at = rest % coordinates;
+      rest = Math.floor(rest / coordinates);
+      return slice[dimension] ?? at * steps[dimension];
+    });
     points.push({
-      index,
-      ...toScreen(project(matrix, sizes, position), camera, lens, width, height),
+      index: indexOf(sizes, position),
+      ...toScreen(project(matrix, sizes, position), camera, zoom, width, height),
     });
   }
   return points.sort((a, b) => b.depth - a.depth);

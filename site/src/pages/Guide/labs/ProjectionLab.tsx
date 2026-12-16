@@ -45,9 +45,8 @@ function draw(canvas: HTMLCanvasElement, space: Space, angle: number, yaw: numbe
   const stride = Math.max(1, Math.ceil(Number(space.total) / MAX_POINTS));
   const extent = Math.max(...space.sizes.slice(0, 3)) + (space.used > 3 ? 2 : 0);
   const zoom = (Math.min(W, H) * 0.8) / extent;
-  const distance = Math.max(14, 2 * extent);
   const colours = COLOURS.map(name => colour(name));
-  const points: { x: number; y: number; depth: number; scale: number; tone: number }[] = [];
+  const points: { x: number; y: number; depth: number; tone: number }[] = [];
   for (let k = 0; k < total; k++) {
     const position = positionOf(space.sizes, k * stride);
     const p = [0, 0, 0];
@@ -59,13 +58,11 @@ function draw(canvas: HTMLCanvasElement, space: Space, angle: number, yaw: numbe
     const z = -p[0] * Math.sin(yaw) + p[2] * Math.cos(yaw);
     const y = p[1] * Math.cos(TILT) - z * Math.sin(TILT);
     const depth = p[1] * Math.sin(TILT) + z * Math.cos(TILT);
-    // The camera stands twice the extent away, and no point comes nearer than a quarter of that.
-    const scale = distance / Math.max(distance / 4, distance + depth);
+    // No perspective, as on the page: depth only orders the drawing.
     points.push({
-      x: W / 2 + x * zoom * scale,
-      y: H / 2 - y * zoom * scale,
+      x: W / 2 + x * zoom,
+      y: H / 2 - y * zoom,
       depth,
-      scale,
       tone: position[3] ?? 0,
     });
   }
@@ -75,7 +72,7 @@ function draw(canvas: HTMLCanvasElement, space: Space, angle: number, yaw: numbe
   for (const point of points) {
     context.fillStyle = colours[point.tone % colours.length];
     context.beginPath();
-    context.arc(point.x, point.y, 3.2 * point.scale, 0, 7);
+    context.arc(point.x, point.y, 3.2, 0, 7);
     context.fill();
   }
   context.globalAlpha = 1;

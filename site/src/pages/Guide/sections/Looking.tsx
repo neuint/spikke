@@ -433,9 +433,18 @@ spikke monitor net.0of2.bin --identity fra.key --listen 0.0.0.0:7701 --peers pee
         </P>
         <ProjectionLab />
         <P>
-          When a network has more than 4096 neurons the page draws every Nth one, so the whole space
-          is always in view; the camera stands twice the space's extent away, so a large space is
-          seen whole. The code is layered:{' '}
+          While neighbouring neurons are less than 6 pixels apart on the screen, the page draws the
+          space as a cloud: at most 4096 neurons, a grid over every dimension (one coordinate in so
+          many of each, the step doubled along the dimension with the most until few enough are
+          left), each a faint dot wide enough to meet its neighbours, so where neurons are dense the
+          cloud is too and no dot reads as one neuron. Zoomed in further, it draws every neuron in
+          view, while at most 4096 are (more would cover the screen in a block of dots), each a dot
+          of its own: a synapse then always ends on one. Which neurons are in view is solved a
+          dimension at a time, since the screen is linear in the coordinates, so finding them costs
+          what drawing them does, however large the space. The view has no perspective: depth only
+          decides what is drawn on top, so neurons that differ only along the direction you look
+          from are drawn at one place, at one size, and a synapse's line ends exactly where its
+          target is. The code is layered:{' '}
           <Code>app → pages → features → domain / designSystem → shared → core</Code>; a feature
           never imports another feature, and <Code>domain/record/constants</Code> must match{' '}
           <Code>domain/format/</Code>. With <Code>PUBLIC_MONITOR_URL=mock</Code> (the default of{' '}

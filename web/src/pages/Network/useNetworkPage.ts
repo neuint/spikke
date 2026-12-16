@@ -34,7 +34,6 @@ import {
   setMode,
   setSliceCoordinate,
   sliceOf,
-  strideFor,
   ViewMode,
 } from '@features/spaceView';
 import {
@@ -71,7 +70,7 @@ export function useNetworkPage() {
   const sizes = useMemo(() => network?.sizes ?? [], [sizesKey]);
   const edgesPerNode = network?.edgesPerNode ?? 0;
   const neurons = nodeCount(sizes);
-  const stride = strideFor(neurons, MAX_NEURONS_DRAWN);
+  const drawsAll = neurons <= MAX_NEURONS_DRAWN;
   const networkKey = `${network?.id}/${sizesKey}/${network?.shardCount}`;
   const partsKey =
     network?.parts
@@ -93,14 +92,14 @@ export function useNetworkPage() {
   // each running part is asked for its own, and the answers are joined by neuron index.
   // biome-ignore lint/correctness/useExhaustiveDependencies: partsKey stands for network.parts
   const outputPieces = useMemo((): StitchedPiece[] => {
-    if (!network || stride !== 1 || showsWords) return [];
+    if (!network || !drawsAll || showsWords) return [];
     return piecesOf(network, 1, 0, neurons).map(piece => ({
       machine: piece.part?.running ? piece.part.machine : null,
       replicaName: piece.part?.name ?? '',
       first: piece.first,
       count: piece.count,
     }));
-  }, [partsKey, neurons, stride, showsWords]);
+  }, [partsKey, neurons, drawsAll, showsWords]);
   const anyRunning = outputPieces.some(piece => piece.machine !== null);
   const { currentData: outputBytes = [] } = useGetStitchedBytesQuery(
     { section: Section.Outputs, recordBytes: OUTPUT_BYTES, pieces: outputPieces },
@@ -210,8 +209,9 @@ export function useNetworkPage() {
 
   const describe = (index: number) =>
     `${index} at ${formatPosition(sizes, positionOf(sizes, index))}`;
-  const drawn =
-    stride === 1 ? 'all drawn' : `every ${stride.toLocaleString('en')}th drawn, so all of it shows`;
+  const drawn = drawsAll
+    ? 'all drawn'
+    : 'a cloud until you zoom in far enough to tell them apart, then each one in view';
   let note = `${neurons.toLocaleString('en')} neurons, ${drawn}. Click one.`;
   if (selected !== null && !holder) {
     note = `Neuron ${describe(selected)} is in a shard no reachable machine holds.`;

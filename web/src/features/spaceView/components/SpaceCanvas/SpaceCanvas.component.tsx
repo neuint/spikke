@@ -1,13 +1,13 @@
 import { Button, ButtonGroup } from '@ds';
 import { colors } from '@ds/tokens';
 import { type FC, type PointerEvent, useEffect, useRef, useState } from 'react';
-import { MAX_NEURONS_DRAWN, PICK_RADIUS } from '../../constants';
+import { PICK_RADIUS } from '../../constants';
+import { drawingFor } from '../../utils/drawing';
+import { paintDrawing } from '../../utils/paint';
 import {
-  buildScene,
   type Camera,
   canOrbit,
   initialCamera,
-  isInRanges,
   MAX_ZOOM,
   MIN_ZOOM,
   type NeuronRange,
@@ -26,7 +26,8 @@ const FULL_CIRCLE = Math.PI * 2;
 const NO_RANGES: NeuronRange[] = [];
 
 /**
- * The neurons of a space as points. Drag orbits (in a flat space it moves the picture), Space-drag,
+ * The neurons of a space: a cloud while they are too dense to tell apart, and every neuron in
+ * view as a dot once zoomed in that far (see `drawingFor`). Drag orbits (in a flat space it moves the picture), Space-drag,
  * Shift-drag or a right-button drag moves the picture, the wheel zooms at the cursor, a click selects.
  * Fit shows the whole space, centred, from the starting angle again.
  * Drawn with the 2D canvas for now; the monitor proposal moves this to WebGPU with cells for
@@ -96,26 +97,10 @@ export const SpaceCanvas: FC<SpaceCanvasProps> = ({
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     context.clearRect(0, 0, width, height);
 
-    const scene = buildScene(sizes, matrix, slice, camera, width, height, MAX_NEURONS_DRAWN);
-    sceneRef.current = scene;
-    for (const point of scene) {
-      if (isInRanges(missing, point.index)) {
-        context.globalAlpha = 0.6;
-        context.strokeStyle = colors.danger;
-        context.lineWidth = 1;
-        context.beginPath();
-        context.arc(point.x, point.y, 2.4 * point.scale, 0, FULL_CIRCLE);
-        context.stroke();
-        continue;
-      }
-      const fires = (outputs[point.index] ?? 0) !== 0;
-      context.globalAlpha = fires ? 1 : 0.35;
-      context.fillStyle = fires ? colors.primary : colors.inkSoft;
-      context.beginPath();
-      context.arc(point.x, point.y, (fires ? 4.2 : 2.4) * point.scale, 0, FULL_CIRCLE);
-      context.fill();
-    }
-    context.globalAlpha = 1;
+    const drawing = drawingFor(sizes, matrix, slice, camera, width, height);
+    // A click picks among what is drawn: in a cloud, the neurons it is drawn with.
+    sceneRef.current = drawing.points;
+    paintDrawing(context, drawing, missing, outputs);
     if (selected === null) return;
 
     // The selected neuron and its targets are drawn even when they are off the slice.

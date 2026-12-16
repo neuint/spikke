@@ -1,4 +1,4 @@
-import { projectionMatrix } from '@domain/space';
+import { indexOf, positionOf, projectionMatrix } from '@domain/space';
 import { ViewMode } from '../../enums';
 import {
   buildScene,
@@ -11,7 +11,7 @@ import {
   pickNeuron,
   placeNeuron,
   sliceOf,
-  strideFor,
+  stepsFor,
   zoomed,
   zoomedAt,
 } from '../scene';
@@ -78,7 +78,8 @@ describe('scene', () => {
       200,
       50,
     );
-    expect(scene).toHaveLength(50);
+    expect(scene.length).toBeLessThanOrEqual(50);
+    expect(scene.length).toBeGreaterThan(25);
   });
 
   it('zooms around the centre of the view, within limits', () => {
@@ -140,8 +141,8 @@ describe('scene', () => {
 
   it('picks the nearest neuron within the radius', () => {
     const points = [
-      { index: 1, x: 10, y: 10, depth: 0, scale: 1 },
-      { index: 2, x: 30, y: 10, depth: 0, scale: 1 },
+      { index: 1, x: 10, y: 10, depth: 0 },
+      { index: 2, x: 30, y: 10, depth: 0 },
     ];
     expect(pickNeuron(points, 27, 11, 14)).toBe(2);
     expect(pickNeuron(points, 100, 100, 14)).toBeNull();
@@ -152,19 +153,60 @@ describe('scene', () => {
     const matrix = projectionMatrix(2, 0);
     const slice = sliceOf(sizes, ViewMode.Turn, [0, 0]);
     const camera = initialCamera(sizes);
-    expect(strideFor(100, 100)).toBe(1);
-    expect(strideFor(100, 30)).toBe(4);
+    expect(stepsFor(sizes, slice, 100)).toEqual([1, 1]);
+    expect(stepsFor(sizes, slice, 30)).toEqual([2, 2]);
     const scene = buildScene(sizes, matrix, slice, camera, 200, 200, 30);
     const drawn = scene.map(point => point.index).sort((a, b) => a - b);
     expect(drawn).toHaveLength(25);
     expect(drawn[0]).toBe(0);
-    expect(drawn[24]).toBe(96);
+    expect(drawn[24]).toBe(88);
     // A neuron between the drawn ones can still be placed, for a selection or a target.
-    const placed = placeNeuron(sizes, matrix, camera, 200, 200, 97);
-    const neighbour = scene.find(point => point.index === 96);
-    expect(placed?.index).toBe(97);
+    const placed = placeNeuron(sizes, matrix, camera, 200, 200, 89);
+    const neighbour = scene.find(point => point.index === 88);
+    expect(placed?.index).toBe(89);
     expect(placed?.y).toBeCloseTo(neighbour?.y ?? Number.NaN);
     expect(placeNeuron(sizes, matrix, camera, 200, 200, 100)).toBeNull();
+  });
+
+  it('spreads the drawn neurons along every dimension, whatever the sizes', () => {
+    // Every 16th neuron by index would put them all on 4 planes of dimension 0 (x = 0, 16,
+    // 32, 48), with the targets of a neuron between them.
+    const sizes = [64, 64, 16];
+    const slice = sliceOf(sizes, ViewMode.Turn, []);
+    expect(stepsFor(sizes, slice, 4096)).toEqual([4, 4, 1]);
+    const scene = buildScene(
+      sizes,
+      projectionMatrix(3, 0),
+      slice,
+      initialCamera(sizes),
+      200,
+      200,
+      4096,
+    );
+    expect(scene).toHaveLength(4096);
+    for (const [dimension, size] of sizes.entries()) {
+      const along = new Set(scene.map(point => positionOf(sizes, point.index)[dimension]));
+      expect(along.size).toBe(16);
+      expect(Math.max(...along)).toBeGreaterThanOrEqual(size - 4);
+    }
+  });
+
+  it('draws the whole slice of a dimension that is sliced', () => {
+    const sizes = [8, 8, 2, 5];
+    const slice = sliceOf(sizes, ViewMode.Slice, [3]);
+    // The sliced dimension holds one coordinate, so the others share the whole limit.
+    expect(stepsFor(sizes, slice, 128)).toEqual([1, 1, 1, 1]);
+    const scene = buildScene(
+      sizes,
+      projectionMatrix(4, 0),
+      slice,
+      initialCamera(sizes),
+      200,
+      200,
+      128,
+    );
+    expect(scene).toHaveLength(128);
+    expect(scene.every(point => positionOf(sizes, point.index)[3] === 3)).toBe(true);
   });
 
   it('tells which neurons are in a list of ranges', () => {
@@ -182,7 +224,19 @@ describe('scene', () => {
     ]);
   });
 
-  it('never puts a neuron of a large space behind the camera', () => {
+  it('draws without perspective: depth moves no neuron on the screen', () => {
+    const sizes = [8, 8, 8];
+    const matrix = projectionMatrix(3, 0);
+    // Looking straight along dimension 2: a column of it is one point on the screen.
+    const camera = { yaw: 0, pitch: 0, zoom: 1, panX: 0, panY: 0 };
+    const near = placeNeuron(sizes, matrix, camera, 200, 200, indexOf(sizes, [1, 6, 0]));
+    const far = placeNeuron(sizes, matrix, camera, 200, 200, indexOf(sizes, [1, 6, 7]));
+    expect(far?.depth).not.toBeCloseTo(near?.depth ?? Number.NaN);
+    expect(far?.x).toBeCloseTo(near?.x ?? Number.NaN);
+    expect(far?.y).toBeCloseTo(near?.y ?? Number.NaN);
+  });
+
+  it('keeps every neuron of a large space on the screen', () => {
     const sizes = [100, 100, 30];
     const scene = buildScene(
       sizes,
@@ -195,9 +249,10 @@ describe('scene', () => {
     );
     expect(scene.length).toBeGreaterThan(0);
     for (const point of scene) {
-      expect(point.scale).toBeGreaterThan(0);
-      expect(point.scale).toBeLessThanOrEqual(4);
-      expect(Number.isFinite(point.x) && Number.isFinite(point.y)).toBe(true);
+      expect(point.x).toBeGreaterThanOrEqual(0);
+      expect(point.x).toBeLessThanOrEqual(800);
+      expect(point.y).toBeGreaterThanOrEqual(0);
+      expect(point.y).toBeLessThanOrEqual(460);
     }
   });
 });
