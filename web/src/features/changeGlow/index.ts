@@ -6,6 +6,7 @@ export {
   SYNAPSE_INFO_BYTES_SHOWN,
   WATCH_ALL_NEURONS,
 } from './constants';
+export { useChangeGlow } from './hooks/useChangeGlow';
 export {
   type ChangeGlowState,
   selectChangeGlow,
@@ -15,3 +16,4 @@ export {
   toggleNeuronByte,
   toggleSynapseByte,
 } from './store';
+export { NO_MOMENTS, type Read } from './utils/moments';
