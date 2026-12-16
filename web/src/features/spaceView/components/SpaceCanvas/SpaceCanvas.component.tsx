@@ -2,8 +2,9 @@ import { Button, ButtonGroup } from '@ds';
 import { colors } from '@ds/tokens';
 import { type FC, type PointerEvent, useEffect, useRef, useState } from 'react';
 import { PICK_RADIUS } from '../../constants';
-import { drawingFor } from '../../utils/drawing';
-import { paintDrawing } from '../../utils/paint';
+import { DrawingKind, drawingFor } from '../../utils/drawing';
+import { isGlowing, pointGlows, runsInView } from '../../utils/glow';
+import { paintDrawing, paintMoves } from '../../utils/paint';
 import {
   type Camera,
   canOrbit,
@@ -24,6 +25,10 @@ import type { SpaceCanvasProps } from './SpaceCanvas.props';
 const FULL_CIRCLE = Math.PI * 2;
 /** One list for "nothing is missing", so the drawing isn't redone for a new empty list. */
 const NO_RANGES: NeuronRange[] = [];
+/** How often the glow is drawn again while it fades: some 15 frames a second. */
+const GLOW_FRAME_MS = 66;
+/** How long the view must stay still before the page is told what is in it. */
+const REPORT_IN_VIEW_MS = 250;
 
 /**
  * The neurons of a space: a cloud while they are too dense to tell apart, and every neuron in
@@ -42,6 +47,8 @@ export const SpaceCanvas: FC<SpaceCanvasProps> = ({
   selected,
   targets,
   onSelect,
+  moments,
+  onNeuronsInView,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef<ScenePoint[]>([]);
@@ -50,6 +57,8 @@ export const SpaceCanvas: FC<SpaceCanvasProps> = ({
   const hoveredRef = useRef(false);
   const spaceRef = useRef(false);
   const [spaceHeld, setSpaceHeld] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  const reportedRef = useRef<string | null>(null);
 
   // Space held down turns dragging into moving the picture, as in drawing programs. The key is
   // followed on the window, because a canvas doesn't get key events unless it has the focus.
@@ -85,6 +94,47 @@ export const SpaceCanvas: FC<SpaceCanvasProps> = ({
     setCamera(initialCamera(sizes));
   }, [sizes]);
 
+  // While anything glows the picture is drawn again every `GLOW_FRAME_MS`, so the glow fades;
+  // the loop ends once nothing does, and new moments start it again.
+  useEffect(() => {
+    if (!moments) return;
+    let frame = 0;
+    let last = Number.NEGATIVE_INFINITY;
+    const step = (time: number) => {
+      if (time - last >= GLOW_FRAME_MS) {
+        last = time;
+        const at = Date.now();
+        setNow(at);
+        if (!isGlowing(moments, at)) return;
+      }
+      frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [moments]);
+
+  // The page reads the changes of only the neurons in view when the network is too large to
+  // read whole: it is told them once the view has been still for a moment, and only when they
+  // differ from what it was told last.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !onNeuronsInView) return;
+    const timer = setTimeout(() => {
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      const drawing = drawingFor(sizes, matrix, slice, camera, width, height);
+      const runs =
+        drawing.kind === DrawingKind.Neurons
+          ? runsInView(drawing.points, { x: width / 2, y: height / 2 })
+          : NO_RANGES;
+      const key = runs.map(run => `${run.first}-${run.end}`).join(',');
+      if (key === reportedRef.current) return;
+      reportedRef.current = key;
+      onNeuronsInView(runs);
+    }, REPORT_IN_VIEW_MS);
+    return () => clearTimeout(timer);
+  }, [sizes, matrix, slice, camera, onNeuronsInView]);
+
   useEffect(() => {
     const canvas = canvasRef.current;
     const context = canvas?.getContext('2d');
@@ -100,11 +150,13 @@ export const SpaceCanvas: FC<SpaceCanvasProps> = ({
     const drawing = drawingFor(sizes, matrix, slice, camera, width, height);
     // A click picks among what is drawn: in a cloud, the neurons it is drawn with.
     sceneRef.current = drawing.points;
-    paintDrawing(context, drawing, missing, outputs);
-    if (selected === null) return;
-
+    const glows = moments ? pointGlows(drawing, sizes, slice, moments, now) : [];
+    paintDrawing(context, drawing, missing, outputs, glows);
     // The selected neuron and its targets are drawn even when they are off the slice.
     const place = (index: number) => placeNeuron(sizes, matrix, camera, width, height, index);
+    if (moments) paintMoves(context, moments.moves, place, now);
+    if (selected === null) return;
+
     const from = place(selected);
     if (!from) return;
     context.strokeStyle = colors.warning;
@@ -124,7 +176,7 @@ export const SpaceCanvas: FC<SpaceCanvasProps> = ({
     context.beginPath();
     context.arc(from.x, from.y, 5.5, 0, FULL_CIRCLE);
     context.fill();
-  }, [sizes, matrix, slice, missing, outputs, selected, targets, camera]);
+  }, [sizes, matrix, slice, missing, outputs, selected, targets, camera, moments, now]);
 
   // React registers wheel listeners as passive, and a passive listener can't stop the page from
   // scrolling, so this one is added by hand.

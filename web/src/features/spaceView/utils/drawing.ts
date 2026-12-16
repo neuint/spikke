@@ -10,8 +10,12 @@ export enum DrawingKind {
   Cloud = 'cloud',
 }
 
-/** What the view draws: the points, furthest first, and the radius of each dot in pixels. */
-export type Drawing = { kind: DrawingKind; points: ScenePoint[]; radius: number };
+/**
+ * What the view draws: the points, furthest first, the radius of each dot in pixels, and how far
+ * apart the drawn neurons are along each dimension (all 1 for neurons drawn one by one): a dot
+ * of a cloud stands for the block of that many neurons from its own.
+ */
+export type Drawing = { kind: DrawingKind; points: ScenePoint[]; radius: number; steps: number[] };
 
 /** The radius of a neuron drawn on its own. */
 export const NEURON_RADIUS = 2.4;
@@ -34,11 +38,12 @@ export function drawingFor(
     const shown = neuronsInView(sizes, matrix, slice, camera, width, height, MAX_NEURONS_SHOWN);
     if (shown) {
       shown.sort((a, b) => b.depth - a.depth);
-      return { kind: DrawingKind.Neurons, points: shown, radius: NEURON_RADIUS };
+      const steps = sizes.map(() => 1);
+      return { kind: DrawingKind.Neurons, points: shown, radius: NEURON_RADIUS, steps };
     }
   }
   const points = buildScene(sizes, matrix, slice, camera, width, height, MAX_NEURONS_DRAWN);
-  const step = Math.max(...stepsFor(sizes, slice, MAX_NEURONS_DRAWN));
-  const radius = Math.max(NEURON_RADIUS * 1.5, spacing * step * 0.7);
-  return { kind: DrawingKind.Cloud, points, radius };
+  const steps = stepsFor(sizes, slice, MAX_NEURONS_DRAWN);
+  const radius = Math.max(NEURON_RADIUS * 1.5, spacing * Math.max(...steps) * 0.7);
+  return { kind: DrawingKind.Cloud, points, radius, steps };
 }
