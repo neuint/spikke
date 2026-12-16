@@ -50,7 +50,13 @@ export function useChangeGlow({
   }, [space]);
 
   useEffect(() => {
-    if (nodeReads.length === 0) return;
+    // No reads: the section isn't read (toggled off, the words shown, other pieces asked for).
+    // What was read before it stopped is forgotten, or the first read after the pause would
+    // show everything that changed meanwhile as changed just now.
+    if (nodeReads.length === 0) {
+      nodesBefore.current = new Map();
+      return;
+    }
     const { neuronBytes } = latest.current.state;
     note(
       noteRead(
@@ -68,7 +74,10 @@ export function useChangeGlow({
   }, [nodeReads, note]);
 
   useEffect(() => {
-    if (edgeReads.length === 0) return;
+    if (edgeReads.length === 0) {
+      edgesBefore.current = new Map();
+      return;
+    }
     const { sizes, edgesPerNode, state } = latest.current;
     note(
       noteRead(

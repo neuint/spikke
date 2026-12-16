@@ -24,4 +24,22 @@ describe('useChangeGlow', () => {
     expect([...result.current.neuron.keys()]).toEqual([1]);
     expect([...result.current.synapse.keys()]).toEqual([1]);
   });
+
+  it('compares nothing across a pause in the reads', () => {
+    const { result, rerender } = renderHook(
+      ({ nodeReads }) =>
+        useChangeGlow({
+          network: 'n',
+          nodeReads,
+          edgeReads: [],
+          sizes: [2],
+          edgesPerNode: 1,
+          state,
+        }),
+      { initialProps: { nodeReads: neurons(5) } },
+    );
+    rerender({ nodeReads: [] });
+    rerender({ nodeReads: neurons(6) });
+    expect(result.current.neuron.size).toBe(0);
+  });
 });
