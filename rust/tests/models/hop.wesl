@@ -6,9 +6,9 @@
 //
 // Neuron info: bytes 0..4 the sum of everything it read.
 
-import package::structs::{NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
-import package::api::{getCoordinate, getNeuronI32, setNeuronI32};
-import package::navigate::positionAfter;
+import package::core::structs::{NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
+import package::core::api::{getCoordinate, getNeuronI32, setNeuronI32};
+import package::core::navigate::positionAfter;
 
 const CHANNELS: u32 = 1u;
 

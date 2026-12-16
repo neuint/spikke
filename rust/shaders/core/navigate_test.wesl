@@ -3,11 +3,11 @@
 // invocation `i` runs case `i`: it reads its input from `cases` and writes its output to
 // `results`, which the host compares with its own computation.
 
-import package::constants::{COORDINATE_SIZE, DIMENSIONS_COUNT, NEURON_INFO_SIZE, NEURON_INFO_WORDS, NEURON_SIZE, NEURON_VERSION_SIZE, NEURONS_PER_INVOCATION, NO_INDEX, SYNAPSE_INFO_SIZE, SYNAPSE_INFO_WORDS, SYNAPSE_VERSION_SIZE};
-import package::structs::{NeuronInfo, Position, SynapseInfo};
-import package::api::{getNeuronI32, getNeuronU8, getSynapseI16, getSynapseU8, incomingIndex, incomingSource, nextIncoming, setNeuronI32, setNeuronU8, setSynapseI16, setSynapseU8};
-import package::bindings::{dimensions, edges, firstPosition, nodes, params, synapseTarget};
-import package::navigate::{getEdgesByte, getEdgesU16, getEdgesU32, getIncomingHead, getLocalNeuronIndex, getNeuronIndex, getNeuronInfo, getNeuronPosition, getNeuronVersion, getNodesByte, getNodesU16, getNodesU32, getSynapseFrom, getSynapseInfo, getSynapseNeuron, getSynapseSize, getSynapseTo, getSynapseToSize, getSynapseVersion, positionAfter, setEdgesByte, setEdgesU32, setNeuronInfo, setNeuronVersion, setNodesByte, setNodesU32, setSynapseInfo, setSynapseVersion};
+import package::core::constants::{COORDINATE_SIZE, DIMENSIONS_COUNT, NEURON_INFO_SIZE, NEURON_INFO_WORDS, NEURON_SIZE, NEURON_VERSION_SIZE, NEURONS_PER_INVOCATION, NO_INDEX, SYNAPSE_INFO_SIZE, SYNAPSE_INFO_WORDS, SYNAPSE_VERSION_SIZE};
+import package::core::structs::{NeuronInfo, Position, SynapseInfo};
+import package::core::api::{getNeuronI32, getNeuronU8, getSynapseI16, getSynapseU8, incomingIndex, incomingSource, nextIncoming, setNeuronI32, setNeuronU8, setSynapseI16, setSynapseU8};
+import package::core::bindings::{dimensions, edges, firstPosition, nodes, params, synapseTarget};
+import package::core::navigate::{getEdgesByte, getEdgesU16, getEdgesU32, getIncomingHead, getLocalNeuronIndex, getNeuronIndex, getNeuronInfo, getNeuronPosition, getNeuronVersion, getNodesByte, getNodesU16, getNodesU32, getSynapseFrom, getSynapseInfo, getSynapseNeuron, getSynapseSize, getSynapseTo, getSynapseToSize, getSynapseVersion, positionAfter, setEdgesByte, setEdgesU32, setNeuronInfo, setNeuronVersion, setNodesByte, setNodesU32, setSynapseInfo, setSynapseVersion};
 
 @group(0) @binding(5) var<storage, read> cases: array<u32>;
 @group(0) @binding(6) var<storage, read_write> results: array<u32>;

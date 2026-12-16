@@ -10,7 +10,7 @@ use crate::engine::chunk_processor::processor::ChunkProcessor;
 use crate::platform::error::Result;
 
 /// Words of one outbox record in a space that uses `dimensions` dimensions: a word per
-/// coordinate, the channel and the amount. `OUTBOX_RECORD_SIZE` in `shaders/constants.wesl`.
+/// coordinate, the channel and the amount. `OUTBOX_RECORD_SIZE` in `shaders/core/constants.wesl`.
 pub(super) fn outbox_record_words(dimensions: usize) -> usize {
     dimensions + 2
 }

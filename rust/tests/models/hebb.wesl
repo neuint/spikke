@@ -7,9 +7,9 @@
 // Synapse info: byte 0 the weight (it starts at `index + 1`), byte 1 the low byte of the tick it
 // last changed in. Neuron info: bytes 0..4 the sum of everything it read.
 
-import package::structs::{NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
-import package::api::{getNeuronI32, getSynapseU8, setNeuronI32, setSynapseU8};
-import package::navigate::positionAfter;
+import package::core::structs::{NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
+import package::core::api::{getNeuronI32, getSynapseU8, setNeuronI32, setSynapseU8};
+import package::core::navigate::positionAfter;
 
 const CHANNELS: u32 = 1u;
 

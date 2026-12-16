@@ -6,9 +6,9 @@
 // its neuron`. Neuron info: bytes 0..4 the sum of everything it read, byte 4 the version it was
 // given in the last tick, byte 5 the ticks it ran.
 
-import package::structs::{NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
-import package::api::{getNeuronI32, getNeuronU8, setNeuronI32, setNeuronU8};
-import package::navigate::positionAfter;
+import package::core::structs::{NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
+import package::core::api::{getNeuronI32, getNeuronU8, setNeuronI32, setNeuronU8};
+import package::core::navigate::positionAfter;
 
 const CHANNELS: u32 = 1u;
 

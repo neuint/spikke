@@ -5,7 +5,7 @@ use bytemuck::{Pod, Zeroable};
 
 pub(super) const WORKGROUP_SIZE: u32 = 256;
 
-/// Nodes one shader invocation handles; `NEURONS_PER_INVOCATION` in `shaders/constants.wesl`.
+/// Nodes one shader invocation handles; `NEURONS_PER_INVOCATION` in `shaders/core/constants.wesl`.
 pub const NODES_PER_INVOCATION: u32 = 4;
 
 /// Bytes of a node's output in a tick: one little-endian u32.
@@ -14,12 +14,12 @@ pub const OUTPUT_BYTES: u64 = 4;
 /// Records one `deliver` dispatch takes: 3 MiB of the GPU.
 pub(super) const INCOMING_CAPACITY: usize = 1 << 18;
 
-/// Storage buffers the `tick` entry point binds: every binding of `shaders/bindings.wesl` it uses
+/// Storage buffers the `tick` entry point binds: every binding of `shaders/core/bindings.wesl` it uses
 /// but the uniform `params` (0, 1, 3 to 8, 10 to 13, and 15 to 17). A debug build checks it
 /// against what [`ChunkProcessor::run_tick`] binds.
 pub(super) const TICK_STORAGE_BUFFERS: u32 = 15;
 
-/// The binding of the uniform `params` in `shaders/bindings.wesl`: the one buffer of `tick` that
+/// The binding of the uniform `params` in `shaders/core/bindings.wesl`: the one buffer of `tick` that
 /// isn't a storage buffer.
 pub(super) const PARAMS_BINDING: u32 = 2;
 
@@ -47,7 +47,7 @@ pub struct Incoming {
     pub amount: i32,
 }
 
-/// Shader parameters; field for field the WGSL `Params` struct in `shaders/structs.wesl`.
+/// Shader parameters; field for field the WGSL `Params` struct in `shaders/core/structs.wesl`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 pub struct Params {

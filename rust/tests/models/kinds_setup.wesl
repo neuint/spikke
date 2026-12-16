@@ -2,8 +2,8 @@
 // coordinate and its info byte 8 is 7; synapse `i` gets version `i + 2`, and its info byte 1
 // the version of its neuron as the set-up files left it.
 
-import package::structs::{Neuron, NeuronContext, Synapse, SynapseContext};
-import package::api::{getCoordinate, setNeuronU8, setSynapseU8};
+import package::core::structs::{Neuron, NeuronContext, Synapse, SynapseContext};
+import package::core::api::{getCoordinate, setNeuronU8, setSynapseU8};
 
 fn setupNeuron(neuron: Neuron, context: NeuronContext) -> Neuron {
     var info = neuron.info;

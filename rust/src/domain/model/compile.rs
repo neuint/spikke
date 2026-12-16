@@ -9,68 +9,44 @@ use wesl::{ModulePath, VirtualResolver, Wesl};
 
 use crate::domain::model::declared;
 use crate::domain::model::generated::{self, CONNECTING_MODULE};
+use crate::domain::model::imports;
 use crate::platform::error;
 
-/// The framework's shader modules, by module name. `model` is added per run.
-const MODULES: [(&str, &str); 9] = [
-    (
-        "constants",
-        include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/shaders/constants.wesl"
-        )),
-    ),
-    (
-        "structs",
-        include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/shaders/structs.wesl")),
-    ),
-    (
-        "bindings",
-        include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/shaders/bindings.wesl"
-        )),
-    ),
-    (
-        "navigate",
-        include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/shaders/navigate.wesl"
-        )),
-    ),
-    (
-        "api",
-        include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/shaders/api.wesl")),
-    ),
-    (
-        "setup",
-        include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/shaders/setup.wesl")),
-    ),
-    (
-        "changing",
-        include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/shaders/changing.wesl"
-        )),
-    ),
-    (
-        "connecting",
-        include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/shaders/connecting.wesl"
-        )),
-    ),
-    (
-        "graph",
-        include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/shaders/graph.wesl")),
-    ),
+/// `(name, source)` of a framework module: the file `shaders/core/<name>.wesl`, imported as
+/// `package::core::<name>`.
+macro_rules! framework {
+    ($name:literal) => {
+        (
+            $name,
+            include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/shaders/core/",
+                $name,
+                ".wesl"
+            )),
+        )
+    };
+}
+
+/// The framework's shader modules, by name under `package::core`. `model` (and each set-up
+/// file, `setup0`, …) is added per run, directly under `package`.
+pub(super) const MODULES: [(&str, &str); 9] = [
+    framework!("constants"),
+    framework!("structs"),
+    framework!("bindings"),
+    framework!("navigate"),
+    framework!("api"),
+    framework!("setup"),
+    framework!("changing"),
+    framework!("connecting"),
+    framework!("graph"),
 ];
 
 /// The built-in model: leaky integrate-and-fire neurons wired at random.
 const BUILT_IN: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/shaders/model.wesl"));
 
 /// The line of the compiled shader that says how many dimensions the space uses: what
-/// `shaders/constants.wesl` declares, under the name the compiler gives it.
+/// `shaders/core/constants.wesl` declares, under the name the compiler gives it.
 const DIMENSIONS_LINE: &str = "DIMENSIONS_COUNT: u32 = 5u;";
 
 /// A compiled model.
@@ -142,6 +118,10 @@ impl Model {
     /// Compiles `source` as the `model` module and `setups` as the modules `setup0`, `setup1`,
     /// …, called in that order by the `setup` module; `name` is what errors call the model.
     pub fn from_sources(source: &str, name: &str, setups: &[SetupSource]) -> error::Result<Model> {
+        imports::check(source).map_err(|err| format!("{name}: {err}"))?;
+        for setup in setups {
+            imports::check(&setup.source).map_err(|err| format!("{}: {err}", setup.name))?;
+        }
         let channels = declared::channels(source).map_err(|err| format!("{name}: {err}"))?;
         let changes = declared::changes(source).map_err(|err| format!("{name}: {err}"))?;
         // A model of before `synapse` returned what the synapse becomes.
@@ -162,7 +142,7 @@ impl Model {
                 "connecting" if connects => CONNECTING_MODULE,
                 _ => text,
             };
-            resolver.add_module(module_path(module), text.into());
+            resolver.add_module(module_path(&format!("core::{module}")), text.into());
         }
         resolver.add_module(module_path("model"), source.into());
         for (k, setup) in setups.iter().enumerate() {
@@ -170,29 +150,32 @@ impl Model {
         }
         let mut compiler = Wesl::new("").set_custom_resolver(resolver);
         compiler.use_sourcemap(true);
-        let compiled = compiler.compile(&module_path("graph")).map_err(|err| {
-            let mut names = name.to_string();
-            for setup in setups {
-                write!(names, ", {}", setup.name).expect("writing to a String can't fail");
-            }
-            let verb = if setups.is_empty() {
-                "doesn't"
-            } else {
-                "don't"
-            };
-            format!("{names} {verb} compile:\n{err}")
-        })?;
+        let compiled = compiler
+            .compile(&module_path("core::graph"))
+            .map_err(|err| {
+                let mut names = name.to_string();
+                for setup in setups {
+                    write!(names, ", {}", setup.name).expect("writing to a String can't fail");
+                }
+                let verb = if setups.is_empty() {
+                    "doesn't"
+                } else {
+                    "don't"
+                };
+                format!("{names} {verb} compile:\n{err}")
+            })?;
         Ok(Model {
             wgsl: compiled.to_string(),
             channels,
             changes,
             connects,
-            hash: declared::hash(source.as_bytes()),
+            hash: imports::source_hash(source),
             setup: declared::setup_hash(setups),
         })
     }
 }
 
+/// `package::<module>`: `module` is `model`, `setup0`, … or `core::<name>`.
 fn module_path(module: &str) -> ModulePath {
     format!("package::{module}")
         .parse()
@@ -269,7 +252,7 @@ mod tests {
             name: "s.wesl".into(),
             source: source.into(),
         };
-        let one = "import package::structs::{Neuron, NeuronContext};\nfn setupNeuron(neuron: \
+        let one = "import package::core::structs::{Neuron, NeuronContext};\nfn setupNeuron(neuron: \
                    Neuron, context: NeuronContext) -> Neuron { return Neuron(2u, neuron.info); }";
         let other = one.replace("2u", "3u");
         let plain = Model::load(None).expect("built-in model");

@@ -5,9 +5,9 @@
 // it to another. Nothing is sent and no synapse changes its info. A tick only counts: byte 0 of
 // every neuron's info goes up by one, wrapping at 256, as in `still.wesl`.
 
-import package::structs::{NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
-import package::api::{getNeuronU8, setNeuronU8};
-import package::navigate::positionAfter;
+import package::core::structs::{NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
+import package::core::api::{getNeuronU8, setNeuronU8};
+import package::core::navigate::positionAfter;
 
 const CHANNELS: u32 = 1u;
 

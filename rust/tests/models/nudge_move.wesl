@@ -19,10 +19,10 @@
 // and an odd one nothing. A neuron reads the sends of ticks `0..T - 1`: an even one has read
 // `1 + 2 (T - 2)`, an odd one 1, and its inbox holds 2 or 0.
 
-import package::structs::{NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseChange, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
-import package::constants::DIMENSIONS_COUNT;
-import package::api::{getDimensionSize, getNeuronI32, setNeuronI32, setSynapseU8};
-import package::navigate::{getNeuronIndex, positionAfter};
+import package::core::structs::{NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseChange, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
+import package::core::constants::DIMENSIONS_COUNT;
+import package::core::api::{getDimensionSize, getNeuronI32, setNeuronI32, setSynapseU8};
+import package::core::navigate::{getNeuronIndex, positionAfter};
 
 const CHANNELS: u32 = 1u;
 const CHANGES: u32 = 2u;

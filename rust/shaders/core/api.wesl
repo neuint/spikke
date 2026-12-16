@@ -36,10 +36,10 @@
 // within the tick and for the neuron that read it: keep it in no info or output, and do no
 // arithmetic on it other than passing it to the helpers below, or a run's bytes differ by tier.
 
-import package::constants::{COORDINATE_SIZE, DIMENSIONS_COUNT, INCOMING_INDEX_SIZE};
-import package::structs::{NeuronInfo, Position, SynapseInfo};
-import package::bindings::{dimensions, params};
-import package::navigate::{getSynapseToSize, getTargetsU16, getTargetsU32};
+import package::core::constants::{COORDINATE_SIZE, DIMENSIONS_COUNT, INCOMING_INDEX_SIZE};
+import package::core::structs::{NeuronInfo, Position, SynapseInfo};
+import package::core::bindings::{dimensions, params};
+import package::core::navigate::{getSynapseToSize, getTargetsU16, getTargetsU32};
 
 // Mixes `b` into `a`: every bit of either changes about half the bits of the result.
 fn mix(a: u32, b: u32) -> u32 {

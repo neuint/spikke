@@ -13,8 +13,8 @@ use crate::platform::gpu::Gpu;
 /// synapse 1 of a neuron outside the space (`k = 1`). Each destination is one step along
 /// dimension 0, written a round of the dimension further on.
 const EDITING_MODEL: &str = r#"
-import package::structs::{NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseChange, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
-import package::api::{getCoordinate, getDimensionSize, setCoordinate};
+import package::core::structs::{NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseChange, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
+import package::core::api::{getCoordinate, getDimensionSize, setCoordinate};
 
 const CHANNELS: u32 = 1u;
 const CHANGES: u32 = 2u;
@@ -123,8 +123,8 @@ fn a_tick_leaves_the_edits_its_neurons_ask_for() {
 /// neuron one step along dimension 0, written a round of the dimension further on, and the
 /// others for none.
 const CONNECTING_MODEL: &str = r#"
-import package::structs::{Connection, NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
-import package::api::{getCoordinate, getDimensionSize, setCoordinate};
+import package::core::structs::{Connection, NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
+import package::core::api::{getCoordinate, getDimensionSize, setCoordinate};
 
 const CHANNELS: u32 = 1u;
 

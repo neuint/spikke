@@ -8,10 +8,10 @@
 // doesn't exist. Neurons are counted by their index in the space, so it runs in a space of any
 // number of dimensions.
 
-import package::structs::{NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseChange, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
-import package::constants::DIMENSIONS_COUNT;
-import package::api::{getDimensionSize, setSynapseU8};
-import package::navigate::{getNeuronIndex, positionAfter};
+import package::core::structs::{NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseChange, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
+import package::core::constants::DIMENSIONS_COUNT;
+import package::core::api::{getDimensionSize, setSynapseU8};
+import package::core::navigate::{getNeuronIndex, positionAfter};
 
 const CHANNELS: u32 = 1u;
 const CHANGES: u32 = 2u;

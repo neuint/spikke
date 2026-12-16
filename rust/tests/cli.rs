@@ -3135,8 +3135,8 @@ fn a_model_written_for_more_dimensions_runs_in_a_space_of_fewer() {
     // dimension the space doesn't have as 0. Synapses lead one step along dimension 2, where
     // there is one.
     const MODEL: &str = r#"
-import package::structs::{NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
-import package::api::{getCoordinate, getDimensionSize, setCoordinate, setNeuronI32};
+import package::core::structs::{NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
+import package::core::api::{getCoordinate, getDimensionSize, setCoordinate, setNeuronI32};
 
 const CHANNELS: u32 = 1u;
 

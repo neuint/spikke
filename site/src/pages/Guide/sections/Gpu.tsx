@@ -390,29 +390,38 @@ if (invocation >= invocations) { return; }                   // padding: nothing
           so a line pays for one coordinate and a space of 20 dimensions for twenty.{' '}
           <Code>build.rs</Code> and the shader tests compile it with 5.
         </P>
+        <P>
+          <Code>shaders/model.wesl</Code> is the built-in model, and <Code>shaders/core/</Code>{' '}
+          holds everything else the shader is made of. A module's path is its file's under{' '}
+          <Code>shaders/</Code>: a model imports <Code>package::core::structs</Code> and{' '}
+          <Code>package::core::api</Code>. A file kept the hash of its model's source as if it read{' '}
+          <Code>package::</Code> for <Code>package::core::</Code>, so files created while the
+          framework was imported as <Code>package::structs</Code> still run with their model once
+          its imports name <Code>core</Code>.
+        </P>
         <DataTable
           head={[<>File</>, <>Holds</>]}
           rows={[
             [
-              <Code>shaders/graph.wesl</Code>,
+              <Code>shaders/core/graph.wesl</Code>,
               <>
                 The entry points <Code>create</Code>, <Code>destinations</Code>, <Code>tick</Code>,{' '}
                 <Code>gather</Code>, <Code>deliver</Code> and <Code>seal</Code>.
               </>,
             ],
             [
-              <Code>shaders/bindings.wesl</Code>,
+              <Code>shaders/core/bindings.wesl</Code>,
               <>The nineteen buffers, declared once and imported everywhere.</>,
             ],
             [
-              <Code>shaders/api.wesl</Code>,
+              <Code>shaders/core/api.wesl</Code>,
               <>
                 What a model is written with: byte helpers for info, seeded random numbers, and the
                 walk of the list of incoming synapses.
               </>,
             ],
             [
-              <Code>shaders/structs.wesl</Code>,
+              <Code>shaders/core/structs.wesl</Code>,
               <>
                 The types a model sees and returns (<Code>SynapseResult</Code>,{' '}
                 <Code>SynapseChange</Code>, <Code>Connection</Code>, …) and the params.
@@ -426,7 +435,7 @@ if (invocation >= invocations) { return; }                   // padding: nothing
               </>,
             ],
             [
-              <Code>shaders/changing.wesl</Code>,
+              <Code>shaders/core/changing.wesl</Code>,
               <>
                 <Code>CHANGES = 0</Code> and a <Code>change</Code> that asks for nothing, so the
                 loop over the edits is never run. For a model with a <Code>change</Code> function,{' '}
@@ -435,7 +444,7 @@ if (invocation >= invocations) { return; }                   // padding: nothing
               </>,
             ],
             [
-              <Code>shaders/connecting.wesl</Code>,
+              <Code>shaders/core/connecting.wesl</Code>,
               <>
                 <Code>CONNECTS = false</Code> and a <Code>connect</Code> that asks for nothing. For
                 a model with a <Code>connect</Code> function, <Code>domain/model/</Code> puts a
@@ -444,7 +453,7 @@ if (invocation >= invocations) { return; }                   // padding: nothing
               </>,
             ],
             [
-              <Code>shaders/setup.wesl</Code>,
+              <Code>shaders/core/setup.wesl</Code>,
               <>
                 A <Code>setupNeuron</Code> and a <Code>setupSynapse</Code> that change nothing. For
                 a file created with <Code>--setup</Code>, <Code>domain/model/</Code> puts a module
@@ -453,18 +462,18 @@ if (invocation >= invocations) { return; }                   // padding: nothing
               </>,
             ],
             [
-              <Code>shaders/constants.wesl</Code>,
+              <Code>shaders/core/constants.wesl</Code>,
               <>
                 The record layout. Must match <Code>domain/format/</Code>; a GPU test checks that it
                 does.
               </>,
             ],
             [
-              <Code>shaders/navigate.wesl</Code>,
+              <Code>shaders/core/navigate.wesl</Code>,
               <>Reading and writing records, and moving through the space.</>,
             ],
             [
-              <Code>shaders/navigate_test.wesl</Code>,
+              <Code>shaders/core/navigate_test.wesl</Code>,
               <>
                 Test entry points; <Code>engine/shader_tests/</Code> runs each and compares with the
                 host.

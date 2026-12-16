@@ -152,8 +152,8 @@ mod tests {
     /// A model whose synapse `i` leads `i + 1 + 100 · v` neurons on, `v` being the version the
     /// set-up file gives its neuron: where a synapse leads depends on the set-up files too.
     const VERSIONED_MODEL: &str = "
-        import package::structs::{NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
-        import package::navigate::positionAfter;
+        import package::core::structs::{NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
+        import package::core::navigate::positionAfter;
         const CHANNELS: u32 = 1u;
         fn initNeuron(context: NeuronContext) -> NeuronInfo {
             var info: NeuronInfo;

@@ -403,7 +403,7 @@ fn connect(info: NeuronInfo, output: u32, context: NeuronContext) -> Connection`
           ]}
         />
         <H3>
-          What a model can call (<Code>shaders/api.wesl</Code>)
+          What a model can call (<Code>shaders/core/api.wesl</Code>)
         </H3>
         <DataTable
           head={[<>Function</>, <>Does</>]}
@@ -525,7 +525,7 @@ fn connect(info: NeuronInfo, output: u32, context: NeuronContext) -> Connection`
             </b>{' '}
             needs no constant: a model that declares the function gets a connect outbox with room
             for one synapse per neuron. A model without one compiles{' '}
-            <Code>shaders/connecting.wesl</Code> in its place (<Ref to="targets" />
+            <Code>shaders/core/connecting.wesl</Code> in its place (<Ref to="targets" />
             ).
           </li>
           <li>
@@ -698,7 +698,7 @@ fn change(info: NeuronInfo, output: u32, context: NeuronContext, k: u32) -> Syna
             is a plain number from 1 to 16, fixed per model like <Code>CHANNELS</Code>: the host
             reads it before compiling the shader, because it sizes the edit outbox. A model without{' '}
             <Code>change</Code> declares none (or 0), and the shader then compiles{' '}
-            <Code>shaders/changing.wesl</Code>, whose <Code>change</Code> is never called.
+            <Code>shaders/core/changing.wesl</Code>, whose <Code>change</Code> is never called.
           </li>
           <li>
             <b>An edit to a synapse that doesn't exist</b> (an index of <Code>EDGES</Code> or more,
@@ -860,8 +860,8 @@ fn setupSynapse(synapse: Synapse, context: SynapseContext) -> Synapse`}</Pre>
 spikke net.bin --ticks 1000 --model my.wesl      # a run needs the model only`}</Pre>
         <Pre>{`// kinds.wesl: every fifth neuron along dimension 0 is of kind 2, the others of kind 1,
 // and the synapses of a kind-2 neuron start with a negative weight.
-import package::structs::{Neuron, NeuronContext, Synapse, SynapseContext};
-import package::api::{getCoordinate, getSynapseI16, setSynapseI16};
+import package::core::structs::{Neuron, NeuronContext, Synapse, SynapseContext};
+import package::core::api::{getCoordinate, getSynapseI16, setSynapseI16};
 
 fn setupNeuron(neuron: Neuron, context: NeuronContext) -> Neuron {
     let kind = select(1u, 2u, getCoordinate(context.position, 0u) % 5u == 0u);

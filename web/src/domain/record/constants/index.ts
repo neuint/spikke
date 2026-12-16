@@ -1,4 +1,4 @@
-// The record layout. Must match rust/src/domain/format/ and rust/shaders/constants.wesl.
+// The record layout. Must match rust/src/domain/format/ and rust/shaders/core/constants.wesl.
 export const HEADER_BYTES = 360;
 export const NODE_VERSION_BYTES = 1;
 export const NODE_INFO_BYTES = 16;

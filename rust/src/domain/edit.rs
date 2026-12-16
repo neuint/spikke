@@ -1,4 +1,4 @@
-//! Edits of synapses that neurons ask for in a tick (a model's `change`, see `shaders/api.wesl`).
+//! Edits of synapses that neurons ask for in a tick (a model's `change`, see `shaders/core/api.wesl`).
 //! A tick leaves them in an outbox on the GPU, and the host applies them at the barrier, once
 //! every chunk and every shard has run the tick: after the synapses' own results, sorted by
 //! [`Edit`]'s order, so the result is the same in every tier and however the network is split.
@@ -14,7 +14,7 @@ pub const OUTSIDE: u64 = u64::MAX;
 
 /// Words of one edit record in the GPU's outbox, in a space that uses `dimensions` dimensions:
 /// the source's position, the index, the flags, two info words, the destination's position, the
-/// requester's index in its file and `k`. `EDIT_RECORD_SIZE` in `shaders/constants.wesl`.
+/// requester's index in its file and `k`. `EDIT_RECORD_SIZE` in `shaders/core/constants.wesl`.
 #[must_use]
 pub fn record_words(dimensions: u64) -> u64 {
     2 * dimensions + 6

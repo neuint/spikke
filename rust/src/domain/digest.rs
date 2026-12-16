@@ -1,5 +1,5 @@
 //! What a tick made of one file, as numbers replicas can compare: the digest words the shader
-//! sums on the GPU (`digest` in `shaders/bindings.wesl`), computed here on the host from the
+//! sums on the GPU (`digest` in `shaders/core/bindings.wesl`), computed here on the host from the
 //! same bytes.
 //!
 //! The words are sums of one hash per neuron, a block of [`BLOCK_NODES`] neurons at a time, so
@@ -10,10 +10,10 @@
 use crate::domain::format::{EDGE_INFO_BYTES, INBOX_VALUE_BYTES, NODE_BYTES};
 use crate::domain::synapse_target::SynapseTargets;
 
-/// Nodes summed into one block; `DIGEST_BLOCK_SIZE` in `shaders/constants.wesl`.
+/// Nodes summed into one block; `DIGEST_BLOCK_SIZE` in `shaders/core/constants.wesl`.
 pub const BLOCK_NODES: u64 = 1024;
 
-/// Words of one block's sum; `DIGEST_WORDS` in `shaders/constants.wesl`.
+/// Words of one block's sum; `DIGEST_WORDS` in `shaders/core/constants.wesl`.
 pub const BLOCK_WORDS: usize = 4;
 
 /// What starts the hash of a node record and of a node's inbox; the same in `graph.wesl`.
@@ -26,7 +26,7 @@ const EDGE_SALT: u32 = 0x6564_6765;
 /// What starts the hash of a node's incoming list ([`target_words`]); the host's only.
 const TARGET_SALT: u32 = 0x7472_6774;
 
-/// `mix` of `shaders/api.wesl`.
+/// `mix` of `shaders/core/api.wesl`.
 #[must_use]
 pub fn mix(a: u32, b: u32) -> u32 {
     let mut h = a ^ b.wrapping_mul(0x9E37_79B9).wrapping_add(0x7F4A_7C15);

@@ -10,7 +10,7 @@
 // neuron's new info and its output: see `Connection` for what it returns and when that counts.
 // Like a model's other functions it must be pure and use integers.
 
-import package::structs::{Connection, NeuronContext, NeuronInfo};
+import package::core::structs::{Connection, NeuronContext, NeuronInfo};
 
 const CONNECTS: bool = false;
 

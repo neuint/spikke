@@ -3,6 +3,7 @@
 
 use crate::domain::format::MAX_CHANNELS;
 use crate::domain::model::compile::SetupSource;
+use crate::domain::model::imports;
 
 /// The most edits of synapses a neuron may ask for in a tick: a model's largest `CHANGES`.
 pub const MAX_CHANGES: u32 = 16;
@@ -15,7 +16,7 @@ pub(super) fn setup_hash(setups: &[SetupSource]) -> u64 {
     }
     let mut bytes: Vec<u8> = Vec::new();
     for setup in setups {
-        bytes.extend_from_slice(&hash(setup.source.as_bytes()).to_le_bytes());
+        bytes.extend_from_slice(&imports::source_hash(&setup.source).to_le_bytes());
     }
     hash(&bytes).max(1)
 }
@@ -95,7 +96,7 @@ pub(super) fn declares(source: &str, function: &str) -> bool {
     })
 }
 
-/// FNV-1a, 64 bits: tells two model sources apart. Not a defence against a forged model.
+/// FNV-1a, 64 bits: tells two model sources apart (hash a source with `imports::source_hash`). Not a defence against a forged model.
 pub(super) fn hash(bytes: &[u8]) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for &byte in bytes {

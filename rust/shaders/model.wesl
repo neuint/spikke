@@ -6,8 +6,8 @@
 // drive (i32), the rest unused.
 // Synapse info: bytes 0..2 the weight (i16), the rest unused.
 
-import package::structs::{NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
-import package::api::{getNeuronI32, getSynapseI16, random, randomPosition, setNeuronI32, setSynapseI16};
+import package::core::structs::{NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
+import package::core::api::{getNeuronI32, getSynapseI16, random, randomPosition, setNeuronI32, setSynapseI16};
 
 // One inbox value per neuron: the sum of the weights that reached it.
 const CHANNELS: u32 = 1u;

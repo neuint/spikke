@@ -1,4 +1,4 @@
-import package::constants::{DIMENSIONS_COUNT, NEURON_INFO_WORDS, SYNAPSE_INFO_WORDS};
+import package::core::constants::{DIMENSIONS_COUNT, NEURON_INFO_WORDS, SYNAPSE_INFO_WORDS};
 
 // Per-chunk scalars; field for field `Params` in `src/engine/chunk_processor`.
 struct Params {

@@ -10,7 +10,7 @@
 // Each is given the record as it is so far (its version and its info bytes) and returns it as
 // it should be. Like a model's functions they must be pure and use integers.
 
-import package::structs::{Neuron, NeuronContext, Synapse, SynapseContext};
+import package::core::structs::{Neuron, NeuronContext, Synapse, SynapseContext};
 
 fn setupNeuron(neuron: Neuron, context: NeuronContext) -> Neuron {
     return neuron;

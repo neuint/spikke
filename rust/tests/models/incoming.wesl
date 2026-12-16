@@ -5,8 +5,8 @@
 // Neuron info: word 0 the length of the neuron's list as the tick began, word 1 the sum of
 // coordinate 0 of the sources in it.
 
-import package::structs::{NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
-import package::api::{getCoordinate, incomingSource, nextIncoming, randomPosition};
+import package::core::structs::{NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
+import package::core::api::{getCoordinate, incomingSource, nextIncoming, randomPosition};
 
 const CHANNELS: u32 = 1u;
 

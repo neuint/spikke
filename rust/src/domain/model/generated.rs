@@ -11,7 +11,7 @@ use crate::platform::error;
 /// record through those of the set-up files that declare it, in their order.
 pub(super) fn setup_module(setups: &[SetupSource]) -> error::Result<String> {
     let mut module = String::from(
-        "import package::structs::{Neuron, NeuronContext, Synapse, SynapseContext};\n",
+        "import package::core::structs::{Neuron, NeuronContext, Synapse, SynapseContext};\n",
     );
     let mut bodies = [String::new(), String::new()];
     for (k, setup) in setups.iter().enumerate() {
@@ -53,7 +53,7 @@ pub(super) fn setup_module(setups: &[SetupSource]) -> error::Result<String> {
 /// outbox alike.
 pub(super) fn changing_module(changes: u32) -> String {
     format!(
-        "import package::structs::{{NeuronContext, NeuronInfo, SynapseChange}};\nimport \
+        "import package::core::structs::{{NeuronContext, NeuronInfo, SynapseChange}};\nimport \
          package::model::change as modelChange;\n\nconst CHANGES: u32 = {changes}u;\n\nfn \
          change(info: NeuronInfo, output: u32, context: NeuronContext, k: u32) -> SynapseChange \
          {{\n    return modelChange(info, output, context, k);\n}}\n"
@@ -62,7 +62,7 @@ pub(super) fn changing_module(changes: u32) -> String {
 
 /// The `connecting` module of a model that declares `connect`: the model's, with `CONNECTS` set,
 /// so the shader calls it and the host reads what it asks for.
-pub(super) const CONNECTING_MODULE: &str = "import package::structs::{Connection, NeuronContext, \
+pub(super) const CONNECTING_MODULE: &str = "import package::core::structs::{Connection, NeuronContext, \
                                  NeuronInfo};\nimport package::model::connect as \
                                  modelConnect;\n\nconst CONNECTS: bool = true;\n\nfn \
                                  connect(info: NeuronInfo, output: u32, context: NeuronContext) \
@@ -77,14 +77,15 @@ mod tests {
     fn set_up_files_are_chained_in_their_order() {
         let neurons = SetupSource {
             name: "a.wesl".into(),
-            source: "import package::structs::{Neuron, NeuronContext};\nfn setupNeuron(neuron: \
+            source:
+                "import package::core::structs::{Neuron, NeuronContext};\nfn setupNeuron(neuron: \
                      Neuron, context: NeuronContext) -> Neuron { return Neuron(neuron.version + \
                      1u, neuron.info); }"
-                .into(),
+                    .into(),
         };
         let both = SetupSource {
             name: "b.wesl".into(),
-            source: "import package::structs::{Neuron, NeuronContext, Synapse, \
+            source: "import package::core::structs::{Neuron, NeuronContext, Synapse, \
                      SynapseContext};\nfn setupNeuron(neuron: Neuron, context: NeuronContext) -> \
                      Neuron { return neuron; }\nfn setupSynapse(synapse: Synapse, context: \
                      SynapseContext) -> Synapse { return synapse; }"

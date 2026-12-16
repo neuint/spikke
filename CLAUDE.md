@@ -287,11 +287,18 @@ has the details):
   `Manifest::same_network`, `can_follow`). Each tick is judged by the `Manifest` that held for it
   (`Members`, `Shared::rule`): never judge an old tick by a new quorum.
 
-- `rust/shaders/graph.wesl`: the compute shader (entry points `create`, `destinations`, `tick`, `gather`, `deliver` and `seal`), in WESL (WGSL
+- `rust/shaders/core/graph.wesl`: the compute shader (entry points `create`, `destinations`, `tick`, `gather`, `deliver` and `seal`), in WESL (WGSL
   plus `import package::module::item;`). `domain/model/compile.rs` compiles it, the modules it imports and the
   model into one WGSL module with the `wesl` crate when a run starts; `build.rs` compiles it too
-  (`$OUT_DIR/graph.wgsl`), so a mistake stops the build. Shader files are `.wesl`, and
-  `wesl.toml` is the project file wgsl-analyzer needs to resolve the imports in the editor.
+  (`$OUT_DIR/graph.wgsl`), so a mistake stops the build. Shader files are `.wesl`:
+  `rust/shaders/model.wesl` is the built-in model and `rust/shaders/core/` everything else the
+  shader is made of. A module's path is its file's under `rust/shaders/` (`package::model`,
+  `package::core::structs`), in `build.rs`, in `compile.rs` (whose `MODULES` are under
+  `package::core`) and in the editor. A model or set-up file that imports the framework by its
+  old path (`package::structs`) is refused with the new one, and the hash a file keeps of a
+  model or a set-up file reads `package::core::` as `package::` (`domain/model/imports.rs`), so
+  files created before the framework moved into `core/` still run: keep that. `wesl.toml` is
+  the project file wgsl-analyzer needs to resolve the imports in the editor.
   `navigate.wesl` holds the record and space helpers, `bindings.wesl` the buffers (declared once,
   imported elsewhere), `constants.wesl` the record layout (must match `domain/format/layout.rs`) and `DIMENSIONS_COUNT`, the
   dimensions the shader is compiled for: `Model::wgsl_for` replaces that line's text for the
@@ -320,7 +327,7 @@ has the details):
   lists outgrow the room a run plans for them, with a closed form) and `funnel.wesl` (the
   synapses `connect` adds all lead into shard 0 of three of `SPACE`, so only that shard's lists
   outgrow their room).
-- `rust/shaders/navigate_test.wesl`: test entry points for the helpers, compiled by `build.rs` to
+- `rust/shaders/core/navigate_test.wesl`: test entry points for the helpers, compiled by `build.rs` to
   `$OUT_DIR/navigate_test.wgsl` and run by `src/engine/shader_tests/`.
 - `rust/src/main.rs`: entry point (parse, run, print errors). The rest of `rust/src` is five
   layers, a folder each, and a layer names only itself and the layers after it in this list

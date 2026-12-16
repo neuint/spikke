@@ -2,7 +2,7 @@
 // which tick ran, `1 + coordinate 0 + 1000 · tick`, and nothing else happens (synapses send
 // nothing, and the info bytes stay zero).
 
-import package::structs::{NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
+import package::core::structs::{NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
 
 const CHANNELS: u32 = 1u;
 

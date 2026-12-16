@@ -6,7 +6,7 @@ use crate::platform::error;
 
 /// Words of one record of the GPU's connect outbox in a space that uses `dimensions` dimensions:
 /// a word per coordinate of the destination, and the index in the file of the node that asked
-/// (`CONNECT_RECORD_SIZE` in `shaders/constants.wesl`). The host takes each as a [`Connect`].
+/// (`CONNECT_RECORD_SIZE` in `shaders/core/constants.wesl`). The host takes each as a [`Connect`].
 #[must_use]
 pub fn connect_record_words(dimensions: u64) -> u64 {
     dimensions + 1

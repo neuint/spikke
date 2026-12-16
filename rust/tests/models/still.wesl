@@ -1,8 +1,8 @@
 // A model for tests in which next to nothing happens: new records are zero and a neuron never
 // sends. A tick only counts: byte 0 of every neuron's info goes up by one, wrapping at 256.
 
-import package::structs::{NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
-import package::api::{getNeuronU8, setNeuronU8};
+import package::core::structs::{NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
+import package::core::api::{getNeuronU8, setNeuronU8};
 
 const CHANNELS: u32 = 1u;
 

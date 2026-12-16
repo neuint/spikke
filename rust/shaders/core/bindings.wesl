@@ -2,8 +2,8 @@
 // The host binds each buffer to its `@binding` number (see `Gpu::dispatch`); an entry point's
 // pipeline only has the ones it uses.
 
-import package::constants::DIMENSIONS_COUNT;
-import package::structs::Params;
+import package::core::constants::DIMENSIONS_COUNT;
+import package::core::structs::Params;
 
 // The chunk's neuron records, `NEURON_SIZE` bytes each, packed into words.
 @group(0) @binding(0) var<storage, read_write> nodes: array<u32>;

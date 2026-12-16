@@ -34,15 +34,15 @@
 // of a tick, adds what the file's own synapses sent: sums that are the same on every machine
 // that ran the tick, whatever its chunks, so replicas of a shard can compare results.
 
-import package::constants::{CONNECT_RECORD_SIZE, DIGEST_BLOCK_SIZE, DIGEST_WORDS, DIMENSIONS_COUNT, EDIT_RECORD_SIZE, INCOMING_RECORD_SIZE, NEURONS_PER_INVOCATION, NEURON_INFO_WORDS, OUTBOX_RECORD_SIZE};
-import package::structs::{Connection, Neuron, NeuronContext, Position, Synapse, SynapseChange, SynapseContext};
-import package::bindings::{changed, connects, destinationWords, digest, dimensions, edits, incoming, inbox, nextInbox, outbox, outputs, packed, params, ran};
-import package::navigate::{NOT_IN_SHARD, getEdgesU32, getIncomingHead, getNeuronInfo, getNeuronPosition, getNeuronVersion, getShardNeuronIndex, getSynapseIndex, getSynapseInfo, getSynapseSize, getSynapseTo, getSynapseVersion, setNeuronInfo, setNeuronVersion, setSynapseInfo, setSynapseTo, setSynapseVersion};
-import package::api::mix;
+import package::core::constants::{CONNECT_RECORD_SIZE, DIGEST_BLOCK_SIZE, DIGEST_WORDS, DIMENSIONS_COUNT, EDIT_RECORD_SIZE, INCOMING_RECORD_SIZE, NEURONS_PER_INVOCATION, NEURON_INFO_WORDS, OUTBOX_RECORD_SIZE};
+import package::core::structs::{Connection, Neuron, NeuronContext, Position, Synapse, SynapseChange, SynapseContext};
+import package::core::bindings::{changed, connects, destinationWords, digest, dimensions, edits, incoming, inbox, nextInbox, outbox, outputs, packed, params, ran};
+import package::core::navigate::{NOT_IN_SHARD, getEdgesU32, getIncomingHead, getNeuronInfo, getNeuronPosition, getNeuronVersion, getShardNeuronIndex, getSynapseIndex, getSynapseInfo, getSynapseSize, getSynapseTo, getSynapseVersion, setNeuronInfo, setNeuronVersion, setSynapseInfo, setSynapseTo, setSynapseVersion};
+import package::core::api::mix;
 import package::model::{CHANNELS, initNeuron, initSynapse, neuron, synapse};
-import package::setup::{setupNeuron, setupSynapse};
-import package::changing::{CHANGES, change};
-import package::connecting::{CONNECTS, connect};
+import package::core::setup::{setupNeuron, setupSynapse};
+import package::core::changing::{CHANGES, change};
+import package::core::connecting::{CONNECTS, connect};
 
 override WORKGROUP_SIZE: u32 = 256u;
 

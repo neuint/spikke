@@ -9,7 +9,7 @@ use crate::domain::synapse_target::{self, Connect};
 use crate::platform::gpu::GpuLimits;
 
 /// GPU bytes of the outbox for one edge: a signal to another shard is 5 words (see
-/// `OUTBOX_RECORD_SIZE` in `shaders/constants.wesl`). A whole network has no outbox.
+/// `OUTBOX_RECORD_SIZE` in `shaders/core/constants.wesl`). A whole network has no outbox.
 const OUTBOX_BYTES_PER_EDGE: u64 = 20;
 
 /// Bytes of the outbox per node of a chunk: room for a signal from every edge, if the file is
@@ -23,14 +23,14 @@ pub(super) fn outbox_bytes_per_node(shape: Shape) -> u64 {
 }
 
 /// GPU bytes of the connect outbox per node of a chunk: room for the synapse each node may ask to
-/// add in a tick, when the model declares `connect` (see `connects` in `shaders/bindings.wesl`).
+/// add in a tick, when the model declares `connect` (see `connects` in `shaders/core/bindings.wesl`).
 pub(super) fn connect_bytes_per_node(shape: Shape, connects: bool) -> u64 {
     u64::from(connects) * synapse_target::connect_record_words(shape.dimensions.count()) * 4
 }
 
 /// GPU bytes of the edit outbox per node of a chunk: room for the `changes` edits of synapses
 /// (the model's `CHANGES`) each node may ask for in a tick (see `edits` in
-/// `shaders/bindings.wesl`).
+/// `shaders/core/bindings.wesl`).
 pub(super) fn edit_bytes_per_node(shape: Shape, changes: u32) -> u64 {
     u64::from(changes).saturating_mul(edit::record_words(shape.dimensions.count()) * 4)
 }
@@ -66,11 +66,11 @@ pub(super) fn connect_host_bytes(shape: Shape, connects: bool) -> u64 {
 }
 
 /// GPU bytes per edge of the list of the edges a tick changed: an index of 4 bytes (see
-/// `changed` in `shaders/bindings.wesl`).
+/// `changed` in `shaders/core/bindings.wesl`).
 const CHANGED_BYTES_PER_EDGE: u64 = 4;
 
 /// Largest staging buffer the records of the edges a tick changed are gathered into, in
-/// batches (`packed` in `shaders/bindings.wesl`): 16 MiB.
+/// batches (`packed` in `shaders/core/bindings.wesl`): 16 MiB.
 const STAGING_BYTES: u64 = 16 << 20;
 
 /// Words of one edge record in the staging buffer: the record, padded to whole words.

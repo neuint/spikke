@@ -12,7 +12,7 @@
 // info and its output: see `SynapseChange` for what it returns and when that counts. Like a
 // model's other functions it must be pure and use integers.
 
-import package::structs::{NeuronContext, NeuronInfo, SynapseChange};
+import package::core::structs::{NeuronContext, NeuronInfo, SynapseChange};
 
 const CHANGES: u32 = 0u;
 

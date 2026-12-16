@@ -97,7 +97,8 @@ listed in `../CLAUDE.md` and in the guide's command reference; never set them in
 ## Where the code is
 
 `src/` is the binary and `shaders/` the compute shader (`.wesl` files, compiled with the model
-when a run starts and again by `build.rs`, so a mistake stops the build). `src/` is five layers,
+when a run starts and again by `build.rs`, so a mistake stops the build): `shaders/model.wesl`
+the built-in model, `shaders/core/` the rest. `src/` is five layers,
 a folder each, and a layer uses only itself and the layers after it:
 
 | Folder      | Holds                                                                        |

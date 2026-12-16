@@ -204,8 +204,8 @@ fn connect(info: NeuronInfo, output: u32, context: NeuronContext) -> Connection 
           <b>When.</b> Once a tick for every neuron, right after <Code>neuron</Code> and{' '}
           <Code>change</Code>, whatever its output, with its new info, its output and its context. A
           destination outside the space is brought back into it, as in <Code>initSynapse</Code>. A
-          model without <Code>connect</Code> compiles <Code>shaders/connecting.wesl</Code> in its
-          place, whose <Code>CONNECTS</Code> is false.
+          model without <Code>connect</Code> compiles <Code>shaders/core/connecting.wesl</Code> in
+          its place, whose <Code>CONNECTS</Code> is false.
         </li>
         <li>
           <b>Where it goes.</b> The GPU never appends: <Code>tick</Code> writes the request to the

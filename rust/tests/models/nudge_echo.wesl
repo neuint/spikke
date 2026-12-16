@@ -10,10 +10,10 @@
 // info each synapse had when a tick read it: a tick that read a synapse from before the last
 // edits gives other node bytes.
 
-import package::structs::{NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseChange, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
-import package::constants::DIMENSIONS_COUNT;
-import package::api::{getDimensionSize, getNeuronI32, getSynapseU8, setNeuronI32, setSynapseU8};
-import package::navigate::{getNeuronIndex, positionAfter};
+import package::core::structs::{NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseChange, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
+import package::core::constants::DIMENSIONS_COUNT;
+import package::core::api::{getDimensionSize, getNeuronI32, getSynapseU8, setNeuronI32, setSynapseU8};
+import package::core::navigate::{getNeuronIndex, positionAfter};
 
 const CHANNELS: u32 = 1u;
 const CHANGES: u32 = 2u;

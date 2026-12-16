@@ -670,7 +670,7 @@ export function Reference() {
             ],
             [
               <>
-                <Code>rust/src/domain/model/</Code>, <Code>rust/shaders/api.wesl</Code>,{' '}
+                <Code>rust/src/domain/model/</Code>, <Code>rust/shaders/core/api.wesl</Code>,{' '}
                 <Code>model.wesl</Code>, <Code>changing.wesl</Code>, <Code>connecting.wesl</Code>,{' '}
                 <Code>setup.wesl</Code>
               </>,

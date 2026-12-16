@@ -1,9 +1,10 @@
-//! Compiles `shaders/graph.wesl` and the modules it imports into one WGSL file,
+//! Compiles `shaders/core/graph.wesl` and the modules it imports into one WGSL file,
 //! `$OUT_DIR/graph.wgsl`, which `engine/chunk_processor` embeds with `include_str!`. WGSL has no
-//! imports; WESL is WGSL plus `import package::module::item;`.
+//! imports; WESL is WGSL plus `import package::module::item;`, where the module path is the file's
+//! path under `shaders/` (`package::core::structs` is `shaders/core/structs.wesl`).
 //!
-//! Also compiles `shaders/navigate_test.wesl`, the test entry points `engine/shader_tests` runs,
-//! into `$OUT_DIR/navigate_test.wgsl`.
+//! Also compiles `shaders/core/navigate_test.wesl`, the test entry points `engine/shader_tests`
+//! runs, into `$OUT_DIR/navigate_test.wgsl`.
 //!
 //! Also writes `$OUT_DIR/web_assets.rs`: the files of the web application's production build
 //! (`../web/build`, made by `npm run build` in `web/`), for `commands/monitor/web_assets.rs` to
@@ -23,8 +24,8 @@ const WEB_BUILD: &str = "../web/build";
 fn main() {
     let compiler = Wesl::new("shaders");
     for (module, artifact) in [
-        ("package::graph", "graph"),
-        ("package::navigate_test", "navigate_test"),
+        ("package::core::graph", "graph"),
+        ("package::core::navigate_test", "navigate_test"),
     ] {
         let root: ModulePath = module.parse().expect("a literal, valid module path");
         // Panics with the WESL error, pointing into the .wesl source, when compilation fails.

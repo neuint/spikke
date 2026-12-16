@@ -8,8 +8,8 @@
 //
 // Neuron info: word 0 the length of the neuron's list as the tick began, as in `incoming.wesl`.
 
-import package::structs::{Connection, NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
-import package::api::{getCoordinate, getDimensionSize, nextIncoming, setCoordinate};
+import package::core::structs::{Connection, NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
+import package::core::api::{getCoordinate, getDimensionSize, nextIncoming, setCoordinate};
 
 const CHANNELS: u32 = 1u;
 

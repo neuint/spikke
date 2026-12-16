@@ -11,9 +11,9 @@
 // synapses share words with their neighbours too.
 // The synapses of four consecutive neurons always fill whole words.
 
-import package::constants::{COORDINATE_SIZE, DIMENSIONS_COUNT, INCOMING_HEADS_START, INCOMING_LINK_SIZE, NEURON_INFO_WORDS, NEURON_SIZE, NEURON_VERSION_SIZE, SYNAPSE_INFO_SIZE, SYNAPSE_VERSION_SIZE};
-import package::structs::{NeuronInfo, Position, SynapseInfo};
-import package::bindings::{dimensions, edges, firstPosition, nodes, params, shardBounds, synapseTarget};
+import package::core::constants::{COORDINATE_SIZE, DIMENSIONS_COUNT, INCOMING_HEADS_START, INCOMING_LINK_SIZE, NEURON_INFO_WORDS, NEURON_SIZE, NEURON_VERSION_SIZE, SYNAPSE_INFO_SIZE, SYNAPSE_VERSION_SIZE};
+import package::core::structs::{NeuronInfo, Position, SynapseInfo};
+import package::core::bindings::{dimensions, edges, firstPosition, nodes, params, shardBounds, synapseTarget};
 
 // What `getLocalNeuronIndex` returns for a position outside the chunk.
 const NOT_IN_CHUNK: u32 = 0xFFFFFFFFu;
