@@ -1,5 +1,13 @@
 import { type Replica, ReplicaState } from '@domain/replica';
-import { gapsOf, networkOf, networksOf, partHolding, piecesOf, shortNetworkId } from '../network';
+import {
+  gapsOf,
+  networkOf,
+  networksOf,
+  partHolding,
+  piecesOf,
+  shortNetworkId,
+  splitPieces,
+} from '../network';
 
 function part(shard: number, shardCount: number, over: Partial<Replica> = {}): Replica {
   // A 10 × 10 space: 100 neurons, split evenly.
@@ -147,5 +155,24 @@ describe('shortNetworkId', () => {
   it('drops the leading zeros', () => {
     expect(shortNetworkId('00000000000000ab')).toBe('ab');
     expect(shortNetworkId('0000000000000000')).toBe('0');
+  });
+});
+
+describe('splitPieces', () => {
+  it('splits pieces into requests of at most so many records', () => {
+    const holder = part(0, 1);
+    const split = splitPieces(
+      [
+        { part: holder, first: 3, count: 10 },
+        { part: null, first: 0, count: 9 },
+      ],
+      4,
+    );
+    expect(split.map(piece => [piece.part?.name ?? null, piece.first, piece.count])).toEqual([
+      ['part0.bin', 3, 4],
+      ['part0.bin', 7, 4],
+      ['part0.bin', 11, 2],
+      [null, 0, 9],
+    ]);
   });
 });

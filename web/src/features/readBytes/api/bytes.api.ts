@@ -39,7 +39,26 @@ export const bytesApi = monitorApi.injectEndpoints({
         return { data: bytes };
       },
     }),
+    // The pieces of a section one answer each, in order: the bytes of a piece, or null for a
+    // gap, a piece whose part didn't answer, or an answer shorter than asked. Nothing is filled
+    // in, so a part that failed is never taken for records of zeros.
+    getPieces: build.query<(number[] | null)[], StitchedRequest>({
+      async queryFn({ section, recordBytes, pieces }, _api, _options, baseQuery) {
+        const answers = await Promise.all(
+          pieces.map(async piece => {
+            if (piece.machine === null || piece.count === 0) return null;
+            const { machine, replicaName, first, count } = piece;
+            const result = await baseQuery(
+              bytesQuery({ machine, replicaName, section, first, count }),
+            );
+            const bytes = result.error ? null : (result.data as number[]);
+            return bytes && bytes.length >= count * recordBytes ? bytes : null;
+          }),
+        );
+        return { data: answers };
+      },
+    }),
   }),
 });
 
-export const { useGetBytesQuery, useGetStitchedBytesQuery } = bytesApi;
+export const { useGetBytesQuery, useGetPiecesQuery, useGetStitchedBytesQuery } = bytesApi;

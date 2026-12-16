@@ -107,6 +107,28 @@ export function gapsOf(network: Network): { first: number; end: number }[] {
   return gaps;
 }
 
+/**
+ * The pieces cut so none has more than `maxRecords` records: a request for bytes may ask for only
+ * so many. A gap stays whole, since nothing is asked for it.
+ */
+export function splitPieces(pieces: Piece[], maxRecords: number): Piece[] {
+  const split: Piece[] = [];
+  for (const piece of pieces) {
+    if (!piece.part) {
+      split.push(piece);
+      continue;
+    }
+    for (let at = 0; at < piece.count; at += maxRecords) {
+      split.push({
+        part: piece.part,
+        first: piece.first + at,
+        count: Math.min(maxRecords, piece.count - at),
+      });
+    }
+  }
+  return split;
+}
+
 /** A network's id in short: enough to tell networks apart at a glance. */
 export function shortNetworkId(id: string): string {
   return id.replace(/^0+(?=.)/, '');
