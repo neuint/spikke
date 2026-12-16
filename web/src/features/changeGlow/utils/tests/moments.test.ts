@@ -48,7 +48,7 @@ describe('noteRead', () => {
     });
     moments = noteRead(NONE, new Map([['e/a', read('e/a', [0])]]), [read('e/a', [0])], moving, 5);
     expect(moments.moves).toHaveLength(MAX_MOVES_DRAWN);
-    expect(moments.moves[0].source).toBe(100);
+    expect(moments.moves[0].source).toBe(600 - MAX_MOVES_DRAWN);
   });
 
   it('forgets everything when the key changes', () => {

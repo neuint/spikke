@@ -1,10 +1,9 @@
 import { type ChangeMoments, FADE_MS } from '@domain/change';
-import { indexOf, positionOf, type Sizes, type Slice } from '@domain/space';
-import { type Drawing, DrawingKind } from './drawing';
+import { nodeCount, positionOf, type Sizes, type Slice } from '@domain/space';
 import type { NeuronRange, ScenePoint } from './scene';
 
-/** How brightly a point glows: its neurons' share, or its own glow, of each kind. */
-export type Glow = { neuron: number; synapse: number };
+/** How brightly a neuron glows for its own change and for a change of its synapses, 0 to 1. */
+export type NeuronGlow = { index: number; neuron: number; synapse: number };
 
 /** 1 at the moment of a change, fading to 0 over `FADE_MS`; 0 when nothing changed. */
 export function brightness(at: number | undefined, now: number): number {
@@ -13,69 +12,41 @@ export function brightness(at: number | undefined, now: number): number {
 }
 
 /**
- * The glow of each point of a drawing. A neuron drawn on its own glows by itself; a dot of a
- * cloud by the mean of the neurons of its grid cell (the block of `drawing.steps` from its
- * coordinates, only the slice's coordinate of a sliced dimension), found from the moments, so
- * it costs as many steps as there are changes, never as many as the cell has neurons.
+ * The neurons that glow at `now`, each on its own (a small dot where it is, in a cloud too),
+ * those on the slice only: the `limit` that changed last, newest first.
  */
-export function pointGlows(
-  drawing: Drawing,
-  sizes: Sizes,
-  slice: Slice,
+export function glowingNeurons(
   moments: ChangeMoments,
-  now: number,
-): Glow[] {
-  if (drawing.kind === DrawingKind.Neurons) {
-    return drawing.points.map(point => ({
-      neuron: brightness(moments.neuron.get(point.index), now),
-      synapse: brightness(moments.synapse.get(point.index), now),
-    }));
-  }
-  const neuron = cellSums(sizes, slice, drawing.steps, moments.neuron, now);
-  const synapse = cellSums(sizes, slice, drawing.steps, moments.synapse, now);
-  return drawing.points.map(point => {
-    const count = cellCount(sizes, slice, drawing.steps, point.index);
-    return {
-      neuron: (neuron.get(point.index) ?? 0) / count,
-      synapse: (synapse.get(point.index) ?? 0) / count,
-    };
-  });
-}
-
-/** The brightness of the changed neurons summed by cell, keyed by the cell's first neuron. */
-function cellSums(
   sizes: Sizes,
   slice: Slice,
-  steps: number[],
-  moments: ReadonlyMap<number, number>,
   now: number,
-): Map<number, number> {
-  const sums = new Map<number, number>();
-  for (const [index, at] of moments) {
-    const glow = brightness(at, now);
-    if (glow === 0 || index >= sizes.reduce((count, size) => count * size, 1)) continue;
-    const position = positionOf(sizes, index);
-    if (position.some((coordinate, dimension) => (slice[dimension] ?? coordinate) !== coordinate))
-      continue;
-    const cell = indexOf(
-      sizes,
-      position.map(
-        (coordinate, dimension) => slice[dimension] ?? coordinate - (coordinate % steps[dimension]),
-      ),
-    );
-    sums.set(cell, (sums.get(cell) ?? 0) + glow);
+  limit: number,
+): NeuronGlow[] {
+  const sliced = slice.some(coordinate => coordinate !== null);
+  const latest = new Map<number, number>();
+  for (const map of [moments.neuron, moments.synapse]) {
+    for (const [index, at] of map) {
+      if (brightness(at, now) > 0) latest.set(index, Math.max(at, latest.get(index) ?? at));
+    }
   }
-  return sums;
+  const glows: NeuronGlow[] = [];
+  const newest = [...latest].sort((a, b) => b[1] - a[1]);
+  for (const [index] of newest) {
+    if (glows.length >= limit) break;
+    if (sliced && !onSlice(sizes, slice, index)) continue;
+    glows.push({
+      index,
+      neuron: brightness(moments.neuron.get(index), now),
+      synapse: brightness(moments.synapse.get(index), now),
+    });
+  }
+  return glows;
 }
 
-/** How many neurons the cell that starts at neuron `first` holds: fewer at the space's edge. */
-function cellCount(sizes: Sizes, slice: Slice, steps: number[], first: number): number {
-  const position = positionOf(sizes, first);
-  return sizes.reduce(
-    (count, size, dimension) =>
-      count *
-      (slice[dimension] === null ? Math.min(steps[dimension], size - position[dimension]) : 1),
-    1,
+function onSlice(sizes: Sizes, slice: Slice, index: number): boolean {
+  if (index < 0 || index >= nodeCount(sizes)) return false;
+  return positionOf(sizes, index).every(
+    (coordinate, dimension) => (slice[dimension] ?? coordinate) === coordinate,
   );
 }
 

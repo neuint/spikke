@@ -1,10 +1,10 @@
 import { Button, ButtonGroup } from '@ds';
 import { colors } from '@ds/tokens';
 import { type FC, type PointerEvent, useEffect, useRef, useState } from 'react';
-import { PICK_RADIUS } from '../../constants';
+import { MAX_GLOWS_DRAWN, PICK_RADIUS } from '../../constants';
 import { DrawingKind, drawingFor } from '../../utils/drawing';
-import { isGlowing, pointGlows, runsInView } from '../../utils/glow';
-import { paintDrawing, paintMoves } from '../../utils/paint';
+import { glowingNeurons, isGlowing, runsInView } from '../../utils/glow';
+import { paintDrawing, paintGlows, paintMoves } from '../../utils/paint';
 import {
   type Camera,
   canOrbit,
@@ -150,11 +150,13 @@ export const SpaceCanvas: FC<SpaceCanvasProps> = ({
     const drawing = drawingFor(sizes, matrix, slice, camera, width, height);
     // A click picks among what is drawn: in a cloud, the neurons it is drawn with.
     sceneRef.current = drawing.points;
-    const glows = moments ? pointGlows(drawing, sizes, slice, moments, now) : [];
-    paintDrawing(context, drawing, missing, outputs, glows);
+    paintDrawing(context, drawing, missing, outputs);
     // The selected neuron and its targets are drawn even when they are off the slice.
     const place = (index: number) => placeNeuron(sizes, matrix, camera, width, height, index);
-    if (moments) paintMoves(context, moments.moves, place, now);
+    if (moments) {
+      paintMoves(context, moments.moves, place, now);
+      paintGlows(context, glowingNeurons(moments, sizes, slice, now, MAX_GLOWS_DRAWN), place);
+    }
     if (selected === null) return;
 
     const from = place(selected);

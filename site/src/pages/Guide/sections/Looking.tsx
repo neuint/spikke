@@ -453,17 +453,17 @@ spikke monitor net.0of2.bin --identity fra.key --listen 0.0.0.0:7701 --peers pee
         <P>
           While a part of the network runs, the space shows how it changes: the page reads the node
           and synapse records about once a second and compares each read with the one before, so a
-          glow is what changed between two reads, however many ticks that was. A neuron whose node
-          info changed glows green; one with a synapse whose info changed glows cyan, wider; a
-          synapse whose <Code>to</Code> changed draws an amber line from its source to where it
-          leads now. Each glow fades out over 3 seconds. Above the picture you choose which bytes
-          count: the 16 info bytes of a node record and the 5 of a synapse, numbered from 0 after
-          the version byte, any number of them, and <Code>to</Code>; with none chosen nothing is
-          read. In a cloud a dot glows by the share of the neurons it stands for that changed. A
-          network of up to 250 000 neurons is read whole; a larger one only where neurons are drawn
-          one by one, the runs nearest to the centre first, at most 64 requests a read. A part that
-          runs in the <Code>file</Code> tier doesn't serve its records while it runs, so it doesn't
-          glow.
+          glow is what changed between two reads, however many ticks that was. Each neuron that
+          changed gets a small mark where it is, in a cloud too: a green dot for a change of its
+          node info, a cyan ring for a change of the info of one of its synapses; a synapse whose{' '}
+          <Code>to</Code> changed draws an amber line from its source to where it leads now. At most
+          the 300 neurons and the 100 synapses that changed last are marked. Each glow fades out
+          over 3 seconds. Above the picture you choose which bytes count: the 16 info bytes of a
+          node record and the 5 of a synapse, numbered from 0 after the version byte, any number of
+          them, and <Code>to</Code>; with none chosen nothing is read. A network of up to 250 000
+          neurons is read whole; a larger one only where neurons are drawn one by one, the runs
+          nearest to the centre first, at most 64 requests a read. A part that runs in the{' '}
+          <Code>file</Code> tier doesn't serve its records while it runs, so it doesn't glow.
         </P>
       </Section>
     </>

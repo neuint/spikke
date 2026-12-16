@@ -17,6 +17,12 @@ export const MAX_NEURONS_SHOWN = 4096;
  */
 export const NEURON_SPACING = 6;
 
+/**
+ * The most neurons that glow at once: those that changed last. More would cover the space and
+ * say less about where it changes.
+ */
+export const MAX_GLOWS_DRAWN = 300;
+
 /** A click selects the nearest neuron within this many pixels. */
 export const PICK_RADIUS = 14;
 

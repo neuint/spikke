@@ -1,7 +1,7 @@
 import type { ChangeMoments } from '@domain/change';
 import { colors } from '@ds/tokens';
-import { type Drawing, DrawingKind } from './drawing';
-import { brightness, type Glow } from './glow';
+import { type Drawing, DrawingKind, NEURON_RADIUS } from './drawing';
+import { brightness, type NeuronGlow } from './glow';
 import { isInRanges, type NeuronRange, type ScenePoint } from './scene';
 
 const FULL_CIRCLE = Math.PI * 2;
@@ -12,18 +12,13 @@ const FIRING_RADIUS = 4.2;
 /** Glows are drawn in so many steps of brightness per colour, each one path. */
 const GLOW_BANDS = 4;
 
-/**
- * Draws the neurons of a drawing: a haze for a cloud, a dot for each neuron otherwise, over the
- * glow of what changed (`glows`, one per point).
- */
+/** Draws the neurons of a drawing: a haze for a cloud, a dot for each neuron otherwise. */
 export function paintDrawing(
   context: CanvasRenderingContext2D,
   drawing: Drawing,
   missing: NeuronRange[],
   outputs: number[],
-  glows: Glow[],
 ) {
-  paintGlows(context, drawing, glows);
   if (drawing.kind === DrawingKind.Cloud) paintCloud(context, drawing, missing);
   else paintNeurons(context, drawing, missing, outputs);
   context.globalAlpha = 1;
@@ -69,30 +64,46 @@ function paintNeurons(
   context.fill(firing);
 }
 
+/** The glow of a neuron's own change: a dot a little wider than a neuron. */
+const NEURON_GLOW_RADIUS = NEURON_RADIUS + 0.8;
+/** The glow of a change of its synapses: a thin ring around that dot. */
+const SYNAPSE_GLOW_RADIUS = NEURON_RADIUS + 2.6;
+
 /**
- * A disc under each point that changed: wide and cyan for a synapse's change, narrower and green
- * for the neuron's own. A cloud's dot glows by the share of its neurons that changed, fainter.
+ * A small mark on each neuron that changed, where it is, in a cloud too: a green dot for its
+ * own change, a cyan ring for its synapses', both fading with their glow. The newest are drawn
+ * last, on top.
  */
-function paintGlows(context: CanvasRenderingContext2D, drawing: Drawing, glows: Glow[]) {
-  const strength = drawing.kind === DrawingKind.Cloud ? 0.35 : 0.55;
+export function paintGlows(
+  context: CanvasRenderingContext2D,
+  glows: NeuronGlow[],
+  place: (index: number) => ScenePoint | null,
+) {
   const kinds = [
-    { of: (glow: Glow) => glow.synapse, scale: 3.2, colour: colors.highlight },
-    { of: (glow: Glow) => glow.neuron, scale: 2.2, colour: colors.primary },
+    { of: (glow: NeuronGlow) => glow.synapse, ring: true, colour: colors.highlight },
+    { of: (glow: NeuronGlow) => glow.neuron, ring: false, colour: colors.primary },
   ];
-  for (const { of, scale, colour } of kinds) {
+  context.lineWidth = 1.4;
+  for (const { of, ring, colour } of kinds) {
     const bands = Array.from({ length: GLOW_BANDS }, () => new Path2D());
-    const radius = drawing.radius * scale;
-    drawing.points.forEach((point, at) => {
-      const glow = of(glows[at] ?? { neuron: 0, synapse: 0 });
-      if (glow <= 0) return;
-      const band = Math.min(GLOW_BANDS - 1, Math.floor(glow * GLOW_BANDS));
-      bands[band].moveTo(point.x + radius, point.y);
-      bands[band].arc(point.x, point.y, radius, 0, FULL_CIRCLE);
-    });
-    context.fillStyle = colour;
+    const radius = ring ? SYNAPSE_GLOW_RADIUS : NEURON_GLOW_RADIUS;
+    for (let at = glows.length - 1; at >= 0; at--) {
+      const glow = of(glows[at]);
+      const point = glow > 0 ? place(glows[at].index) : null;
+      if (!point) continue;
+      const band = bands[Math.min(GLOW_BANDS - 1, Math.floor(glow * GLOW_BANDS))];
+      band.moveTo(point.x + radius, point.y);
+      band.arc(point.x, point.y, radius, 0, FULL_CIRCLE);
+    }
     bands.forEach((band, level) => {
-      context.globalAlpha = strength * ((level + 1) / GLOW_BANDS);
-      context.fill(band);
+      context.globalAlpha = (level + 1) / GLOW_BANDS;
+      if (ring) {
+        context.strokeStyle = colour;
+        context.stroke(band);
+      } else {
+        context.fillStyle = colour;
+        context.fill(band);
+      }
     });
   }
   context.globalAlpha = 1;

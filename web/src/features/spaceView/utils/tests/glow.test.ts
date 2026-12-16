@@ -1,16 +1,8 @@
 import { type ChangeMoments, FADE_MS } from '@domain/change';
 import { indexOf } from '@domain/space';
-import { type Drawing, DrawingKind } from '../drawing';
-import { brightness, pointGlows, runsInView } from '../glow';
-import { stepsFor } from '../scene';
+import { brightness, glowingNeurons, runsInView } from '../glow';
 
 const NOW = 50_000;
-const point = (index: number) => ({ index, x: 0, y: 0, depth: 0 });
-const moments = (neurons: number[], sources: number[]): ChangeMoments => ({
-  neuron: new Map(neurons.map(index => [index, NOW])),
-  synapse: new Map(sources.map(index => [index, NOW])),
-  moves: [],
-});
 
 describe('brightness', () => {
   it('fades linearly to nothing', () => {
@@ -21,37 +13,41 @@ describe('brightness', () => {
   });
 });
 
-describe('pointGlows', () => {
+describe('glowingNeurons', () => {
   const sizes = [8, 8];
-  const slice = [null, null];
+  const flat = [null, null];
 
-  it('a neuron drawn on its own glows by itself', () => {
-    const drawing: Drawing = {
-      kind: DrawingKind.Neurons,
-      points: [point(3), point(5)],
-      radius: 2.4,
-      steps: [1, 1],
+  it('glows each changed neuron by itself, newest first, at most the limit', () => {
+    const moments: ChangeMoments = {
+      neuron: new Map([
+        [3, NOW - 100],
+        [5, NOW],
+        [9, NOW - 50],
+      ]),
+      synapse: new Map([[5, NOW - FADE_MS / 2]]),
+      moves: [],
     };
-    expect(pointGlows(drawing, sizes, slice, moments([5], []), NOW)).toEqual([
-      { neuron: 0, synapse: 0 },
-      { neuron: 1, synapse: 0 },
+    expect(glowingNeurons(moments, sizes, flat, NOW, 2)).toEqual([
+      { index: 5, neuron: 1, synapse: 0.5 },
+      { index: 9, neuron: brightness(NOW - 50, NOW), synapse: 0 },
     ]);
   });
 
-  it('a cloud dot glows by the share of its cell that changed', () => {
-    const steps = stepsFor(sizes, slice, 16);
-    expect(steps).toEqual([2, 2]);
-    const points = [];
-    for (let y = 0; y < 8; y += 2)
-      for (let x = 0; x < 8; x += 2) points.push(point(indexOf(sizes, [x, y])));
-    const drawing: Drawing = { kind: DrawingKind.Cloud, points, radius: 6, steps };
-    const changed = [indexOf(sizes, [2, 4]), indexOf(sizes, [3, 5])];
-    const glows = pointGlows(drawing, sizes, slice, moments(changed, [changed[1]]), NOW);
-    const cell = points.findIndex(p => p.index === indexOf(sizes, [2, 4]));
-    expect(glows[cell]).toEqual({ neuron: 0.5, synapse: 0.25 });
-    expect(glows.filter((_, at) => at !== cell).every(g => g.neuron === 0 && g.synapse === 0)).toBe(
-      true,
-    );
+  it('leaves out what faded and what is off the slice', () => {
+    const onSlice = indexOf(sizes, [2, 4]);
+    const offSlice = indexOf(sizes, [2, 5]);
+    const moments: ChangeMoments = {
+      neuron: new Map([
+        [onSlice, NOW],
+        [offSlice, NOW],
+        [0, NOW - FADE_MS - 1],
+      ]),
+      synapse: new Map(),
+      moves: [],
+    };
+    expect(glowingNeurons(moments, sizes, [null, 4], NOW, 10).map(glow => glow.index)).toEqual([
+      onSlice,
+    ]);
   });
 });
 
