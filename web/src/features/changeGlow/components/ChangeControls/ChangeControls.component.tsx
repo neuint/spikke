@@ -45,8 +45,8 @@ const ByteRow: FC<ByteRowProps> = ({ title, tone, count, on, onByte, onBytes }) 
 );
 
 /**
- * Which changes glow in the space: info bytes of the neurons (green), of the synapses (cyan),
- * and synapses that lead somewhere else (yellow lines).
+ * Which changes glow in the space: info bytes of the neurons (green dots), of the synapses (cyan
+ * lines), and synapses that lead somewhere else (yellow lines).
  */
 export const ChangeControls: FC<ChangeControlsProps> = ({
   state,

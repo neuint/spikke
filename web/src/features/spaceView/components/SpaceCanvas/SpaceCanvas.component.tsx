@@ -3,8 +3,8 @@ import { colors } from '@ds/tokens';
 import { type FC, type PointerEvent, useEffect, useRef, useState } from 'react';
 import { MAX_GLOWS_DRAWN, PICK_RADIUS } from '../../constants';
 import { DrawingKind, drawingFor } from '../../utils/drawing';
-import { glowingNeurons, isGlowing, runsInView } from '../../utils/glow';
-import { paintDrawing, paintGlows, paintMoves } from '../../utils/paint';
+import { blinkEnd, glowingNeurons, runsInView } from '../../utils/glow';
+import { paintDrawing, paintGlows, paintSynapses } from '../../utils/paint';
 import {
   type Camera,
   canOrbit,
@@ -25,8 +25,6 @@ import type { SpaceCanvasProps } from './SpaceCanvas.props';
 const FULL_CIRCLE = Math.PI * 2;
 /** One list for "nothing is missing", so the drawing isn't redone for a new empty list. */
 const NO_RANGES: NeuronRange[] = [];
-/** How often the glow is drawn again while it fades: some 15 frames a second. */
-const GLOW_FRAME_MS = 66;
 /** How long the view must stay still before the page is told what is in it. */
 const REPORT_IN_VIEW_MS = 250;
 
@@ -94,23 +92,17 @@ export const SpaceCanvas: FC<SpaceCanvasProps> = ({
     setCamera(initialCamera(sizes));
   }, [sizes]);
 
-  // While anything glows the picture is drawn again every `GLOW_FRAME_MS`, so the glow fades;
-  // the loop ends once nothing does, and new moments start it again.
+  // New moments are drawn at once, lit, and drawn again once their blink ends, without them:
+  // nothing is drawn in between, so a change blinks and doesn't fade.
   useEffect(() => {
     if (!moments) return;
-    let frame = 0;
-    let last = Number.NEGATIVE_INFINITY;
-    const step = (time: number) => {
-      if (time - last >= GLOW_FRAME_MS) {
-        last = time;
-        const at = Date.now();
-        setNow(at);
-        if (!isGlowing(moments, at)) return;
-      }
-      frame = requestAnimationFrame(step);
-    };
-    frame = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(frame);
+    const at = Date.now();
+    setNow(at);
+    const end = blinkEnd(moments);
+    if (end <= at) return;
+    // A millisecond late, so the redraw is past the end even if the timer fires early.
+    const timer = setTimeout(() => setNow(Date.now()), end - at + 1);
+    return () => clearTimeout(timer);
   }, [moments]);
 
   // The page reads the changes of only the neurons in view when the network is too large to
@@ -154,7 +146,9 @@ export const SpaceCanvas: FC<SpaceCanvasProps> = ({
     // The selected neuron and its targets are drawn even when they are off the slice.
     const place = (index: number) => placeNeuron(sizes, matrix, camera, width, height, index);
     if (moments) {
-      paintMoves(context, moments.moves, place, now);
+      // Synapses whose info changed are cyan lines, those that moved amber ones on top.
+      paintSynapses(context, moments.synapses, colors.highlight, place, now);
+      paintSynapses(context, moments.moves, colors.warning, place, now);
       paintGlows(context, glowingNeurons(moments, sizes, slice, now, MAX_GLOWS_DRAWN), place);
     }
     if (selected === null) return;

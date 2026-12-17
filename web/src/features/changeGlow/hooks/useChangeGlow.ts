@@ -65,7 +65,7 @@ export function useChangeGlow({
         nodeReads,
         (before, after) => ({
           neurons: changedNeurons(before.bytes ?? [], after.bytes ?? [], after.first, neuronBytes),
-          sources: [],
+          synapses: [],
           moves: [],
         }),
         Date.now(),

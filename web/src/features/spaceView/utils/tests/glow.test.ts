@@ -1,15 +1,26 @@
-import { type ChangeMoments, FADE_MS } from '@domain/change';
+import { BLINK_MS, type ChangeMoments } from '@domain/change';
 import { indexOf } from '@domain/space';
-import { brightness, glowingNeurons, runsInView } from '../glow';
+import { blinkEnd, glowingNeurons, isLit, runsInView } from '../glow';
 
 const NOW = 50_000;
 
-describe('brightness', () => {
-  it('fades linearly to nothing', () => {
-    expect(brightness(1000, 1000)).toBe(1);
-    expect(brightness(1000, 1000 + FADE_MS / 2)).toBe(0.5);
-    expect(brightness(1000, 1000 + FADE_MS)).toBe(0);
-    expect(brightness(undefined, 1000)).toBe(0);
+describe('isLit', () => {
+  it('is on at full for BLINK_MS, then off at once', () => {
+    expect(isLit(1000, 1000)).toBe(true);
+    expect(isLit(1000, 1000 + BLINK_MS - 1)).toBe(true);
+    expect(isLit(1000, 1000 + BLINK_MS)).toBe(false);
+    expect(isLit(undefined, 1000)).toBe(false);
+  });
+});
+
+describe('blinkEnd', () => {
+  it('ends BLINK_MS after the newest change of any kind', () => {
+    const moments: ChangeMoments = {
+      neuron: new Map([[1, NOW - 100]]),
+      synapses: [{ source: 2, target: 5, at: NOW - 50 }],
+      moves: [{ source: 3, target: 4, at: NOW }],
+    };
+    expect(blinkEnd(moments)).toBe(NOW + BLINK_MS);
   });
 });
 
@@ -17,37 +28,32 @@ describe('glowingNeurons', () => {
   const sizes = [8, 8];
   const flat = [null, null];
 
-  it('glows each changed neuron by itself, newest first, at most the limit', () => {
+  it('marks each neuron whose own record changed, newest first, at most the limit', () => {
     const moments: ChangeMoments = {
       neuron: new Map([
         [3, NOW - 100],
         [5, NOW],
         [9, NOW - 50],
       ]),
-      synapse: new Map([[5, NOW - FADE_MS / 2]]),
+      synapses: [{ source: 1, target: 2, at: NOW }],
       moves: [],
     };
-    expect(glowingNeurons(moments, sizes, flat, NOW, 2)).toEqual([
-      { index: 5, neuron: 1, synapse: 0.5 },
-      { index: 9, neuron: brightness(NOW - 50, NOW), synapse: 0 },
-    ]);
+    expect(glowingNeurons(moments, sizes, flat, NOW, 2)).toEqual([5, 9]);
   });
 
-  it('leaves out what faded and what is off the slice', () => {
+  it('leaves out what blinked already and what is off the slice', () => {
     const onSlice = indexOf(sizes, [2, 4]);
     const offSlice = indexOf(sizes, [2, 5]);
     const moments: ChangeMoments = {
       neuron: new Map([
         [onSlice, NOW],
         [offSlice, NOW],
-        [0, NOW - FADE_MS - 1],
+        [0, NOW - BLINK_MS],
       ]),
-      synapse: new Map(),
+      synapses: [],
       moves: [],
     };
-    expect(glowingNeurons(moments, sizes, [null, 4], NOW, 10).map(glow => glow.index)).toEqual([
-      onSlice,
-    ]);
+    expect(glowingNeurons(moments, sizes, [null, 4], NOW, 10)).toEqual([onSlice]);
   });
 });
 

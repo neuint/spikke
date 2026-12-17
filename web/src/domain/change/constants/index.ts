@@ -1,5 +1,8 @@
-/** How long a change glows, fading from full to nothing. */
-export const FADE_MS = 3000;
+/** How long a change blinks: shown at full brightness, then gone at once. */
+export const BLINK_MS = 400;
 
-/** The most moved synapses drawn at once: the newest. */
-export const MAX_MOVES_DRAWN = 100;
+/**
+ * The most synapses of each kind drawn at once, those whose info changed and those that moved:
+ * the newest.
+ */
+export const MAX_SYNAPSES_DRAWN = 100;

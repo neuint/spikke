@@ -249,9 +249,9 @@ export function Choice<Value extends string | number>({
   onChange: (value: Value) => void;
 }) {
   return (
-    <fieldset style={{ border: 0, margin: 0, padding: 0 }}>
+    <fieldset className="choice">
       <legend className="soft">{label}</legend>
-      <ButtonGroup>
+      <ButtonGroup className="buttons">
         {options.map(option => (
           <Button
             key={option.value}

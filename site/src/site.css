@@ -143,6 +143,23 @@ body {
   color: var(--ink-soft);
   font-size: 13px;
 }
+/* A lab's choice: its buttons wrap rather than push the page wider than a phone. */
+.choice {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.buttons {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+/* A long name in the text (an environment variable, a path) breaks where it must on a phone. */
+@media (max-width: 760px) {
+  .main [data-variant="code"] {
+    overflow-wrap: anywhere;
+  }
+}
 /* The library's tables keep every cell on one line and scroll sideways, which suits data; here
    most cells are sentences, so they wrap and the table stays as wide as the text. A word is
    broken only when it alone is wider than its column. */
@@ -155,10 +172,18 @@ body {
   overflow-wrap: break-word;
   vertical-align: top;
 }
-.main table td code {
+.main table td code,
+.main table [data-variant="code"] {
   overflow-wrap: break-word;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
+}
+/* On a phone a table keeps its names whole and scrolls sideways when they don't fit. */
+@media (max-width: 760px) {
+  .main table th,
+  .main table td {
+    padding: 6px 8px;
+  }
 }
 .lab {
   margin: 18px 0;
@@ -612,12 +637,9 @@ canvas {
   border: 1px solid var(--line);
   color: var(--ink);
   text-decoration: none;
-  transition:
-    border-color 0.3s,
-    background 0.3s;
 }
 .ladder a:hover,
-.ladder a.lit {
+.ladder a:focus-visible {
   border-color: rgb(var(--primary));
   background: rgba(var(--primary), 0.08);
 }
@@ -1021,6 +1043,7 @@ a.chip:focus-visible {
 }
 .cases {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 22px;
   margin: 18px 0;
 }

@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { Code, prefersStill, useInterval } from '../../../components';
+import { Code } from '../../../components';
 
 const RUNGS = [
   {
@@ -46,22 +45,12 @@ const RUNGS = [
   },
 ];
 
-/** The levels of spikke, top to bottom; a light walks down them until the reader points at one. */
+/** The levels of spikke, top to bottom, each a link to its section. */
 export function Ladder() {
-  const [lit, setLit] = useState(0);
-  const [paused, setPaused] = useState(false);
-  useInterval(() => setLit(rung => (rung + 1) % RUNGS.length), 1100, !paused && !prefersStill());
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: pointing only stops the light; the links work without it.
-    <div
-      className="ladder"
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}>
+    <div className="ladder">
       {RUNGS.map((rung, index) => (
-        <a
-          key={rung.to}
-          href={`#${rung.to}`}
-          className={index === lit && !paused ? 'lit' : undefined}>
+        <a key={rung.to} href={`#${rung.to}`}>
           <i>{index + 1}</i>
           <b>{rung.name}</b>
           <span>

@@ -37,31 +37,39 @@ describe('changedNeurons', () => {
 describe('changedSynapses', () => {
   const sizes = [4, 4];
 
-  it('finds the sources of synapses whose selected info bytes changed', () => {
-    const before = [...edge(0, 0), ...edge(0, 0), ...edge(0, 0), ...edge(0, 0)];
+  it('finds the synapses whose selected info bytes changed, to where they lead', () => {
+    const before = [...edge(0, 0), ...edge(0, 0), ...edge(1, 0), ...edge(2, 3)];
     const after = [
       ...edge(0, 0),
       ...edge(0, 0, [0, 0, 0, 0, 3]),
-      ...edge(0, 0, [3]),
-      ...edge(0, 0),
+      ...edge(1, 0, [3, 0, 0, 0, 0]),
+      ...edge(2, 3, [3, 0, 0, 0, 0]),
     ];
-    expect(changedSynapses(before, after, 6, sizes, 2, [0, 4], false).sources).toEqual([6, 7]);
-    expect(changedSynapses(before, after, 6, sizes, 2, [0], false).sources).toEqual([7]);
+    expect(changedSynapses(before, after, 6, sizes, 2, [0, 4], false).synapses).toEqual([
+      { source: 6, target: 0 },
+      { source: 7, target: 1 },
+      { source: 7, target: 2 + 3 * 4 },
+    ]);
+    expect(changedSynapses(before, after, 6, sizes, 2, [4], false).synapses).toEqual([
+      { source: 6, target: 0 },
+    ]);
   });
 
   it('finds the moves of synapses whose to changed', () => {
     const before = [...edge(0, 0), ...edge(0, 0), ...edge(0, 0), ...edge(1, 2)];
     const after = [...edge(0, 0), ...edge(0, 0), ...edge(0, 0), ...edge(3, 1)];
     expect(changedSynapses(before, after, 6, sizes, 2, [], true)).toEqual({
-      sources: [],
+      synapses: [],
       moves: [{ source: 7, target: 3 + 1 * 4 }],
     });
     expect(changedSynapses(before, after, 6, sizes, 2, [], false).moves).toEqual([]);
   });
 
-  it('a target outside the space is no move', () => {
+  it('a synapse whose target is outside the space is left out', () => {
     const before = [...edge(1, 2)];
     const after = [...edge(9, 0)];
     expect(changedSynapses(before, after, 0, sizes, 1, [], true).moves).toEqual([]);
+    const changed = [...edge(9, 0, [1, 0, 0, 0, 0])];
+    expect(changedSynapses(after, changed, 0, sizes, 1, [0], false).synapses).toEqual([]);
   });
 });

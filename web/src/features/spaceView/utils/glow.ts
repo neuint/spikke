@@ -1,18 +1,14 @@
-import { type ChangeMoments, FADE_MS } from '@domain/change';
+import { BLINK_MS, type ChangeMoments } from '@domain/change';
 import { nodeCount, positionOf, type Sizes, type Slice } from '@domain/space';
 import type { NeuronRange, ScenePoint } from './scene';
 
-/** How brightly a neuron glows for its own change and for a change of its synapses, 0 to 1. */
-export type NeuronGlow = { index: number; neuron: number; synapse: number };
-
-/** 1 at the moment of a change, fading to 0 over `FADE_MS`; 0 when nothing changed. */
-export function brightness(at: number | undefined, now: number): number {
-  if (at === undefined) return 0;
-  return Math.max(0, Math.min(1, 1 - (now - at) / FADE_MS));
+/** Whether a change at `at` still blinks at `now`: for `BLINK_MS`; false when nothing changed. */
+export function isLit(at: number | undefined, now: number): boolean {
+  return at !== undefined && now - at < BLINK_MS;
 }
 
 /**
- * The neurons that glow at `now`, each on its own (a small dot where it is, in a cloud too),
+ * The neurons whose own change blinks at `now`, each a small dot where it is (in a cloud too),
  * those on the slice only: the `limit` that changed last, newest first.
  */
 export function glowingNeurons(
@@ -21,24 +17,14 @@ export function glowingNeurons(
   slice: Slice,
   now: number,
   limit: number,
-): NeuronGlow[] {
+): number[] {
   const sliced = slice.some(coordinate => coordinate !== null);
-  const latest = new Map<number, number>();
-  for (const map of [moments.neuron, moments.synapse]) {
-    for (const [index, at] of map) {
-      if (brightness(at, now) > 0) latest.set(index, Math.max(at, latest.get(index) ?? at));
-    }
-  }
-  const glows: NeuronGlow[] = [];
-  const newest = [...latest].sort((a, b) => b[1] - a[1]);
+  const newest = [...moments.neuron].filter(([, at]) => isLit(at, now)).sort((a, b) => b[1] - a[1]);
+  const glows: number[] = [];
   for (const [index] of newest) {
     if (glows.length >= limit) break;
     if (sliced && !onSlice(sizes, slice, index)) continue;
-    glows.push({
-      index,
-      neuron: brightness(moments.neuron.get(index), now),
-      synapse: brightness(moments.synapse.get(index), now),
-    });
+    glows.push(index);
   }
   return glows;
 }
@@ -68,10 +54,11 @@ export function runsInView(points: ScenePoint[], centre: { x: number; y: number 
   return runs.sort((a, b) => a.distance - b.distance).map(({ first, end }) => ({ first, end }));
 }
 
-/** Whether anything still glows at `now`: a change younger than `FADE_MS`. */
-export function isGlowing(moments: ChangeMoments, now: number): boolean {
-  const fresh = (at: number) => now - at < FADE_MS;
-  for (const at of moments.neuron.values()) if (fresh(at)) return true;
-  for (const at of moments.synapse.values()) if (fresh(at)) return true;
-  return moments.moves.some(move => fresh(move.at));
+/** When the last blink of the moments ends: `BLINK_MS` after the newest change. */
+export function blinkEnd(moments: ChangeMoments): number {
+  let newest = Number.NEGATIVE_INFINITY;
+  for (const at of moments.neuron.values()) newest = Math.max(newest, at);
+  for (const synapse of moments.synapses) newest = Math.max(newest, synapse.at);
+  for (const move of moments.moves) newest = Math.max(newest, move.at);
+  return newest + BLINK_MS;
 }

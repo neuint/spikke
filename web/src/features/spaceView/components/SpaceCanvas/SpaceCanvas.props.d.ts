@@ -17,7 +17,7 @@ export type SpaceCanvasProps = {
   /** Indices of the neurons the selected neuron's synapses lead to. */
   targets: number[];
   onSelect: (index: number | null) => void;
-  /** When neurons and synapses last changed: what changed glows, fading over `FADE_MS`. */
+  /** When neurons and synapses last changed: what changed blinks for `BLINK_MS`. */
   moments?: ChangeMoments;
   /**
    * Told the neurons drawn one by one, as runs of consecutive indices, nearest to the centre of

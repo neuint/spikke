@@ -34,7 +34,7 @@ export function Player({
         <Button size="small" variant="bordered" onClick={player.step}>
           Step
         </Button>
-        <ButtonGroup>
+        <ButtonGroup className="buttons">
           {drawn.phases.map((phase, index) => (
             <Button
               key={index}

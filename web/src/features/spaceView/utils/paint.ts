@@ -1,16 +1,13 @@
-import type { ChangeMoments } from '@domain/change';
+import type { SynapseMoment } from '@domain/change';
 import { colors } from '@ds/tokens';
 import { type Drawing, DrawingKind, NEURON_RADIUS } from './drawing';
-import { brightness, type NeuronGlow } from './glow';
+import { isLit } from './glow';
 import { isInRanges, type NeuronRange, type ScenePoint } from './scene';
 
 const FULL_CIRCLE = Math.PI * 2;
 /** How strongly one dot of a cloud covers what is behind it: where many overlap it is dense. */
 const CLOUD_ALPHA = 0.07;
 const FIRING_RADIUS = 4.2;
-
-/** Glows are drawn in so many steps of brightness per colour, each one path. */
-const GLOW_BANDS = 4;
 
 /** Draws the neurons of a drawing: a haze for a cloud, a dot for each neuron otherwise. */
 export function paintDrawing(
@@ -64,70 +61,48 @@ function paintNeurons(
   context.fill(firing);
 }
 
-/** The glow of a neuron's own change: a dot a little wider than a neuron. */
-const NEURON_GLOW_RADIUS = NEURON_RADIUS + 0.8;
-/** The glow of a change of its synapses: a thin ring around that dot. */
-const SYNAPSE_GLOW_RADIUS = NEURON_RADIUS + 2.6;
+/** The mark of a neuron's own change: a dot a little wider than a neuron. */
+const GLOW_RADIUS = NEURON_RADIUS + 0.8;
 
-/**
- * A small mark on each neuron that changed, where it is, in a cloud too: a green dot for its
- * own change, a cyan ring for its synapses', both fading with their glow. The newest are drawn
- * last, on top.
- */
+/** A small green dot on each neuron that changed, where it is, in a cloud too: one path. */
 export function paintGlows(
   context: CanvasRenderingContext2D,
-  glows: NeuronGlow[],
+  glows: number[],
   place: (index: number) => ScenePoint | null,
 ) {
-  const kinds = [
-    { of: (glow: NeuronGlow) => glow.synapse, ring: true, colour: colors.highlight },
-    { of: (glow: NeuronGlow) => glow.neuron, ring: false, colour: colors.primary },
-  ];
-  context.lineWidth = 1.4;
-  for (const { of, ring, colour } of kinds) {
-    const bands = Array.from({ length: GLOW_BANDS }, () => new Path2D());
-    const radius = ring ? SYNAPSE_GLOW_RADIUS : NEURON_GLOW_RADIUS;
-    for (let at = glows.length - 1; at >= 0; at--) {
-      const glow = of(glows[at]);
-      const point = glow > 0 ? place(glows[at].index) : null;
-      if (!point) continue;
-      const band = bands[Math.min(GLOW_BANDS - 1, Math.floor(glow * GLOW_BANDS))];
-      band.moveTo(point.x + radius, point.y);
-      band.arc(point.x, point.y, radius, 0, FULL_CIRCLE);
-    }
-    bands.forEach((band, level) => {
-      context.globalAlpha = (level + 1) / GLOW_BANDS;
-      if (ring) {
-        context.strokeStyle = colour;
-        context.stroke(band);
-      } else {
-        context.fillStyle = colour;
-        context.fill(band);
-      }
-    });
+  const path = new Path2D();
+  for (const index of glows) {
+    const point = place(index);
+    if (!point) continue;
+    path.moveTo(point.x + GLOW_RADIUS, point.y);
+    path.arc(point.x, point.y, GLOW_RADIUS, 0, FULL_CIRCLE);
   }
-  context.globalAlpha = 1;
+  context.fillStyle = colors.primary;
+  context.fill(path);
 }
 
-/** A line from each synapse whose "to" changed to where it leads now, fading with its glow. */
-export function paintMoves(
+/**
+ * A line from each synapse that changed to where it leads now, in `colour`, while it blinks:
+ * one path.
+ */
+export function paintSynapses(
   context: CanvasRenderingContext2D,
-  moves: ChangeMoments['moves'],
+  synapses: readonly SynapseMoment[],
+  colour: string,
   place: (index: number) => ScenePoint | null,
   now: number,
 ) {
-  context.strokeStyle = colors.warning;
-  context.lineWidth = 1;
-  for (const move of moves) {
-    const glow = brightness(move.at, now);
-    const from = place(move.source);
-    const to = place(move.target);
-    if (glow <= 0 || !from || !to) continue;
-    context.globalAlpha = 0.8 * glow;
-    context.beginPath();
-    context.moveTo(from.x, from.y);
-    context.lineTo(to.x, to.y);
-    context.stroke();
+  const path = new Path2D();
+  for (const synapse of synapses) {
+    const from = isLit(synapse.at, now) ? place(synapse.source) : null;
+    const to = from ? place(synapse.target) : null;
+    if (!from || !to) continue;
+    path.moveTo(from.x, from.y);
+    path.lineTo(to.x, to.y);
   }
+  context.strokeStyle = colour;
+  context.lineWidth = 1;
+  context.globalAlpha = 0.8;
+  context.stroke(path);
   context.globalAlpha = 1;
 }

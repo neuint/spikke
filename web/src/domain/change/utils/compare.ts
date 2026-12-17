@@ -1,6 +1,6 @@
 import { COORDINATE_BYTES, EDGE_INFO_BYTES, edgeBytes, NODE_BYTES, readU16 } from '@domain/record';
 import { indexOf, isInside, type Position, type Sizes } from '@domain/space';
-import type { Move } from '../types';
+import type { Synapse } from '../types';
 
 /** The record byte of node info byte 0: byte 0 of a record is its version, which no tick writes. */
 const NODE_INFO_AT = 1;
@@ -38,10 +38,18 @@ export function changedNeurons(
   return changed;
 }
 
+/** Where the synapse record at `at` leads, or null when that is outside the space. */
+function targetOf(record: number[], at: number, sizes: Sizes): number | null {
+  const to: Position = sizes.map((_, dimension) =>
+    readU16(record, at + EDGE_TO_AT + COORDINATE_BYTES * dimension),
+  );
+  return isInside(sizes, to) ? indexOf(sizes, to) : null;
+}
+
 /**
- * What changed of the synapses between two reads: the source neurons of those that differ in
- * one of `infoBytes` (info bytes, 0 to 4), and, with `watchTo`, those whose `to` differs, with
- * the target they lead to now (none when it is outside the space). Both reads are synapse
+ * What changed of the synapses between two reads, each from its source to the target it leads
+ * to now (left out when that is outside the space): those that differ in one of `infoBytes`
+ * (info bytes, 0 to 4), and, with `watchTo`, those whose `to` differs. Both reads are synapse
  * records from the first synapse of neuron `first` of the network on.
  */
 export function changedSynapses(
@@ -52,24 +60,23 @@ export function changedSynapses(
   edgesPerNode: number,
   infoBytes: readonly number[],
   watchTo: boolean,
-): { sources: number[]; moves: Move[] } {
+): { synapses: Synapse[]; moves: Synapse[] } {
   const size = edgeBytes(sizes.length);
   const infoAt = size - EDGE_INFO_BYTES;
   const toBytes = Array.from({ length: COORDINATE_BYTES * sizes.length }, (_, byte) => byte);
-  const sources: number[] = [];
-  const moves: Move[] = [];
+  const synapses: Synapse[] = [];
+  const moves: Synapse[] = [];
   const records = sharedRecords(before, after, size);
   for (let record = 0; record < records; record++) {
     const at = record * size;
-    const source = first + Math.floor(record / edgesPerNode);
-    if (differs(before, after, at + infoAt, infoBytes) && sources.at(-1) !== source) {
-      sources.push(source);
-    }
-    if (!watchTo || !differs(before, after, at + EDGE_TO_AT, toBytes)) continue;
-    const to: Position = sizes.map((_, dimension) =>
-      readU16(after, at + EDGE_TO_AT + COORDINATE_BYTES * dimension),
-    );
-    if (isInside(sizes, to)) moves.push({ source, target: indexOf(sizes, to) });
+    const infoChanged = differs(before, after, at + infoAt, infoBytes);
+    const moved = watchTo && differs(before, after, at + EDGE_TO_AT, toBytes);
+    if (!infoChanged && !moved) continue;
+    const target = targetOf(after, at, sizes);
+    if (target === null) continue;
+    const synapse = { source: first + Math.floor(record / edgesPerNode), target };
+    if (infoChanged) synapses.push(synapse);
+    if (moved) moves.push(synapse);
   }
-  return { sources, moves };
+  return { synapses, moves };
 }
