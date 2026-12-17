@@ -350,18 +350,6 @@ export function Reference() {
               <>Use the build that made it.</>,
             ],
             [
-              <>`learn` is gone</>,
-              <>
-                The model declares a function named <Code>learn</Code>, from before{' '}
-                <Code>synapse</Code> returned what a synapse becomes.
-              </>,
-              <>
-                Return the synapse's new info, and where it leads, from <Code>synapse</Code> (
-                <Ref to="change" />
-                ).
-              </>,
-            ],
-            [
               <>CHANGES</>,
               <>
                 A model with <Code>fn change</Code> declares no <Code>CHANGES</Code>, or one that
@@ -498,16 +486,6 @@ export function Reference() {
                 Give every replica the same file; only a machine's own settings may differ (
                 <Ref to="netfile" />
                 ).
-              </>,
-            ],
-            [
-              <>--manifest is gone</>,
-              <>
-                A run is described by a network file now, which says what the manifest said and what
-                the network is.
-              </>,
-              <>
-                Write the network file and use <Code>spikke run NETWORK</Code>.
               </>,
             ],
             [

@@ -515,8 +515,7 @@ fn connect(info: NeuronInfo, output: u32, context: NeuronContext) -> Connection`
             </b>{' '}
             is a plain number, from 1 to 16, and only in a model with a <Code>change</Code>{' '}
             function: the host sizes the edit outbox by it. A model with one and not the other is
-            refused, and so is one with a function named <Code>learn</Code>, which is gone (
-            <Ref to="change" />
+            refused (<Ref to="change" />
             ).
           </li>
           <li>
@@ -706,13 +705,6 @@ fn change(info: NeuronInfo, output: u32, context: NeuronContext, k: u32) -> Syna
             <Code>dropped 3 edits to synapses that don't exist</Code>. A shard run alone drops the
             edits of synapses in the other shards, as it drops its signals to them, without counting
             them.
-          </li>
-          <li>
-            <b>
-              <Code>learn</Code> is gone.
-            </b>{' '}
-            A model that still declares it is refused: return the synapse's new info from{' '}
-            <Code>synapse</Code>.
           </li>
         </ul>
         <H3>The order rule</H3>

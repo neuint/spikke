@@ -20,6 +20,8 @@
 }
 html {
   scroll-behavior: smooth;
+  /* Scrolling only: no pinch or double-tap zoom on a phone (see useNoPinchZoom). */
+  touch-action: pan-x pan-y;
 }
 @media (prefers-reduced-motion: reduce) {
   html {
@@ -154,10 +156,26 @@ body {
   flex-wrap: wrap;
   gap: 8px;
 }
-/* A long name in the text (an environment variable, a path) breaks where it must on a phone. */
+/* A long name in the text (an environment variable, a path, a test) breaks where it must on a
+   phone, and so does a field's label, which the library keeps on one line. */
 @media (max-width: 760px) {
-  .main [data-variant="code"] {
+  .main [data-variant="code"],
+  .main p,
+  .main li {
     overflow-wrap: anywhere;
+  }
+  .main label,
+  .main .controls label {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+/* On a narrow screen the page itself never scrolls sideways: what is wider (a table, a picture)
+   scrolls in its own box. `clip`, unlike `hidden`, makes no scroll container of the body. */
+@media (max-width: 900px) {
+  html,
+  body {
+    overflow-x: clip;
   }
 }
 /* The library's tables keep every cell on one line and scroll sideways, which suits data; here

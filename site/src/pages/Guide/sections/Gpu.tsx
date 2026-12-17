@@ -394,10 +394,7 @@ if (invocation >= invocations) { return; }                   // padding: nothing
           <Code>shaders/model.wesl</Code> is the built-in model, and <Code>shaders/core/</Code>{' '}
           holds everything else the shader is made of. A module's path is its file's under{' '}
           <Code>shaders/</Code>: a model imports <Code>package::core::structs</Code> and{' '}
-          <Code>package::core::api</Code>. A file kept the hash of its model's source as if it read{' '}
-          <Code>package::</Code> for <Code>package::core::</Code>, so files created while the
-          framework was imported as <Code>package::structs</Code> still run with their model once
-          its imports name <Code>core</Code>.
+          <Code>package::core::api</Code>.
         </P>
         <DataTable
           head={[<>File</>, <>Holds</>]}

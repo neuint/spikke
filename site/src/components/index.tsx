@@ -21,8 +21,30 @@ type Tone = 'primary' | 'highlight' | 'secondary' | 'warning' | 'danger';
 export type NavGroup = { title: string; links: { id: string; label: string }[] };
 
 /** The page: a list of its sections on the left that follows the reader, the content beside it. */
+/**
+ * Keeps a phone from zooming the page. iOS Safari ignores the viewport's `user-scalable=no`, so a
+ * pinch is stopped here: Safari's own gesture events, and any touch move of two fingers or more.
+ */
+function useNoPinchZoom() {
+  useEffect(() => {
+    const stop = (event: Event) => event.preventDefault();
+    const stopPinch = (event: TouchEvent) => {
+      if (event.touches.length > 1) event.preventDefault();
+    };
+    document.addEventListener('gesturestart', stop);
+    document.addEventListener('gesturechange', stop);
+    document.addEventListener('touchmove', stopPinch, { passive: false });
+    return () => {
+      document.removeEventListener('gesturestart', stop);
+      document.removeEventListener('gesturechange', stop);
+      document.removeEventListener('touchmove', stopPinch);
+    };
+  }, []);
+}
+
 export function Page({ nav, children }: { nav: NavGroup[]; children: ReactNode }) {
   const [here, setHere] = useState(nav[0]?.links[0]?.id ?? '');
+  useNoPinchZoom();
   useEffect(() => {
     const seen = new IntersectionObserver(
       entries => {

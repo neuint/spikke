@@ -299,8 +299,8 @@ while (at != 0u) {
           barrier. The GPU's view is made again.
         </li>
         <li>
-          <b>No format change.</b> A compacted section is a valid version 9 section: between
-          compactions no hole is reused, and an older file reads the same.
+          <b>The same layout.</b> A compacted section is a section like any other: between
+          compactions no hole is reused.
         </li>
       </ul>
       <H3>The room, and a run that outgrows it</H3>
