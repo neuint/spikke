@@ -1173,3 +1173,98 @@ svg .cv-relay {
   stroke: rgb(var(--violet));
   stroke-width: 2;
 }
+
+/* A function's declaration (Signature): its parameters are buttons, and a click on one opens
+   what it is in a popup. The library has a one-line tooltip on hover and no popup, so this is the
+   site's own, in the library's colours. */
+.signature,
+.line {
+  color: rgb(var(--primary));
+  font: 13px / 1.7 var(--sui-font);
+}
+.signature-name {
+  font-weight: 700;
+}
+/* A declaration breaks between its parameters, never inside one. */
+.signature-part {
+  white-space: nowrap;
+}
+.signature-type {
+  color: var(--ink-soft);
+}
+.param {
+  margin: 0;
+  padding: 0 2px;
+  border: 0;
+  border-bottom: 1px dashed rgba(var(--highlight), 0.75);
+  background: none;
+  color: rgb(var(--highlight));
+  font: inherit;
+  cursor: pointer;
+}
+.param:hover,
+.param[aria-expanded="true"] {
+  background: rgba(var(--highlight), 0.18);
+}
+.param:focus-visible {
+  outline: 1px dashed rgb(var(--highlight));
+  outline-offset: 2px;
+}
+/* The popup is drawn in the body, outside the table that holds its parameter. */
+.param-popup {
+  position: absolute;
+  z-index: 40;
+  width: max-content;
+  max-width: min(400px, calc(100vw - 12px));
+  padding: 10px 12px;
+  border: 1px solid rgba(var(--highlight), 0.6);
+  background: var(--sui-surface);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.7);
+  color: var(--ink);
+  font: 13px / 1.55 var(--sui-font);
+}
+.param-popup-head {
+  color: rgb(var(--highlight));
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.param-popup-of {
+  margin-bottom: 6px;
+  color: var(--ink-soft);
+  font-size: 11px;
+}
+.param-popup p {
+  margin: 0;
+}
+/* Tables of functions keep the same two columns, so one group lines up with the next. */
+.functions table {
+  min-width: 660px;
+  table-layout: fixed;
+}
+.functions th:first-child {
+  width: 47%;
+}
+.functions.calls th:first-child {
+  width: 40%;
+}
+/* The lines of a step of the model example, each beside what it does and why. */
+.lines table {
+  min-width: 720px;
+  table-layout: fixed;
+}
+.lines th:first-child {
+  width: 34%;
+}
+.lines th:nth-child(2) {
+  width: 28%;
+}
+.line {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* The library sets a heading in capitals; a function's name in one keeps its own letters. */
+#example [data-variant="heading"] [data-variant="code"] {
+  text-transform: none;
+  letter-spacing: normal;
+}

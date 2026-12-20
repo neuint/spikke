@@ -550,7 +550,10 @@ cargo clippy --release --all-targets -- -D warnings
 Before calling work done: `cargo fmt`, `cargo clippy --release --all-targets -- -D warnings`
 clean, and `cargo test --release` passing. After a change to `rust/tests/cli.rs`, also
 `cd site && npm test && npm run build`, and commit `docs/` with it: the coverage catalogue and
-the page's links to the tests' lines follow the file.
+the page's links to the tests' lines follow the file. The same after a change to
+`rust/shaders/model.wesl`, to a function of `shaders/core/api.wesl` or `navigate.wesl`, or to
+the declaration of `change` or `connect`: the guide's function tables and its model example
+follow those files (see "Documentation site").
 
 Test-only environment hooks (for the integration tests; never set them in real runs):
 
@@ -868,10 +871,24 @@ the drawings the library has no part for (byte rows, bars, lanes), in the librar
   prefers-reduced-motion each shows its last frame.
 - `src/model/`: the rules the guide's calculators repeat, pure and tested: `space.ts` and
   `header.ts` (`rust/src/domain/format/`), `plan.ts` (`rust/src/domain/plan/`), `dispatch.ts`
-  (`rust/src/platform/gpu/`), `stitch.ts` (`web/src/domain/network`). Change them with the code they
-  repeat.
+  (`rust/src/platform/gpu/`), `stitch.ts` (`web/src/domain/network`), `neuron.ts` (`neuron` of
+  `rust/shaders/model.wesl`). Change them with the code they repeat.
 - `src/components/`: the page layout and the parts every section uses (`Section`, `Lab`, `Field`,
-  `Out`, `DataTable`, …).
+  `Out`, `DataTable`, …). `Signature.tsx` is a function's declaration whose parameters are
+  buttons: a click on one opens what it is in a popup, which is the site's own (the library has a
+  one-line tooltip on hover only) and is drawn in the page's body, since a table scrolls in a
+  box of its own. `FunctionTable` is a table of functions.
+- A function has a row of its own in every table of the guide, with its declaration as the
+  source has it; never put two functions in one row. The rows are data, not text in a section:
+  `src/pages/Guide/sections/functions/` holds `model.ts` (the functions a model declares),
+  `api.ts` (`shaders/core/api.wesl`) and `navigate.ts` (`shaders/core/navigate.wesl`), each
+  function with what it does and what every parameter is, as text in which backticks mark code.
+  `sections/example/steps.ts` is the built-in model cut into the steps of the guide's "A model,
+  step by step": the lines of each step, and for every line what it does and why. The test in
+  `src/pages/Guide/tests/` reads the shader files and fails when a function of `api.wesl` or
+  `navigate.wesl` has no row, when a declaration differs from the source, when the steps
+  together aren't `model.wesl` line for line, or when a line of a step isn't explained; so a
+  change to those files means changing the rows or the steps in the same commit.
 - `src/pages/Guide/`: the guide, the site's main page. `sections/` is the text, `labs/` the interactive
   blocks, one component each.
   The guide is the one detailed description of what is built: the READMEs are entry points

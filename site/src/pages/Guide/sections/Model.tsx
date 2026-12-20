@@ -1,4 +1,23 @@
-import { Code, DataTable, H3, Note, P, Pre, Section, Soft } from '../../../components';
+import {
+  Code,
+  DataTable,
+  FunctionTable,
+  H3,
+  Note,
+  P,
+  Pre,
+  Section,
+  Signature,
+} from '../../../components';
+import { Example } from './Example';
+import {
+  API_INCOMING,
+  API_NEURON_INFO,
+  API_RANDOM,
+  API_SPACE,
+  API_SYNAPSE_INFO,
+} from './functions/api';
+import { MODEL } from './functions/model';
 import { title } from './nav';
 import { Ref } from './Ref';
 import { Targets } from './Targets';
@@ -170,64 +189,72 @@ fn change(info: NeuronInfo, output: u32, context: NeuronContext, k: u32) -> Syna
 
 // optional: neurons that add synapses of their own
 fn connect(info: NeuronInfo, output: u32, context: NeuronContext) -> Connection`}</Pre>
-        <DataTable
-          head={[<>Function</>, <>Called</>, <>Returns</>]}
-          rows={[
-            [
-              <Code>initNeuron</Code>,
-              <>Once for every neuron, when the file is created.</>,
-              <>The neuron's 16 info bytes.</>,
-            ],
-            [
-              <Code>initSynapse</Code>,
-              <>Once for every synapse, when the file is created.</>,
-              <>The position of the neuron it leads to, and its 5 info bytes.</>,
-            ],
-            [
-              <Code>neuron</Code>,
-              <>In every tick, for every neuron, with its info and its inbox.</>,
-              <>The new info bytes and the output; 0 means "send nothing".</>,
-            ],
-            [
-              <Code>synapse</Code>,
-              <>
-                In every tick, for every synapse, also of a neuron whose output is 0. It is given
-                the synapse's info and context as they were when the tick began, its own neuron's{' '}
-                <i>new</i> info and that neuron's output.
-              </>,
-              <>
-                A <Code>SynapseResult</Code>: the signal it sends now (a channel and an amount added
-                to the next inbox of the neuron it led to), and its info bytes and the neuron it
-                leads to from the next tick on.
-              </>,
-            ],
-            [
-              <Code>change</Code>,
-              <>
-                Only in a model that declares it: in every tick, right after <Code>neuron</Code>,
-                for every neuron, <Code>CHANGES</Code> times (<Code>k</Code> = 0, 1, …), with the
-                neuron's new info and its output.
-              </>,
-              <>
-                A <Code>SynapseChange</Code>: an edit of any synapse of the network, or none (
-                <Ref to="change" />
-                ).
-              </>,
-            ],
-            [
-              <Code>connect</Code>,
-              <>
-                Only in a model that declares it: in every tick, right after <Code>change</Code>,
-                once for every neuron, with the neuron's new info and its output.
-              </>,
-              <>
-                A <Code>Connection</Code>: a new synapse from the neuron to any neuron, or none (
-                <Ref to="targets" />
-                ).
-              </>,
-            ],
-          ]}
-        />
+        <P>
+          Each function has a row of its own below, here and in every table of functions of this
+          guide. A parameter's name is a button: <b>click it to read what the parameter is</b>, and
+          click it again, or anywhere else, to put that away. <Ref to="example" named /> writes the
+          six lines above out for a real model, one line at a time, with the reason for each.
+        </P>
+        <div className="functions calls">
+          <DataTable
+            head={[<>Function</>, <>Called</>, <>Returns</>]}
+            rows={[
+              [
+                <Signature of={MODEL.initNeuron} />,
+                <>Once for every neuron, when the file is created.</>,
+                <>The neuron's 16 info bytes.</>,
+              ],
+              [
+                <Signature of={MODEL.initSynapse} />,
+                <>Once for every synapse, when the file is created.</>,
+                <>The position of the neuron it leads to, and its 5 info bytes.</>,
+              ],
+              [
+                <Signature of={MODEL.neuron} />,
+                <>In every tick, for every neuron, with its info and its inbox.</>,
+                <>The new info bytes and the output; 0 means "send nothing".</>,
+              ],
+              [
+                <Signature of={MODEL.synapse} />,
+                <>
+                  In every tick, for every synapse, also of a neuron whose output is 0. It is given
+                  the synapse's info and context as they were when the tick began, its own neuron's{' '}
+                  <i>new</i> info and that neuron's output.
+                </>,
+                <>
+                  A <Code>SynapseResult</Code>: the signal it sends now (a channel and an amount
+                  added to the next inbox of the neuron it led to), and its info bytes and the
+                  neuron it leads to from the next tick on.
+                </>,
+              ],
+              [
+                <Signature of={MODEL.change} />,
+                <>
+                  Only in a model that declares it: in every tick, right after <Code>neuron</Code>,
+                  for every neuron, <Code>CHANGES</Code> times (<Code>k</Code> = 0, 1, …), with the
+                  neuron's new info and its output.
+                </>,
+                <>
+                  A <Code>SynapseChange</Code>: an edit of any synapse of the network, or none (
+                  <Ref to="change" />
+                  ).
+                </>,
+              ],
+              [
+                <Signature of={MODEL.connect} />,
+                <>
+                  Only in a model that declares it: in every tick, right after <Code>change</Code>,
+                  once for every neuron, with the neuron's new info and its output.
+                </>,
+                <>
+                  A <Code>Connection</Code>: a new synapse from the neuron to any neuron, or none (
+                  <Ref to="targets" />
+                  ).
+                </>,
+              ],
+            ]}
+          />
+        </div>
         <H3>What a function is told</H3>
         <DataTable
           head={[<>Context field</>, <>Type</>, <>Holds</>]}
@@ -405,88 +432,32 @@ fn connect(info: NeuronInfo, output: u32, context: NeuronContext) -> Connection`
         <H3>
           What a model can call (<Code>shaders/core/api.wesl</Code>)
         </H3>
-        <DataTable
-          head={[<>Function</>, <>Does</>]}
-          rows={[
-            [
-              <Code>random(seed, salt) -&gt; u32</Code>,
-              <>
-                A number that looks random and depends only on its arguments. Pass the context's
-                seed, and a different salt for each number a function needs.
-              </>,
-            ],
-            [
-              <Code>randomPosition(seed, salt) -&gt; Position</Code>,
-              <>A position anywhere in the space, picked the same way.</>,
-            ],
-            [
-              <Code>getDimensionSize(d) -&gt; u32</Code>,
-              <>The size of dimension d of the space; 1 for a dimension the space doesn't have.</>,
-            ],
-            [
-              <>
-                <Code>getCoordinate(position, d)</Code>,{' '}
-                <Code>setCoordinate(&amp;position, d, value)</Code>
-              </>,
-              <>
-                Coordinate d of a position. A <Code>Position</Code> has a coordinate for each
-                dimension of the space the model runs in, so <Code>position[2]</Code> doesn't
-                compile in a sheet; through these two, a dimension the space doesn't have reads as 0
-                and isn't written, and one model runs in spaces of any number of dimensions.
-              </>,
-            ],
-            [
-              <>
-                <Code>getNeuronI32(info, at)</Code>, <Code>setNeuronI32(&amp;info, at, value)</Code>
-              </>,
-              <>
-                A little-endian 32-bit integer in info bytes at..at + 4 of a neuron, at any byte: it
-                may lie across two words.
-              </>,
-            ],
-            [
-              <>
-                <Code>getNeuronU8(info, at)</Code>, <Code>setNeuronU8(&amp;info, at, value)</Code>
-              </>,
-              <>One info byte of a neuron; the setter keeps the low 8 bits.</>,
-            ],
-            [
-              <>
-                <Code>getSynapseI16(info, at)</Code>,{' '}
-                <Code>setSynapseI16(&amp;info, at, value)</Code>
-              </>,
-              <>A little-endian signed 16-bit integer in info bytes at..at + 2 of a synapse.</>,
-            ],
-            [
-              <>
-                <Code>getSynapseU8(info, at)</Code>, <Code>setSynapseU8(&amp;info, at, value)</Code>
-              </>,
-              <>One info byte of a synapse.</>,
-            ],
-            [
-              <>
-                <Code>nextIncoming(at)</Code>, <Code>incomingSource(at)</Code>,{' '}
-                <Code>incomingIndex(at)</Code>
-              </>,
-              <>
-                Walk the list that starts at <Code>context.firstIncoming</Code>: the next entry (0
-                at the end), the neuron the synapse comes from, and which of its synapses it is (
-                <Code>NO_INDEX</Code> for one added by <Code>connect</Code>). In <Code>neuron</Code>
-                , <Code>change</Code> and <Code>connect</Code> (
-                <Ref to="targets" />
-                ).
-              </>,
-            ],
-            [
-              <Code>positionAfter(start, steps)</Code>,
-              <>
-                From <Code>navigate.wesl</Code>: the position <Code>steps</Code> neurons after{' '}
-                <Code>start</Code>, wrapping around the space (<Ref to="space" />
-                ).
-              </>,
-            ],
-          ]}
-        />
+        <P>
+          A model imports what it calls: <Code>import package::core::api::&#123;random&#125;;</Code>
+          . Every function is declared here as it is in the file; click a parameter to read what to
+          pass.
+        </P>
+        <FunctionTable title="Random numbers" functions={API_RANDOM}>
+          Numbers that look random and are the same on every machine, so a file created twice from
+          the same network id is the same file.
+        </FunctionTable>
+        <FunctionTable title="The space" functions={API_SPACE}>
+          Positions and their coordinates (<Ref to="space" />
+          ). <Code>positionAfter</Code> is in <Code>shaders/core/navigate.wesl</Code>: import it
+          from <Code>package::core::navigate</Code>.
+        </FunctionTable>
+        <FunctionTable title="A neuron's info bytes" functions={API_NEURON_INFO}>
+          A <Code>NeuronInfo</Code> is four words; these read and write a number at any of its 16
+          bytes. A word can be used as it is too: <Code>info[1]</Code> is the number in bytes 4..8.
+        </FunctionTable>
+        <FunctionTable title="A synapse's info bytes" functions={API_SYNAPSE_INFO}>
+          The same for the 5 bytes of a <Code>SynapseInfo</Code>.
+        </FunctionTable>
+        <FunctionTable title="The synapses that lead to a neuron" functions={API_INCOMING}>
+          In <Code>neuron</Code>, <Code>change</Code> and <Code>connect</Code>: a walk of the list
+          that starts at <Code>context.firstIncoming</Code> (<Ref to="targets" />
+          ).
+        </FunctionTable>
         <H3>The rules</H3>
         <ul>
           <li>
@@ -538,60 +509,12 @@ spikke net.bin --ticks 1000 --model my.wesl    # run it; another model is refuse
         <H3>The built-in model</H3>
         <P>
           <Code>shaders/model.wesl</Code> is a complete example: leaky integrate-and-fire neurons
-          wired at random, with one channel.
+          wired at random, with one channel. <Ref to="example" named /> writes it from an empty
+          file: what its records hold, and every line of its four functions with what the line does
+          and why it is there.
         </P>
-        <DataTable
-          head={[<>Bytes</>, <>Holds</>, <>Set when created</>]}
-          rows={[
-            [
-              <>Neuron info 0..4</>,
-              <>
-                The potential, an <Code>i32</Code>.
-              </>,
-              <>A random 0 to 63, so that neurons don't all fire in the same tick.</>,
-            ],
-            [<>Neuron info 4..8</>, <>The threshold.</>, <>64.</>],
-            [
-              <>Neuron info 8..12</>,
-              <>The drive: what the neuron gains in every tick by itself.</>,
-              <>A random 0 to 23.</>,
-            ],
-            [
-              <>Synapse info 0..2</>,
-              <>
-                The weight, an <Code>i16</Code>.
-              </>,
-              <>A random −8 to 23: mostly exciting, sometimes inhibiting.</>,
-            ],
-            [
-              <>Synapse "to"</>,
-              <>The neuron it leads to.</>,
-              <>Anywhere in the space, at random.</>,
-            ],
-          ]}
-        />
-        <P>
-          In a tick a quarter of the potential leaks away, the drive and the inbox are added, and at
-          the threshold the neuron fires: its output is 1 and its potential starts again from 0. A
-          firing neuron sends each synapse's weight on channel 0, and its synapses stay as they are:
-          the built-in model has no <Code>change</Code>, and its <Code>synapse</Code> returns what
-          it was given, so a tick writes no synapse. With a quarter leaking, the potential settles
-          at four times the drive, so about a third of the neurons fire without being sent anything
-          and keep the network active.
-        </P>
-        <Soft>
-          <Code>rust/tests/models/ring.wesl</Code> is a model whose results can be worked out by
-          hand (every neuron leads to the ones after it and sends in every tick), and{' '}
-          <Code>still.wesl</Code> one where a neuron only counts its ticks. <Code>hebb.wesl</Code>,{' '}
-          <Code>hop.wesl</Code> and <Code>nudge.wesl</Code> are worked out by hand too: synapses
-          that change their own info, a synapse that changes where it leads, and neurons that edit
-          synapses with <Code>change</Code> (<Ref to="change" />
-          ). <Code>incoming.wesl</Code> reads the lists of who leads to a neuron,{' '}
-          <Code>drift.wesl</Code> moves every synapse in every tick, and <Code>grow.wesl</Code> adds
-          a synapse to every neuron in every tick (<Ref to="targets" />
-          ). The tests use all of them.
-        </Soft>
       </Section>
+      <Example />
       <Section id="change" title={title('change')} tags={['model']}>
         <P>
           A synapse holds 5 info bytes and the position of the neuron it leads to. Both can change

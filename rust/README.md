@@ -59,7 +59,7 @@ spikke monitor [PATH…] [--port NUMBER] [--dev-origin URL]
 | Create a network | `spikke 64x64x16 3 g.bin` | [The space](https://neuint.github.io/spikke/#space), [Records](https://neuint.github.io/spikke/#records), [The file](https://neuint.github.io/spikke/#file) |
 | Run ticks of it, in place | `spikke g.bin --ticks 100` | [A tick](https://neuint.github.io/spikke/#tick), [Planning: tiers and chunks](https://neuint.github.io/spikke/#plan), [The four run flows](https://neuint.github.io/spikke/#flow) |
 | Know what happens to your file, and on Ctrl-C | | [Safety and Ctrl-C](https://neuint.github.io/spikke/#safety), [Every refusal](https://neuint.github.io/spikke/#errors) |
-| Use your own neurons and synapses | `--model my.wesl` | [Writing a model](https://neuint.github.io/spikke/#model) |
+| Use your own neurons and synapses | `--model my.wesl` | [Writing a model](https://neuint.github.io/spikke/#model), [A model, step by step](https://neuint.github.io/spikke/#example) |
 | Have several kinds of neuron and synapse, or change the new records | `--setup kinds.wesl` | [Versions and set-up files](https://neuint.github.io/spikke/#setup) |
 | Feed signals in, record the neurons | `--input in.txt --record out.rec` | [Signals in, records out](https://neuint.github.io/spikke/#feeds) |
 | Split a network into equal parts | `--shard 0/2`, `--network ID` | [Shards and networks](https://neuint.github.io/spikke/#shards) |

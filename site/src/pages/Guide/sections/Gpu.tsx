@@ -1,8 +1,25 @@
-import { Code, DataTable, H3, More, Note, P, Pre, Section } from '../../../components';
+import {
+  Code,
+  DataTable,
+  FunctionTable,
+  H3,
+  More,
+  Note,
+  P,
+  Pre,
+  Section,
+} from '../../../components';
 import { ByteLab } from '../labs/ByteLab';
 import { DispatchLab } from '../labs/DispatchLab';
 import { ShaderLab } from '../labs/ShaderLab';
 import { WordsLab } from '../labs/WordsLab';
+import {
+  NAVIGATE_BYTES,
+  NAVIGATE_LISTS,
+  NAVIGATE_NEURONS,
+  NAVIGATE_SPACE,
+  NAVIGATE_SYNAPSES,
+} from './functions/navigate';
 import { title } from './nav';
 import { Ref } from './Ref';
 
@@ -645,95 +662,31 @@ fn tick(@builtin(global_invocation_id) gid: vec3<u32>,
         <H3>
           The helpers in <Code>navigate.wesl</Code>
         </H3>
-        <DataTable
-          head={[<>Helper</>, <>What it does</>]}
-          rows={[
-            [
-              <>
-                <Code>getNodesByte</Code>, <Code>getEdgesByte</Code>
-              </>,
-              <>One byte out of the word it is in.</>,
-            ],
-            [
-              <>
-                <Code>setNodesByte</Code>, <Code>setEdgesByte</Code>
-              </>,
-              <>
-                Read the word, replace 8 bits (<Code>withByte</Code>), write it. The caller must own
-                the word.
-              </>,
-            ],
-            [
-              <>
-                <Code>getNodesU32</Code>, <Code>getEdgesU32</Code>, <Code>setNodesU32</Code>,{' '}
-                <Code>setEdgesU32</Code>
-              </>,
-              <>
-                Four bytes at any byte, as one little-endian number: one word, or parts of two. The
-                setters keep the other bytes of those words, which the caller must own.
-              </>,
-            ],
-            [
-              <>
-                <Code>getNeuronVersion</Code>, <Code>setNeuronVersion</Code>,{' '}
-                <Code>getNeuronInfo</Code>, <Code>setNeuronInfo</Code>
-              </>,
-              <>
-                Fields of chunk-local neuron <Code>n</Code>; the info as four words.
-              </>,
-            ],
-            [
-              <Code>getNeuronPosition(n)</Code>,
-              <>
-                <Code>positionAfter(firstPosition, n)</Code>: the position is computed, never read.
-              </>,
-            ],
-            [
-              <>
-                <Code>getSynapseIndex(n, i)</Code>, <Code>getSynapseNeuron(s)</Code>,{' '}
-                <Code>getSynapseFrom(s)</Code>
-              </>,
-              <>From a neuron to its synapses and back; "from" is computed.</>,
-            ],
-            [
-              <>
-                <Code>getSynapseVersion</Code>, <Code>setSynapseVersion</Code>, the "to" and info
-                readers and setters
-              </>,
-              <>
-                Fields of synapse <Code>s</Code>; the info as two words, of which the second holds
-                only the fifth byte.
-              </>,
-            ],
-            [
-              <Code>positionAfter(start, steps)</Code>,
-              <>
-                Odometer addition with carries (<Ref to="space" />
-                ).
-              </>,
-            ],
-            [
-              <Code>isAtOrBefore(a, b)</Code>,
-              <>Compares two positions in neuron order: the highest dimension decides first.</>,
-            ],
-            [
-              <Code>getNeuronIndex(position)</Code>,
-              <>The index in the whole network of the neuron at a position.</>,
-            ],
-            [
-              <Code>getLocalNeuronIndex(position)</Code>,
-              <>
-                The chunk-local index of the neuron at a position, or <Code>NOT_IN_CHUNK</Code>.
-              </>,
-            ],
-            [
-              <Code>getShardNeuronIndex(position)</Code>,
-              <>
-                Its index in the file, which is where its inbox is, or <Code>NOT_IN_SHARD</Code>.
-              </>,
-            ],
-          ]}
-        />
+        <P>
+          Every function of the file, each in a row of its own; click a parameter to read what it
+          is. A model calls none of them but <Code>positionAfter</Code>: its own helpers are in{' '}
+          <Ref to="model" />.
+        </P>
+        <FunctionTable title="Bytes in words" functions={NAVIGATE_BYTES}>
+          The neuron buffer (<Code>nodes</Code>) and the synapse buffer (<Code>edges</Code>) are
+          arrays of 32-bit words that hold records of 17 and <Code>6 + 2·D</Code> bytes, so a byte
+          is a part of a word and a number may lie across two (<Ref to="words" />
+          ).
+        </FunctionTable>
+        <FunctionTable title="Neuron records" functions={NAVIGATE_NEURONS}>
+          The fields of a neuron of the chunk, by its number in the chunk.
+        </FunctionTable>
+        <FunctionTable title="Synapse records" functions={NAVIGATE_SYNAPSES}>
+          From a neuron to its synapses and back, and the fields of a synapse of the chunk.
+        </FunctionTable>
+        <FunctionTable title="The lists of who leads to a neuron" functions={NAVIGATE_LISTS}>
+          Reads of the view of the chunk's lists (<Ref to="targets" />
+          ). The model's walk of a list, in <Code>api.wesl</Code>, is made of them.
+        </FunctionTable>
+        <FunctionTable title="The space" functions={NAVIGATE_SPACE}>
+          Positions, their order and their indices (<Ref to="space" />
+          ).
+        </FunctionTable>
         <More title="Things WGSL and the backends make you do">
           <ul>
             <li>

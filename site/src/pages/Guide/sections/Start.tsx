@@ -40,8 +40,8 @@ export function Start() {
             [
               <>Understand what happens in one step, and write your own neurons</>,
               <>
-                <Ref to="tick" named />, <Ref to="model" named />, <Ref to="change" named />,{' '}
-                <Ref to="targets" named />
+                <Ref to="tick" named />, <Ref to="model" named />, <Ref to="example" named />,{' '}
+                <Ref to="change" named />, <Ref to="targets" named />
               </>,
             ],
             [

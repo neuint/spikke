@@ -1,5 +1,6 @@
 import { dispatch } from './dispatch';
 import { encodeHeader, HEADER_FIELDS } from './header';
+import { neuronRun, neuronTick } from './neuron';
 import {
   CONNECT_HOST_BYTES,
   CONNECT_LIST_BYTES,
@@ -825,5 +826,37 @@ describe('synapseTarget', () => {
     whole.compact();
     expect(whole.bytes).toEqual(targets.view(0, 5));
     expect(whole.holesBytes()).toBe(0);
+  });
+});
+
+describe('neuron', () => {
+  it('leaks a quarter, adds the drive and what arrived', () => {
+    expect(neuronTick(40, 64, 10, 0)).toEqual({ potential: 40, fired: false });
+    expect(neuronTick(40, 64, 10, 13)).toEqual({ potential: 53, fired: false });
+    expect(neuronTick(7, 64, 0, 0)).toEqual({ potential: 6, fired: false });
+  });
+
+  it('fires at the threshold and starts again from 0', () => {
+    expect(neuronTick(40, 64, 10, 24)).toEqual({ potential: 0, fired: true });
+    expect(neuronTick(40, 64, 10, 23)).toEqual({ potential: 63, fired: false });
+  });
+
+  it('divides towards zero, as the shader does, below 0 too', () => {
+    expect(neuronTick(-7, 64, 0, 0)).toEqual({ potential: -6, fired: false });
+    expect(neuronTick(-40, 64, 10, 0)).toEqual({ potential: -20, fired: false });
+  });
+
+  it('settles at four times the drive when nothing arrives', () => {
+    for (const drive of [0, 1, 7, 15]) {
+      const run = neuronRun(0, 64, drive, 0, 200);
+      expect(run[199]).toEqual({ potential: 4 * drive, fired: false });
+      expect(run.some(tick => tick.fired)).toBe(false);
+    }
+  });
+
+  it('fires by itself exactly when its drive is 16 or more: 8 of the 24 drives', () => {
+    const alone = (drive: number) => neuronRun(0, 64, drive, 0, 200).some(tick => tick.fired);
+    const firing = Array.from({ length: 24 }, (_, drive) => drive).filter(alone);
+    expect(firing).toEqual([16, 17, 18, 19, 20, 21, 22, 23]);
   });
 });

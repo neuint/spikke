@@ -12,6 +12,10 @@ import {
   Table,
   Text,
 } from '../ds';
+import { type FunctionDoc, Signature, withCode } from './Signature';
+
+export type { Declaration, FunctionDoc, Param } from './Signature';
+export { Signature, withCode } from './Signature';
 
 // The parts every page of the site is put together from. All of them are components of the
 // design system, arranged; only the drawings in `site.css` are the site's own.
@@ -212,6 +216,34 @@ export function DataTable({
         }))}
         data={data}
         rowKey={row => row.key}
+      />
+    </div>
+  );
+}
+
+/**
+ * Functions, each in a row of its own: its declaration, whose parameters open what they are, and
+ * what it does. `title` names the group, and the children say more about it.
+ */
+export function FunctionTable({
+  title,
+  functions,
+  children,
+}: {
+  title?: string;
+  functions: FunctionDoc[];
+  children?: ReactNode;
+}) {
+  return (
+    <div className="functions">
+      {title && (
+        <P>
+          <b>{title}.</b> {children}
+        </P>
+      )}
+      <DataTable
+        head={[<>Function</>, <>Does</>]}
+        rows={functions.map(fn => [<Signature of={fn} />, withCode(fn.does)])}
       />
     </div>
   );

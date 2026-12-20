@@ -35,6 +35,7 @@ const GROUPS: Group[] = [
     sections: [
       ['tick', 'A tick: signals and inboxes'],
       ['model', 'Writing a model'],
+      ['example', 'A model, step by step'],
       ['change', 'Synapses that change'],
       ['targets', 'Synapse targets: who leads to a neuron'],
       ['setup', 'Versions and set-up files'],
