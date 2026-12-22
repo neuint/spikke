@@ -12,8 +12,10 @@ import {
   Table,
   Text,
 } from '../ds';
+import { highlight, type Language } from './highlight';
 import { type FunctionDoc, Signature, withCode } from './Signature';
 
+export type { Language } from './highlight';
 export type { Declaration, FunctionDoc, Param } from './Signature';
 export { Signature, withCode } from './Signature';
 
@@ -153,12 +155,34 @@ export function Code({ children }: { children: ReactNode }) {
   );
 }
 
-/** A block of code or of program output. */
-export function Pre({ children }: { children: string }) {
+/**
+ * `code` in the colours of `lang` (`highlight.ts`): its comments, keywords, types, names and
+ * numbers. A piece's key is where it starts in the code.
+ */
+export function Highlight({ code, lang }: { code: string; lang: Language }) {
+  let at = 0;
+  return highlight(code, lang).map(token => {
+    const start = at;
+    at += token.text.length;
+    return token.kind ? (
+      <span key={start} className={`tok-${token.kind}`}>
+        {token.text}
+      </span>
+    ) : (
+      token.text
+    );
+  });
+}
+
+/**
+ * A block of code, in the colours of its language `lang`, or of what a program printed, which
+ * has none and is left as it is.
+ */
+export function Pre({ children, lang }: { children: string; lang?: Language }) {
   return (
     <div className="pre">
       <Block>
-        <pre>{children}</pre>
+        <pre>{lang ? <Highlight code={children} lang={lang} /> : children}</pre>
       </Block>
     </div>
   );

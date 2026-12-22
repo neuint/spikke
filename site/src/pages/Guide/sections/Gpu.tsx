@@ -382,7 +382,7 @@ export function Gpu() {
           <Code>Gpu::dispatch</Code> spreads them over a 2D grid of <Code>x × y</Code> workgroups.
           The shader turns its 2D id back into one number:
         </P>
-        <Pre>{`let invocation = gid.x + gid.y * groups.x * WORKGROUP_SIZE;   // the flat index
+        <Pre lang="wesl">{`let invocation = gid.x + gid.y * groups.x * WORKGROUP_SIZE;   // the flat index
 if (invocation >= invocations) { return; }                   // padding: nothing to do`}</Pre>
         <P>
           The grid may hold up to one row of extra workgroups, and the last workgroup extra
@@ -495,7 +495,7 @@ if (invocation >= invocations) { return; }                   // padding: nothing
             ],
           ]}
         />
-        <Pre>{`@compute @workgroup_size(WORKGROUP_SIZE)
+        <Pre lang="wesl">{`@compute @workgroup_size(WORKGROUP_SIZE)
 fn tick(@builtin(global_invocation_id) gid: vec3<u32>,
         @builtin(num_workgroups) groups: vec3<u32>) {
     let invocation  = gid.x + gid.y * groups.x * WORKGROUP_SIZE;

@@ -278,10 +278,10 @@ press Ctrl-C to stop`}</Pre>
           <b>both ends prove a key</b> and each accepts only the keys it was told about. There is no
           central server and no certificate authority.
         </P>
-        <Pre>{`spikke key new fra.key      # once per machine; prints its public key: ed25519:37de…
-cat peers.txt               # the OTHER machines, one per line: NAME ADDRESS KEY
+        <Pre lang="shell">{`$ spikke key new fra.key    # once per machine; prints its public key: ed25519:37de…
+$ cat peers.txt             # the OTHER machines, one per line: NAME ADDRESS KEY
 iad  iad.example.net:7701  ed25519:7e46…
-spikke monitor net.0of2.bin --identity fra.key --listen 0.0.0.0:7701 --peers peers.txt --name fra`}</Pre>
+$ spikke monitor net.0of2.bin --identity fra.key --listen 0.0.0.0:7701 --peers peers.txt --name fra`}</Pre>
         <LinkLab />
         <H3>The rules, exactly</H3>
         <ul>

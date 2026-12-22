@@ -2,6 +2,7 @@ import {
   Code,
   DataTable,
   H3,
+  Highlight,
   Note,
   P,
   Pre,
@@ -32,7 +33,7 @@ const SOURCE = 'https://github.com/neuint/spikke/blob/main/rust/shaders/model.we
 function Lines({ step }: { step: Step }) {
   return (
     <>
-      <Pre>{step.code}</Pre>
+      <Pre lang="wesl">{step.code}</Pre>
       <div className="lines">
         <DataTable
           head={[<>The line</>, <>What it does</>, <>Why</>]}
@@ -40,7 +41,9 @@ function Lines({ step }: { step: Step }) {
             step.declares && index === 0 ? (
               <Signature of={MODEL[step.declares]} />
             ) : (
-              <code className="line">{line.show ?? line.code}</code>
+              <code className="line">
+                <Highlight code={line.show ?? line.code} lang="wesl" />
+              </code>
             ),
             withCode(line.does),
             withCode(line.why),
@@ -229,7 +232,7 @@ export function Example() {
         Steps 3 to 9, in that order, are the whole file. Saved as <Code>my.wesl</Code>, it creates a
         network and runs it:
       </P>
-      <Pre>{`spikke 64x64x16 8 net.bin --model my.wesl      # create: initNeuron and initSynapse, once each
+      <Pre lang="shell">{`spikke 64x64x16 8 net.bin --model my.wesl      # create: initNeuron and initSynapse, once each
 spikke net.bin --ticks 100 --model my.wesl     # run: neuron and synapse, 100 times each
 spikke monitor net.bin                         # look at the potentials in a browser`}</Pre>
       <ul>

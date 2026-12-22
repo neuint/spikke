@@ -166,7 +166,7 @@ tick count 1 → 2   B reads 5`}</Pre>
           ). Given all the parts of a network it prints what the whole network in one file gives. It
           is the way to check that two runs, two tiers or two machines agree, and it only reads.
         </P>
-        <Pre>{`$ spikke digest net.0of2.bin net.1of2.bin
+        <Pre lang="shell">{`$ spikke digest net.0of2.bin net.1of2.bin
 network 0000000000000abc at tick 200: 5d0c…e1        (64 hex digits)`}</Pre>
       </Section>
       <Section id="model" title={title('model')} tags={['model']}>
@@ -177,7 +177,7 @@ network 0000000000000abc at tick 200: 5d0c…e1        (64 hex digits)`}</Pre>
           built in; <Code>--model FILE</Code> uses yours. A whole small one, with the commands that
           run it, is in the <Ref to="quick" named />.
         </P>
-        <Pre>{`const CHANNELS: u32 = 1u;                 // inbox values per neuron, 1 to 16
+        <Pre lang="wesl">{`const CHANNELS: u32 = 1u;                 // inbox values per neuron, 1 to 16
 
 fn initNeuron(context: NeuronContext) -> NeuronInfo
 fn initSynapse(context: SynapseContext) -> SynapseInit
@@ -505,7 +505,7 @@ fn connect(info: NeuronInfo, output: u32, context: NeuronContext) -> Connection`
             its version byte.
           </li>
         </ul>
-        <Pre>{`spikke 64x64x16 8 net.bin --model my.wesl      # create with your model
+        <Pre lang="shell">{`spikke 64x64x16 8 net.bin --model my.wesl      # create with your model
 spikke net.bin --ticks 1000 --model my.wesl    # run it; another model is refused`}</Pre>
         <H3>The built-in model</H3>
         <P>
@@ -525,7 +525,7 @@ spikke net.bin --ticks 1000 --model my.wesl    # run it; another model is refuse
           ).
         </P>
         <H3>A synapse that changes itself</H3>
-        <Pre>{`// A synapse whose neuron fired sends its weight and gets one heavier, up to 255.
+        <Pre lang="wesl">{`// A synapse whose neuron fired sends its weight and gets one heavier, up to 255.
 fn synapse(info: SynapseInfo, neuron: NeuronInfo, output: u32, context: SynapseContext) -> SynapseResult {
     var next = info;
     var amount = 0;
@@ -559,7 +559,7 @@ fn synapse(info: SynapseInfo, neuron: NeuronInfo, output: u32, context: SynapseC
           </li>
         </ul>
         <H3>Neurons that edit synapses</H3>
-        <Pre>{`const CHANGES: u32 = 1u;
+        <Pre lang="wesl">{`const CHANGES: u32 = 1u;
 
 // A neuron that fires turns synapse 0 of its neighbour along dimension 0 towards itself.
 fn change(info: NeuronInfo, output: u32, context: NeuronContext, k: u32) -> SynapseChange {
@@ -764,7 +764,7 @@ fn change(info: NeuronInfo, output: u32, context: NeuronContext, k: u32) -> Syna
           <Code>initSynapse</Code> and the file: it is given every new record and returns the record
           the file gets. It is a WESL file with one or both of these functions:
         </P>
-        <Pre>{`fn setupNeuron(neuron: Neuron, context: NeuronContext) -> Neuron
+        <Pre lang="wesl">{`fn setupNeuron(neuron: Neuron, context: NeuronContext) -> Neuron
 fn setupSynapse(synapse: Synapse, context: SynapseContext) -> Synapse`}</Pre>
         <P>
           <Code>Neuron</Code> and <Code>Synapse</Code> hold a <Code>version</Code> and the{' '}
@@ -772,9 +772,9 @@ fn setupSynapse(synapse: Synapse, context: SynapseContext) -> Synapse`}</Pre>
           with <Code>--setup FILE</Code>; several are applied in the order given, each to what the
           one before returned:
         </P>
-        <Pre>{`spikke 64x64x16 8 net.bin --model my.wesl --setup kinds.wesl --setup inputs.wesl
+        <Pre lang="shell">{`spikke 64x64x16 8 net.bin --model my.wesl --setup kinds.wesl --setup inputs.wesl
 spikke net.bin --ticks 1000 --model my.wesl      # a run needs the model only`}</Pre>
-        <Pre>{`// kinds.wesl: every fifth neuron along dimension 0 is of kind 2, the others of kind 1,
+        <Pre lang="wesl">{`// kinds.wesl: every fifth neuron along dimension 0 is of kind 2, the others of kind 1,
 // and the synapses of a kind-2 neuron start with a negative weight.
 import package::core::structs::{Neuron, NeuronContext, Synapse, SynapseContext};
 import package::core::api::{getCoordinate, getSynapseI16, setSynapseI16};

@@ -186,7 +186,7 @@ export function Targets() {
       <H3>
         <Code>connect</Code>: synapses added during a run
       </H3>
-      <Pre>{`// optional: neurons that add synapses of their own
+      <Pre lang="wesl">{`// optional: neurons that add synapses of their own
 fn connect(info: NeuronInfo, output: u32, context: NeuronContext) -> Connection
 
 // A neuron that fires asks for a synapse to its neighbour along dimension 0.
@@ -233,7 +233,7 @@ fn connect(info: NeuronInfo, output: u32, context: NeuronContext) -> Connection 
         </li>
       </ul>
       <H3>What a model reads</H3>
-      <Pre>{`// In neuron, change or connect: walk the synapses that lead to this neuron.
+      <Pre lang="wesl">{`// In neuron, change or connect: walk the synapses that lead to this neuron.
 var at = context.firstIncoming;               // 0: no synapse leads here
 var count = 0u;
 var sum = 0u;

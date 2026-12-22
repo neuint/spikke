@@ -420,7 +420,7 @@ export function Data() {
           ]}
         />
         <ShardLab />
-        <Pre>{`# with flags: two equal halves
+        <Pre lang="shell">{`# with flags: two equal halves
 spikke 64x64x16 3 net.0of2.bin --shard 0/2                    # prints: network 5eed…
 spikke 64x64x16 3 net.1of2.bin --shard 1/2 --network 5eed…    # the other half, here or on another machine
 spikke net.0of2.bin net.1of2.bin --ticks 100                  # run both parts together
@@ -454,7 +454,7 @@ spikke create net.yaml --shard 1     # or only one, on the machine that will run
           live signals (<Ref to="socket" />
           ).
         </P>
-        <Pre>{`network: 5f3a9c0e11d2b7a4    # optional: the network's id, up to 16 hex digits
+        <Pre lang="yaml">{`network: 5f3a9c0e11d2b7a4    # optional: the network's id, up to 16 hex digits
 space: 64x64x16              # as SPACE on the command line
 edges: 3                     # as EDGES: synapses of every neuron
 model: lif.wesl              # optional: the model; the built-in one if left out
@@ -547,7 +547,7 @@ replicas:                    # not needed to create; required to run and sync
           the headers, the id votes are signed for, and the id a replica's file must have.
         </P>
         <H3>The commands</H3>
-        <Pre>{`spikke create net.yaml                         # the file of every shard, beside net.yaml
+        <Pre lang="shell">{`spikke create net.yaml                         # the file of every shard, beside net.yaml
 spikke create net.yaml --shard 1               # only shard 1
 spikke create net.yaml --replica 1a            # the shard of replica 1a, where its entry says
 spikke run net.yaml --shard 1 --ticks 1000     # run this machine's replica of shard 1

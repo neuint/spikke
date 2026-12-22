@@ -23,7 +23,7 @@ export function Start() {
           build spikke, write a model, create a network, run it, look at what it did.
         </P>
         <H3>Step 1 · Build spikke</H3>
-        <Pre>{`git clone https://github.com/neuint/spikke
+        <Pre lang="shell">{`git clone https://github.com/neuint/spikke
 cd spikke/rust
 cargo build --release
 ./target/release/spikke info      # the GPUs it can use`}</Pre>
@@ -39,7 +39,7 @@ cargo build --release
           ring, each leads to the next, and one pulse goes around. Save it as{' '}
           <Code>pulse.wesl</Code>:
         </P>
-        <Pre>{PULSE}</Pre>
+        <Pre lang="wesl">{PULSE}</Pre>
         <P>
           Every model has these four functions. The first two run once, when the network is created;
           the other two run in every tick.
@@ -83,7 +83,7 @@ cargo build --release
           saving anything.
         </Soft>
         <H3>Step 3 · Create a network</H3>
-        <Pre>{`./target/release/spikke 8 1 ring.bin --model pulse.wesl`}</Pre>
+        <Pre lang="shell">{`./target/release/spikke 8 1 ring.bin --model pulse.wesl`}</Pre>
         <P>
           <Code>8</Code> is the space: a line of 8 neurons (<Code>64x64x16</Code> would be a grid of
           65 536). <Code>1</Code> is the number of synapses of every neuron, and{' '}
@@ -103,7 +103,7 @@ done: ring.bin written in 1.2s, all 8 nodes created (GPU time 0.0s)`}</Pre>
           where it quotes code.
         </Soft>
         <H3>Step 4 · Run it</H3>
-        <Pre>{`./target/release/spikke ring.bin --ticks 12 --model pulse.wesl --record-outputs fired.rec`}</Pre>
+        <Pre lang="shell">{`./target/release/spikke ring.bin --ticks 12 --model pulse.wesl --record-outputs fired.rec`}</Pre>
         <P>
           That is a whole run: this one process computes 12 ticks on the GPU and writes the result
           back into <Code>ring.bin</Code>. Nothing listens and nothing else has to be running.{' '}
@@ -132,14 +132,14 @@ done: ring.bin overwritten in 0.1s: 12 ticks, now at tick 12, all 8 nodes proces
           <Ref to="feeds" />
           ). Printed 8 numbers to a row, a row is a tick and a column a neuron:
         </P>
-        <Pre>{`hexdump -s 48 -v -e '8/4 "%u " "\\n"' fired.rec`}</Pre>
+        <Pre lang="shell">{`hexdump -s 48 -v -e '8/4 "%u " "\\n"' fired.rec`}</Pre>
         <Pre>{FIRED}</Pre>
         <P>
           The pulse goes around the ring, one neuron a tick, and starts its second round in tick 9.
           The network itself is in <Code>ring.bin</Code>, at tick 12. The file is its whole state,
           so the next run goes on from there:
         </P>
-        <Pre>{`./target/release/spikke ring.bin --ticks 4 --model pulse.wesl   # 4 ticks more, from tick 12
+        <Pre lang="shell">{`./target/release/spikke ring.bin --ticks 4 --model pulse.wesl   # 4 ticks more, from tick 12
 ./target/release/spikke digest ring.bin                         # the tick and a hash of the state
 ./target/release/spikke monitor ring.bin                        # the neurons and their bytes, in a browser`}</Pre>
         <Soft>
@@ -152,7 +152,7 @@ done: ring.bin overwritten in 0.1s: 12 ticks, now at tick 12, all 8 nodes proces
           The same two commands make and run a network of any size. Without <Code>--model</Code>{' '}
           spikke uses its built-in model, leaky integrate-and-fire neurons wired at random:
         </P>
-        <Pre>{`./target/release/spikke 64x64x16 3 g.bin     # 65 536 neurons in a 64 × 64 × 16 space, 3 synapses each
+        <Pre lang="shell">{`./target/release/spikke 64x64x16 3 g.bin     # 65 536 neurons in a 64 × 64 × 16 space, 3 synapses each
 ./target/release/spikke g.bin --ticks 100    # 100 ticks, in place
 ./target/release/spikke monitor g.bin        # look at it in a browser (prints a link)`}</Pre>
         <P>
@@ -172,10 +172,10 @@ done: ring.bin overwritten in 0.1s: 12 ticks, now at tick 12, all 8 nodes proces
           A <b>network file</b> says in one place what the options said (<Ref to="netfile" />
           ). Save these three lines as <Code>net.yaml</Code> beside the model:
         </P>
-        <Pre>{`space: 8
+        <Pre lang="yaml">{`space: 8
 edges: 1
 model: pulse.wesl`}</Pre>
-        <Pre>{`./target/release/spikke create net.yaml           # makes net.bin beside it
+        <Pre lang="shell">{`./target/release/spikke create net.yaml           # makes net.bin beside it
 ./target/release/spikke run net.yaml --ticks 12   # runs it, in this one process`}</Pre>
         <P>
           A network file that lists no replicas is still a run of one process on this machine,

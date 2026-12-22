@@ -1258,8 +1258,10 @@ svg .cv-relay {
 .lines th:nth-child(2) {
   width: 28%;
 }
+/* A line of code in a table: in the ink and the colours of the block above it. */
 .line {
   display: block;
+  color: var(--ink);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -1267,4 +1269,27 @@ svg .cv-relay {
 #example [data-variant="heading"] [data-variant="code"] {
   text-transform: none;
   letter-spacing: normal;
+}
+
+/* Code in colour: the pieces `components/highlight.ts` finds, each in one of the palette's. What
+   a program printed has no pieces and keeps the ink. */
+.tok-comment {
+  color: var(--ink-soft);
+}
+.tok-keyword {
+  color: rgb(var(--violet));
+}
+.tok-type,
+.tok-option,
+.tok-key {
+  color: rgb(var(--highlight));
+}
+.tok-function,
+.tok-command {
+  color: rgb(var(--primary));
+}
+.tok-constant,
+.tok-number,
+.tok-string {
+  color: rgb(var(--warning));
 }

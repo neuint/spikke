@@ -288,7 +288,7 @@ export function Run() {
           <Code>--input FILE</Code>: signals from outside
         </H3>
         <P>The file is text, one signal per line:</P>
-        <Pre>{`# TICK NODE CHANNEL AMOUNT
+        <Pre lang="data">{`# TICK NODE CHANNEL AMOUNT
 0 5 0 100       # node 5 reads 100 more on channel 0 in the first tick of a new file
 2 700 0 -9`}</Pre>
         <DataTable
@@ -475,7 +475,7 @@ export function Run() {
           process. The result is byte for byte what the whole network in one file gives; a test
           holds that.
         </P>
-        <Pre>{`spikke net.0of2.bin net.1of2.bin --ticks 100`}</Pre>
+        <Pre lang="shell">{`spikke net.0of2.bin net.1of2.bin --ticks 100`}</Pre>
         <ol>
           <li>
             <b>Every part runs the tick.</b> A synapse that leads to a neuron of its own part adds
@@ -577,13 +577,13 @@ export function Run() {
           <Code>spikke p0.bin p1.bin …</Code> does (<Ref to="together" />
           ), with the socket open.
         </P>
-        <Pre>{`space: 64x64x16
+        <Pre lang="yaml">{`space: 64x64x16
 edges: 3
 shards: 2
 inputs: [0..64, 100]          # a run FIRST..END (END not included), an index, or a list
 outputs: [65000..65536, 7]    # in this order in every frame
 socket: 127.0.0.1:9100        # this default if left out; port 0 takes any free one`}</Pre>
-        <Pre>{`spikke create net.yaml                 # net.0of2.bin and net.1of2.bin beside it
+        <Pre lang="shell">{`spikke create net.yaml                 # net.0of2.bin and net.1of2.bin beside it
 spikke run net.yaml --ticks 1000000    # prints: socket: ws://127.0.0.1:9100 (65 input …)`}</Pre>
         <H3>Nothing waits for the socket</H3>
         <ul>
@@ -648,7 +648,7 @@ spikke run net.yaml --ticks 1000000    # prints: socket: ws://127.0.0.1:9100 (65
             ],
           ]}
         />
-        <Pre>{`# Python, with the websockets package
+        <Pre lang="python">{`# Python, with the websockets package
 import json
 from websockets.sync.client import connect
 
@@ -691,7 +691,7 @@ with connect("ws://127.0.0.1:9100") as socket:
           <Ref to="link" />
           ), question by question, over connections that are kept between questions.
         </P>
-        <Pre>{`spikke key new 0a.key                         # once per replica; prints the public key for the network file
+        <Pre lang="shell">{`spikke key new 0a.key                         # once per replica; prints the public key for the network file
 spikke create net.yaml --shard 0              # this machine's shard file, once
 spikke run net.yaml --shard 0 --ticks 1000    # each replica in its own terminal,
 spikke run net.yaml --shard 1 --ticks 1000    # or on its own machine`}</Pre>
@@ -710,7 +710,7 @@ spikke run net.yaml --shard 1 --ticks 1000    # or on its own machine`}</Pre>
           wrong. The shards needn't be of one size either: the file gives each its neurons, so a
           fast machine can hold more of the network than a slow one.
         </P>
-        <Pre>{`network: 0000000000000abc     # the network id of the shard files; follows from the file if left out
+        <Pre lang="yaml">{`network: 0000000000000abc     # the network id of the shard files; follows from the file if left out
 space: 64x64x16
 edges: 3
 shards:
@@ -1059,7 +1059,7 @@ replicas:
           part in a run. Whoever can write that file on a machine is whoever started the replica
           there.
         </P>
-        <Pre>{`# net.yaml.next, on every machine of the run
+        <Pre lang="yaml">{`# net.yaml.next, on every machine of the run
 network: 0000000000000abc
 space: 64x64x16
 edges: 3

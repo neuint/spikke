@@ -880,7 +880,14 @@ the drawings the library has no part for (byte rows, bars, lanes), in the librar
   `Out`, `DataTable`, …). `Signature.tsx` is a function's declaration whose parameters are
   buttons: a click on one opens what it is in a popup, which is the site's own (the library has a
   one-line tooltip on hover only) and is drawn in the page's body, since a table scrolls in a
-  box of its own. `FunctionTable` is a table of functions.
+  box of its own. `FunctionTable` is a table of functions. `highlight.ts` cuts code into
+  pieces to colour (comments, keywords, types, names, numbers; the site's own, since the
+  library has no highlighter), and never changes its text. A code block names its language,
+  `<Pre lang="…">`: `wesl` (a model, the shader), `shell` (commands; in a block that marks them
+  with `$ `, the other lines are what they printed), `yaml` (a network file), `python`, `data`
+  (numbers and `#` comments); what a program printed has no language and stays plain.
+  `Highlight` does the same for a line of code in a table. The colours are the palette's
+  (`.tok-…` in `site.css`).
 - A function has a row of its own in every table of the guide, with its declaration as the
   source has it; never put two functions in one row. The rows are data, not text in a section:
   `src/pages/Guide/sections/functions/` holds `model.ts` (the functions a model declares),
