@@ -13,9 +13,9 @@ const GROUPS: Group[] = [
     numbered: false,
     sections: [
       ['top', 'What this guide is'],
+      ['quick', 'Quick start'],
       ['levels', 'The levels'],
       ['map', 'Where to read what'],
-      ['quick', 'Five-minute tour'],
     ],
   },
   {

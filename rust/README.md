@@ -10,7 +10,9 @@ macOS and Linux only.
 
 This file says how to build, run and test. **How everything works, down to the bytes, is in
 [the guide](https://neuint.github.io/spikke/)** (its source is `../site/`); each line
-of the table below links to the section that has the details.
+of the table below links to the section that has the details. For a first run, the guide's
+[quick start](https://neuint.github.io/spikke/#quick) has a small model and the commands that
+create and run a network with it in one process.
 
 ## Build and run
 

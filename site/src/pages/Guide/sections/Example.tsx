@@ -61,6 +61,8 @@ export function Example() {
         at random. Every step shows the lines it adds, and for each line what it does and why it is
         there. What the lines are written with (the functions, the types, the helpers) is in{' '}
         <Ref to="model" />; in a function's declaration below, click a parameter to read what it is.
+        A smaller model, whole and with the commands that run it, is in the <Ref to="quick" named />
+        .
       </P>
       <H3>Step 1 · Say what a neuron and a synapse do</H3>
       <P>
@@ -257,12 +259,12 @@ spikke monitor net.bin                         # look at the potentials in a bro
       </Note>
       <Soft>
         More models to read, all in <Code>rust/tests/models/</Code> and all used by the tests:{' '}
-        <Code>ring.wesl</Code> is a model whose results can be worked out by hand (every neuron
-        leads to the ones after it and sends in every tick), and <Code>still.wesl</Code> one where a
-        neuron only counts its ticks. <Code>hebb.wesl</Code>, <Code>hop.wesl</Code> and{' '}
-        <Code>nudge.wesl</Code> are worked out by hand too: synapses that change their own info, a
-        synapse that changes where it leads, and neurons that edit synapses with <Code>change</Code>{' '}
-        (<Ref to="change" />
+        <Code>pulse.wesl</Code> is the model of the <Ref to="quick" named />, <Code>ring.wesl</Code>{' '}
+        is a model whose results can be worked out by hand (every neuron leads to the ones after it
+        and sends in every tick), and <Code>still.wesl</Code> one where a neuron only counts its
+        ticks. <Code>hebb.wesl</Code>, <Code>hop.wesl</Code> and <Code>nudge.wesl</Code> are worked
+        out by hand too: synapses that change their own info, a synapse that changes where it leads,
+        and neurons that edit synapses with <Code>change</Code> (<Ref to="change" />
         ). <Code>incoming.wesl</Code> reads the lists of who leads to a neuron,{' '}
         <Code>drift.wesl</Code> moves every synapse in every tick, and <Code>grow.wesl</Code> adds a
         synapse to every neuron in every tick (<Ref to="targets" />

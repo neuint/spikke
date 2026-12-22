@@ -6,7 +6,9 @@ replicas vote on every tick. A network is split into shards of any sizes, one YA
 describes it and its run for every machine, and a run says when the sizes don't fit the machines.
 
 **Documentation: <https://neuint.github.io/spikke/>.** The guide there explains everything that
-is built, from the command line down to the bytes.
+is built, from the command line down to the bytes. Its
+[quick start](https://neuint.github.io/spikke/#quick) goes from a model of a few lines to a
+network that runs on one machine.
 
 | Folder | What it is |
 |---|---|

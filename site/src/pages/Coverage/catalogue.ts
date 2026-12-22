@@ -550,6 +550,32 @@ export const CATALOGUE: Case[] = [
     },
   },
   {
+    name: 'the_quick_start_pulse_travels_around_its_ring',
+    group: 'Models',
+    mode: 'one file',
+    tiers: ['gpu'],
+    voting: false,
+    scenario:
+      "Does what the guide's quick start says: creates a line of 8 neurons with 1 edge per node with the pulse model (every neuron leads to the next one, and the first starts with a charge) in the default plan, runs 12 ticks with --record-outputs and then 4 more; then creates the same network from a network file that lists no replicas (space, edges and model) and runs 12 ticks of it with --record-outputs.",
+    checks: [
+      'Creating prints "all 8 nodes created" and the runs "now at tick 12" and "now at tick 16"; creating the first file and running it print "tier: gpu".',
+      'The recording of the 12 ticks holds 1 for neuron (t - 1) mod 8 in tick t and 0 for every other neuron: the pulse goes one neuron further in every tick.',
+      'The recording of the 4 ticks more holds ticks 13 to 16 of the same pulse: the file is the whole state of the network.',
+      'After 16 ticks every neuron holds no charge and has counted 2 firings, and the inbox holds 1 for neuron 0 and 0 for the others.',
+      'The run of the network file records the same 12 frames.',
+    ],
+    picture: 'model',
+    detail: {
+      kind: 'model',
+      model: 'pulse',
+      setups: [],
+      space: '8',
+      edges: 1,
+      ticks: 16,
+      channels: 1,
+    },
+  },
+  {
     name: 'a_model_reads_its_incoming_lists_in_every_tier',
     group: 'Models',
     mode: 'one file',

@@ -174,7 +174,8 @@ network 0000000000000abc at tick 200: 5d0c…e1        (64 hex digits)`}</Pre>
           A <b>model</b> says what a neuron and a synapse are. It is one WESL file (WGSL plus{' '}
           <Code>import</Code>) with a constant and four functions; if its neurons edit synapses, a
           second constant and a fifth function; and if they add synapses, a sixth. spikke has one
-          built in; <Code>--model FILE</Code> uses yours.
+          built in; <Code>--model FILE</Code> uses yours. A whole small one, with the commands that
+          run it, is in the <Ref to="quick" named />.
         </P>
         <Pre>{`const CHANNELS: u32 = 1u;                 // inbox values per neuron, 1 to 16
 

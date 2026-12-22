@@ -349,8 +349,10 @@ has the details):
   tick with `connect`, a bijection of the space, so every list grows by one a tick and the
   lists outgrow the room a run plans for them, with a closed form), `funnel.wesl` (the
   synapses `connect` adds all lead into shard 0 of three of `SPACE`, so only that shard's lists
-  outgrow their room) and `tally.wesl` (a neuron outputs the sum of everything it received, so
-  a signal sent over the live socket shows in every later output).
+  outgrow their room), `tally.wesl` (a neuron outputs the sum of everything it received, so
+  a signal sent over the live socket shows in every later output) and `pulse.wesl` (the model
+  of the guide's quick start, which shows the file whole: a pulse that goes around a ring, one
+  neuron a tick).
 - `rust/shaders/core/navigate_test.wesl`: test entry points for the helpers, compiled by `build.rs` to
   `$OUT_DIR/navigate_test.wgsl` and run by `src/engine/shader_tests/`.
 - `rust/src/main.rs`: entry point (parse, run, print errors). The rest of `rust/src` is five
@@ -551,9 +553,10 @@ Before calling work done: `cargo fmt`, `cargo clippy --release --all-targets -- 
 clean, and `cargo test --release` passing. After a change to `rust/tests/cli.rs`, also
 `cd site && npm test && npm run build`, and commit `docs/` with it: the coverage catalogue and
 the page's links to the tests' lines follow the file. The same after a change to
-`rust/shaders/model.wesl`, to a function of `shaders/core/api.wesl` or `navigate.wesl`, or to
-the declaration of `change` or `connect`: the guide's function tables and its model example
-follow those files (see "Documentation site").
+`rust/shaders/model.wesl`, to `rust/tests/models/pulse.wesl`, to a function of
+`shaders/core/api.wesl` or `navigate.wesl`, or to the declaration of `change` or `connect`: the
+guide's quick start, its function tables and its model example follow those files (see
+"Documentation site").
 
 Test-only environment hooks (for the integration tests; never set them in real runs):
 
@@ -889,6 +892,14 @@ the drawings the library has no part for (byte rows, bars, lanes), in the librar
   `navigate.wesl` has no row, when a declaration differs from the source, when the steps
   together aren't `model.wesl` line for line, or when a line of a step isn't explained; so a
   change to those files means changing the rows or the steps in the same commit.
+- The guide opens with its quick start (`sections/Start.tsx`, section `quick`): a small model
+  shown whole, and the commands that create and run a network with it in one process on one
+  machine, with what they print. `sections/quick/pulse.ts` is that model,
+  `rust/tests/models/pulse.wesl` character for character (a test in `src/pages/Guide/tests/`
+  holds the two together), and the end-to-end test
+  `the_quick_start_pulse_travels_around_its_ring` types the quick start's commands and asserts
+  what the guide shows of them. Change the three together, and keep the quick start to what a
+  reader needs for a first run: the details are in the sections it points to.
 - `src/pages/Guide/`: the guide, the site's main page. `sections/` is the text, `labs/` the interactive
   blocks, one component each.
   The guide is the one detailed description of what is built: the READMEs are entry points

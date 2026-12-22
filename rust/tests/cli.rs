@@ -25,6 +25,8 @@ const KINDS_TENFOLD: &str = concat!(
     "/tests/models/kinds_tenfold.wesl"
 );
 const ECHO_MODEL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/models/echo.wesl");
+/// The model of the guide's quick start, a pulse that travels around a ring: see the file.
+const PULSE_MODEL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/models/pulse.wesl");
 /// A model whose neurons edit other neurons' synapses (`change`): see the file.
 const NUDGE_MODEL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/models/nudge.wesl");
 /// [`NUDGE_MODEL`] whose synapses send their info, so the nodes show what a tick read of them.
@@ -2360,6 +2362,74 @@ fn ticks_of_a_model_give_its_closed_form_in_every_tier() {
     {
         assert_eq!((i32_at(inbox, 0), i32_at(inbox, 4)), (4, 2), "inbox {node}");
     }
+}
+
+/// The frames a recording of outputs holds of `ticks` ticks of [`PULSE_MODEL`] on a ring of 8
+/// neurons, from tick `first` on (the first tick of a new file is 1): tick `t` fires neuron
+/// `(t - 1) mod 8` and no other.
+fn pulse_frames(first: u32, ticks: u32) -> Vec<u8> {
+    (first..first + ticks)
+        .flat_map(|tick| (0..8u32).map(move |neuron| u32::from(neuron == (tick - 1) % 8)))
+        .flat_map(u32::to_le_bytes)
+        .collect()
+}
+
+/// The guide's quick start, typed as it says: a line of 8 neurons of [`PULSE_MODEL`] with 1
+/// synapse each, run in one process in the default plan with its outputs recorded. The pulse goes
+/// one neuron further in every tick, a second run goes on where the first ended, every neuron
+/// counts the times it fired, and the same network created and run from a network file that
+/// lists no replicas gives the same recording.
+#[test]
+fn the_quick_start_pulse_travels_around_its_ring() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let name = |name: &str| path_str(&dir.path().join(name)).to_string();
+    let (ring, fired, more) = (name("ring.bin"), name("fired.rec"), name("more.rec"));
+    let frames = |recording: &str| fs::read(recording).expect("read the recording")[48..].to_vec();
+    let created = spikke(&["8", "1", &ring, "--model", PULSE_MODEL], &[]);
+    assert_success_with(&created, "all 8 nodes created");
+    assert_success_with(&created, "tier: gpu");
+    let run = [&ring[..], "--ticks", "12", "--model", PULSE_MODEL];
+    let output = spikke(&[&run[..], &["--record-outputs", &fired]].concat(), &[]);
+    assert_success_with(&output, "now at tick 12");
+    assert_success_with(&output, "tier: gpu");
+    assert!(frames(&fired) == pulse_frames(1, 12), "the first 12 ticks");
+
+    // The file is the whole state: 4 ticks more go on from tick 12.
+    let run = [&ring[..], "--ticks", "4", "--model", PULSE_MODEL];
+    let output = spikke(&[&run[..], &["--record-outputs", &more]].concat(), &[]);
+    assert_success_with(&output, "now at tick 16");
+    assert!(frames(&more) == pulse_frames(13, 4), "ticks 13 to 16");
+    // After two rounds every neuron fired twice and holds no charge, and what neuron 7 sent in
+    // tick 16 waits in the inbox of neuron 0. A synapse record of a line is 8 bytes: a version
+    // byte, a `u16` for the one dimension and 5 info bytes.
+    let file = fs::read(&ring).expect("read the ring");
+    let edges = HEADER + NODE_BYTES * 8;
+    let inboxes = edges + 8 * 8;
+    for (neuron, record) in file[HEADER..edges].chunks_exact(NODE_BYTES).enumerate() {
+        let info = &record[1..];
+        assert_eq!(
+            (i32_at(info, 0), i32_at(info, 4)),
+            (0, 2),
+            "neuron {neuron}"
+        );
+        let waiting = i32_at(&file[inboxes..], 4 * neuron);
+        assert_eq!(waiting, i32::from(neuron == 0), "inbox of neuron {neuron}");
+    }
+
+    // The same from a network file that lists no replicas: one process still.
+    let network = dir.path().join("net.yaml");
+    let text = format!("space: 8\nedges: 1\nmodel: {PULSE_MODEL}\n");
+    fs::write(&network, text).expect("write the network file");
+    let created = spikke(&["create", path_str(&network)], &[]);
+    assert_success_with(&created, "all 8 nodes created");
+    let recording = name("net.rec");
+    let run = ["run", path_str(&network), "--ticks", "12"];
+    let output = spikke(&[&run[..], &["--record-outputs", &recording]].concat(), &[]);
+    assert_success_with(&output, "now at tick 12");
+    assert!(
+        frames(&recording) == pulse_frames(1, 12),
+        "the network file's run"
+    );
 }
 
 /// The version [`KINDS_SETUP`] then [`KINDS_TENFOLD`] give node `node` of a `SPACE` network.
