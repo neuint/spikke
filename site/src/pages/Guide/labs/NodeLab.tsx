@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { Controls, Field, Lab, Out } from '../../../components';
-import { neuronRun } from '../../../model/neuron';
+import { nodeRun } from '../../../model/node';
 import { whole } from '../../../model/sizes';
 
 const TICKS = 32;
 
-/** What a run of ticks says about a neuron: when it fires, or where it comes to rest. */
+/** What a run of ticks says about a node: when it fires, or where it comes to rest. */
 function verdictOf(fired: number[], rest: number, threshold: number): string {
   if (fired.length === 0) {
     return `It never fires: at ${rest} what leaks away is what it gains, below the threshold of ${threshold}.`;
@@ -16,8 +16,8 @@ function verdictOf(fired: number[], rest: number, threshold: number): string {
   return `It fires in ticks ${fired.join(', ')}: ${every}.`;
 }
 
-/** One neuron of the built-in model, tick by tick: what its drive and what it is sent make of it. */
-export function NeuronLab() {
+/** One node of the built-in model, tick by tick: what its drive and what it is sent make of it. */
+export function NodeLab() {
   const [driveText, setDriveText] = useState('12');
   const [receivedText, setReceivedText] = useState('5');
   const [startText, setStartText] = useState('0');
@@ -26,10 +26,10 @@ export function NeuronLab() {
   const received = whole(receivedText, -100, 100, 0);
   const start = whole(startText, -100, 1000, 0);
   const threshold = whole(thresholdText, 1, 1000, 64);
-  const run = neuronRun(start, threshold, drive, received, TICKS);
+  const run = nodeRun(start, threshold, drive, received, TICKS);
   const fired = run.flatMap((tick, at) => (tick.fired ? [at + 1] : []));
   return (
-    <Lab title="Try it: one neuron, tick by tick">
+    <Lab title="Try it: one node, tick by tick">
       <Controls>
         <Field label="Drive (0 to 23)" width="s" value={driveText} onChange={setDriveText} />
         <Field
@@ -53,7 +53,7 @@ export function NeuronLab() {
       </div>
       <Out>
         {[
-          `potential − potential / 4 + ${drive} + ${received}, ${TICKS} ticks; ▲ the neuron fired and starts again from 0`,
+          `potential − potential / 4 + ${drive} + ${received}, ${TICKS} ticks; ▲ the node fired and starts again from 0`,
           verdictOf(fired, run[TICKS - 1].potential, threshold),
         ].join('\n')}
       </Out>

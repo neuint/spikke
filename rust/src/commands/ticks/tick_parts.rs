@@ -19,7 +19,7 @@ pub(super) struct Ticked {
     pub(super) ticks: u64,
     /// The signals that went between parts.
     pub(super) signals: u64,
-    /// The edits that named a synapse that doesn't exist.
+    /// The edits that named an edge that doesn't exist.
     pub(super) dropped_edits: u64,
     /// Whether the lists of a part outgrew their room before the last tick asked for, which
     /// ended the run (see [`Moved::outgrown`]): of the first part that did.
@@ -28,8 +28,8 @@ pub(super) struct Ticked {
 
 /// Runs up to `asked` ticks of the parts of a network, with the barrier after each: every part
 /// has run the tick before any of them is given what the others sent. A Ctrl-C ends the run at
-/// a barrier, where every part is at the same tick. At the barrier the edits of synapses are
-/// applied too, to the part that stores each synapse.
+/// a barrier, where every part is at the same tick. At the barrier the edits of edges are
+/// applied too, to the part that stores each edge.
 pub(super) fn tick_parts(
     parts: &mut [Part],
     shapes: &[Shape],

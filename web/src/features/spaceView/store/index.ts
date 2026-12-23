@@ -1,6 +1,6 @@
 export {
   resetView,
-  selectNeuron,
+  selectNode,
   setAngleDegrees,
   setMode,
   setSliceCoordinate,

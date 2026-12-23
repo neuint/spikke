@@ -9,7 +9,7 @@ import { useNetworkPage } from './useNetworkPage';
 
 /**
  * The whole network the chosen replica is a part of, in its space: every part that a reachable
- * machine holds, with the neurons nobody holds marked; or one section of it as the 32-bit words
+ * machine holds, with the nodes nobody holds marked; or one section of it as the 32-bit words
  * the GPU holds it in, with the bytes that change marked.
  */
 export const Network: FC = () => {
@@ -45,9 +45,9 @@ export const Network: FC = () => {
           <>
             <WordControls
               section={page.section}
-              neurons={page.neurons}
+              nodes={page.nodes}
               onSection={page.onSection}
-              onNeuron={page.onNeuron}
+              onNode={page.onNode}
             />
             <WordList
               total={page.totalWords}
@@ -63,7 +63,7 @@ export const Network: FC = () => {
                 {page.wordNote}
               </Text>
               <Text as="p" typing={false}>
-                {page.view.selected === null ? 'Click a word to select its neuron.' : page.note}
+                {page.view.selected === null ? 'Click a word to select its node.' : page.note}
               </Text>
             </div>
           </>
@@ -72,10 +72,10 @@ export const Network: FC = () => {
             <ChangeControls
               state={page.changeGlow}
               status={page.changeStatus}
-              onNeuronByte={page.onNeuronByte}
-              onSynapseByte={page.onSynapseByte}
-              onNeuronBytes={page.onNeuronBytes}
-              onSynapseBytes={page.onSynapseBytes}
+              onNodeByte={page.onNodeByte}
+              onEdgeByte={page.onEdgeByte}
+              onNodeBytes={page.onNodeBytes}
+              onEdgeBytes={page.onEdgeBytes}
               onTo={page.onTo}
             />
             <ViewControls
@@ -95,7 +95,7 @@ export const Network: FC = () => {
               targets={page.targets}
               onSelect={page.onSelect}
               moments={page.moments}
-              onNeuronsInView={page.onNeuronsInView}
+              onNodesInView={page.onNodesInView}
             />
             <div className={styles.below}>
               <Text as="p" typing={false}>

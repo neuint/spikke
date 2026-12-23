@@ -1,11 +1,11 @@
 //! What one node of a chunk costs: on the GPU (its records, outboxes and staging) and on the
 //! host.
 
+use crate::domain::edge_target::{self, Connect};
 use crate::domain::edit::{self, Edit};
 use crate::domain::format::{NODE_BYTES, Shape, Shard};
 use crate::domain::plan::asks::Asks;
 use crate::domain::plan::tier::Tier;
-use crate::domain::synapse_target::{self, Connect};
 use crate::platform::gpu::GpuLimits;
 
 /// GPU bytes of the outbox for one edge: a signal to another shard is 5 words (see
@@ -22,26 +22,26 @@ pub(super) fn outbox_bytes_per_node(shape: Shape) -> u64 {
     }
 }
 
-/// GPU bytes of the connect outbox per node of a chunk: room for the synapse each node may ask to
+/// GPU bytes of the connect outbox per node of a chunk: room for the edge each node may ask to
 /// add in a tick, when the model declares `connect` (see `connects` in `shaders/core/bindings.wesl`).
 pub(super) fn connect_bytes_per_node(shape: Shape, connects: bool) -> u64 {
-    u64::from(connects) * synapse_target::connect_record_words(shape.dimensions.count()) * 4
+    u64::from(connects) * edge_target::connect_record_words(shape.dimensions.count()) * 4
 }
 
-/// GPU bytes of the edit outbox per node of a chunk: room for the `changes` edits of synapses
+/// GPU bytes of the edit outbox per node of a chunk: room for the `changes` edits of edges
 /// (the model's `CHANGES`) each node may ask for in a tick (see `edits` in
 /// `shaders/core/bindings.wesl`).
 pub(super) fn edit_bytes_per_node(shape: Shape, changes: u32) -> u64 {
     u64::from(changes).saturating_mul(edit::record_words(shape.dimensions.count()) * 4)
 }
 
-/// Host bytes of one edit of a synapse: a tick's edits are held as [`Edit`]s, those of every
+/// Host bytes of one edit of an edge: a tick's edits are held as [`Edit`]s, those of every
 /// chunk, until the barrier sorts and applies them (`ChunkProcessor::take_edits`,
 /// `edit::route_edits`, sorted in place). 48 bytes, not the GPU's record of
 /// `edit::record_words`.
 const EDIT_HOST_BYTES: u64 = size_of::<Edit>() as u64;
 
-/// Host bytes of a tick's edits of synapses in a file of `shape`, run by a model whose neurons
+/// Host bytes of a tick's edits of edges in a file of `shape`, run by a model whose nodes
 /// ask for `changes` edits each: held whole, in every tier.
 pub(super) fn edit_host_bytes(shape: Shape, changes: u32) -> u64 {
     u64::from(changes)
@@ -49,15 +49,15 @@ pub(super) fn edit_host_bytes(shape: Shape, changes: u32) -> u64 {
         .saturating_mul(EDIT_HOST_BYTES)
 }
 
-/// Host bytes of one synapse a node asks to add, at the barrier, where it is held three times:
+/// Host bytes of one edge a node asks to add, at the barrier, where it is held three times:
 /// as the [`Connect`] the processor collected from every chunk (`ChunkProcessor::take_connects`),
-/// in the copy `synapse_target::route_connects` makes for the part it leads into, and as the
-/// `(source, index, record)` that `SynapseTargets::apply_barrier` sorts with the moves. 56 bytes,
-/// not the GPU's record of `synapse_target::connect_record_words`. What it adds to the section is
+/// in the copy `edge_target::route_connects` makes for the part it leads into, and as the
+/// `(source, index, record)` that `EdgeTargets::apply_barrier` sorts with the moves. 56 bytes,
+/// not the GPU's record of `edge_target::connect_record_words`. What it adds to the section is
 /// in the room the run reserves for it.
 const CONNECT_HOST_BYTES: u64 = (2 * size_of::<Connect>() + size_of::<(u64, u32, u64)>()) as u64;
 
-/// Host bytes of a tick's synapses to add in a file of `shape`, run by a model whose neurons each
+/// Host bytes of a tick's edges to add in a file of `shape`, run by a model whose nodes each
 /// ask for one when `connects`: held whole, in every tier.
 pub(super) fn connect_host_bytes(shape: Shape, connects: bool) -> u64 {
     u64::from(connects)
@@ -98,7 +98,7 @@ fn staging_bytes(shape: Shape, chunk_nodes: u64) -> u64 {
 
 /// GPU bytes of one node of a chunk, besides the staging buffer: its record, its edges, and
 /// room for each edge in the outbox (of a shard) and in the list of the edges a tick changed,
-/// for its edits in the edit outbox and for its synapse to add in the connect outbox.
+/// for its edits in the edit outbox and for its edge to add in the connect outbox.
 pub(super) fn gpu_bytes_per_node(shape: Shape, asks: Asks) -> u64 {
     let edge_bytes = shape.edge_bytes().saturating_mul(shape.edges_per_node);
     NODE_BYTES

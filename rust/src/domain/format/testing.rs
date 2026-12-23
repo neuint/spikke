@@ -1,10 +1,10 @@
 //! What the tests of this folder share.
 
+use crate::domain::edge_target::heads_bytes;
 use crate::domain::format::dimensions::Dimensions;
 use crate::domain::format::header::{Header, Status};
 use crate::domain::format::layout::HEADER_LEN;
 use crate::domain::format::shape::Shape;
-use crate::domain::synapse_target::heads_bytes;
 
 /// A 7 × 11 × 13 space: 1001 nodes.
 pub(super) fn space() -> Dimensions {

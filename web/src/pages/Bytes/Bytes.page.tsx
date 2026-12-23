@@ -5,7 +5,7 @@ import type { FC } from 'react';
 import * as styles from './Bytes.css';
 import { useBytesPage } from './useBytesPage';
 
-/** Any range of neurons, synapses, inboxes and outputs of the chosen replica, as bytes. */
+/** Any range of nodes, edges, inboxes and outputs of the chosen replica, as bytes. */
 export const Bytes: FC = () => {
   const page = useBytesPage();
   if (!page.replica) {
@@ -38,7 +38,7 @@ export const Bytes: FC = () => {
             selected={page.selected}
             onSelect={page.onSelect}
           />
-          <RecordDetail rows={page.rows} onOpenNeuron={page.onOpenNeuron} />
+          <RecordDetail rows={page.rows} onOpenNode={page.onOpenNode} />
         </div>
       </Card>
     </PageLayout>

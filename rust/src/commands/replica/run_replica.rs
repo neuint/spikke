@@ -155,7 +155,7 @@ pub(super) fn run_replica(
 #[must_use]
 fn outgrown_elsewhere(shard: u32, tick: u64) -> String {
     format!(
-        "the incoming lists (synapseTarget) of shard {shard} grew past the room its run planned for \
+        "the incoming lists (edgeTarget) of shard {shard} grew past the room its run planned for \
          them: every replica stopped at tick {tick}; run again to go on"
     )
 }

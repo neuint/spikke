@@ -5,11 +5,11 @@ use std::time::Duration;
 use wgpu::{BufferDescriptor, BufferUsages, ComputePipeline};
 
 use crate::domain::digest;
+use crate::domain::edge_target;
 use crate::domain::edit;
 use crate::domain::format::{NODE_BYTES, Shape, Shard};
 use crate::domain::model::Model;
 use crate::domain::plan;
-use crate::domain::synapse_target;
 use crate::engine::chunk_processor::outboxes;
 use crate::engine::chunk_processor::params::{
     INCOMING_CAPACITY, Incoming, OUTPUT_BYTES, Params, TICK_STORAGE_BUFFERS, WORKGROUP_SIZE,
@@ -28,7 +28,7 @@ pub(super) fn binding_cap(gpu: &Gpu) -> u64 {
 
 /// Bytes of the view buffer when the run holds no views (`create`): the length word of an empty
 /// view of no node. No dispatch of `create` reads it.
-const NO_VIEW_BYTES: u64 = synapse_target::HEADS_START;
+const NO_VIEW_BYTES: u64 = edge_target::HEADS_START;
 
 impl<'gpu> ChunkProcessor<'gpu> {
     /// Builds the pipelines of `model` and the buffers for chunks of `chunk_nodes` nodes of
@@ -79,7 +79,7 @@ impl<'gpu> ChunkProcessor<'gpu> {
         };
         // Before the lists: a file too large for both is told about its inboxes.
         let (inbox, next_inbox) = (inboxes("current")?, inboxes("next")?);
-        synapse_target::check_fits(view_capacity, binding_cap(gpu))?;
+        edge_target::check_fits(view_capacity, binding_cap(gpu))?;
         // Empty until the run gives a chunk's (`set_view`).
         let view = gpu.storage(view_capacity.max(NO_VIEW_BYTES))?;
         Ok(Self {
@@ -211,10 +211,10 @@ struct OutboxRooms {
     /// Signals to nodes of other shards.
     outbox_capacity: u32,
     outbox_bytes: u64,
-    /// Edits of synapses.
+    /// Edits of edges.
     edit_capacity: u32,
     edit_bytes: u64,
-    /// Synapses to add.
+    /// Edges to add.
     connect_capacity: u32,
     connect_bytes: u64,
 }
@@ -241,14 +241,14 @@ impl OutboxRooms {
             count_word + u64::from(edit_capacity.max(1)) * edit::record_words(used as u64) * 4;
         let connect_capacity = if model.connects {
             u32::try_from(chunk_nodes).map_err(|_| {
-                "a chunk's synapses to add don't fit the connect outbox: use a smaller --gpu-budget"
+                "a chunk's edges to add don't fit the connect outbox: use a smaller --gpu-budget"
             })?
         } else {
             0
         };
         let connect_bytes = count_word
             + u64::from(connect_capacity.max(1))
-                * synapse_target::connect_record_words(used as u64)
+                * edge_target::connect_record_words(used as u64)
                 * 4;
         let record_bytes = (outboxes::outbox_record_words(used) * size_of::<u32>()) as u64;
         let outbox_bytes = count_word + u64::from(outbox_capacity.max(1)) * record_bytes;

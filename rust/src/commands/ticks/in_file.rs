@@ -66,7 +66,7 @@ pub(super) fn tick_in_file(
             interrupt.chunk_done();
         }
         // Every chunk has run the tick: the edits go into the file, of a part run alone only
-        // those of its own synapses, and the synapses to add only those that lead into it.
+        // those of its own edges, and the edges to add only those that lead into it.
         let (edits, moved) = (
             run.processor.take_edits(),
             run.processor.take_destinations(),

@@ -1,5 +1,5 @@
 //! What a network file says of the signals a run takes from outside and the outputs it gives
-//! while it runs: the `inputs` and `outputs` neurons and the `socket` they go through.
+//! while it runs: the `inputs` and `outputs` nodes and the `socket` they go through.
 
 use std::net::SocketAddr;
 use std::ops::Range;
@@ -12,12 +12,12 @@ use crate::platform::error;
 /// Where the socket listens when the file says `inputs` or `outputs` and not `socket`.
 pub const DEFAULT_SOCKET: &str = "127.0.0.1:9100";
 
-/// The neurons a run takes signals into and sends the outputs of, and its socket.
+/// The nodes a run takes signals into and sends the outputs of, and its socket.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LiveIo {
-    /// The neurons a client may send signals to: indices in the whole network.
+    /// The nodes a client may send signals to: indices in the whole network.
     pub inputs: NodeSet,
-    /// The neurons whose outputs go to the clients after every tick, in this order.
+    /// The nodes whose outputs go to the clients after every tick, in this order.
     pub outputs: NodeSet,
     /// Where the socket listens: an address of this machine only (loopback).
     pub socket: SocketAddr,
@@ -63,7 +63,7 @@ pub(super) fn read(entries: &[Entry], nodes: u64, replicas: bool) -> error::Resu
     }))
 }
 
-/// The neurons of `entry`: `FIRST..END`, one index, or a list of those, all below `nodes`.
+/// The nodes of `entry`: `FIRST..END`, one index, or a list of those, all below `nodes`.
 fn node_set(entry: &Entry, nodes: u64) -> error::Result<NodeSet> {
     let items: Vec<&Node> = match &entry.value.value {
         Value::List(items) => items.iter().collect(),
@@ -78,7 +78,7 @@ fn node_set(entry: &Entry, nodes: u64) -> error::Result<NodeSet> {
         let range = run(written).ok_or_else(|| takes(entry, item.line))?;
         if range.end > nodes {
             return Err(format!(
-                "line {}: {} names neuron {}, and the network has {nodes}",
+                "line {}: {} names node {}, and the network has {nodes}",
                 item.line,
                 entry.key,
                 range.end - 1
@@ -93,7 +93,7 @@ fn node_set(entry: &Entry, nodes: u64) -> error::Result<NodeSet> {
 /// The refusal of a value of `entry` on `line`.
 fn takes(entry: &Entry, line: usize) -> String {
     format!(
-        "line {line}: {} takes neurons as FIRST..END, an index, or a list of those, like \
+        "line {line}: {} takes nodes as FIRST..END, an index, or a list of those, like \
          [0..64, 100]",
         entry.key
     )

@@ -5,7 +5,7 @@ import type { ByteInspectorState } from './byteInspectorSlice.types';
 export const MAX_RECORDS_SHOWN = 512;
 
 const initialState: ByteInspectorState = {
-  section: Section.Neurons,
+  section: Section.Nodes,
   first: 0,
   count: 32,
   selected: 0,
@@ -28,7 +28,7 @@ export const byteInspectorSlice = createSlice({
     selectRecord: (state, action: PayloadAction<number | null>) => {
       state.selected = action.payload;
     },
-    /** Jump to one record of a section, for example from a synapse to its target neuron. */
+    /** Jump to one record of a section, for example from an edge to its target node. */
     openRecord: (state, action: PayloadAction<{ section: Section; index: number }>) => {
       state.section = action.payload.section;
       state.first = Math.max(0, action.payload.index - (action.payload.index % state.count));

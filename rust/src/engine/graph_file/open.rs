@@ -85,7 +85,7 @@ fn read_header(file: &File, path: &Path) -> error::Result<Header> {
 }
 
 impl GraphFile {
-    /// Creates a new file of the full size for `shape` and a `synapseTarget` section of `targets`
+    /// Creates a new file of the full size for `shape` and an `edgeTarget` section of `targets`
     /// bytes, with status `Writing`.
     ///
     /// Fails if the path exists. A file that could not be fully set up is removed again.

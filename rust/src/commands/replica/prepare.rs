@@ -6,10 +6,10 @@ use std::path::Path;
 
 use crate::commands::replica::main_thread::Loaded;
 use crate::commands::replica::run_replica;
+use crate::domain::edge_target::{EdgeTargets, ListSizes};
 use crate::domain::manifest::{Manifest, Replica};
 use crate::domain::model::Model;
 use crate::domain::plan::{self, Asks, KeptLists, Plan, Tier};
-use crate::domain::synapse_target::{ListSizes, SynapseTargets};
 use crate::engine::barrier;
 use crate::engine::chunk_processor::ChunkProcessor;
 use crate::engine::graph_file::{GraphFile, Section};
@@ -28,7 +28,7 @@ use crate::platform::size;
 /// The plan of a replica's run, and the lists it was made from.
 pub(super) struct Planned {
     plan: Plan,
-    targets: SynapseTargets,
+    targets: EdgeTargets,
     /// The most bytes the lists may take in the run (`planning::section_cap`).
     section_cap: u64,
     /// The longest lists taken from another replica: lists past the room are still taken up to

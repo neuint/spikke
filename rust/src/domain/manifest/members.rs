@@ -218,8 +218,8 @@ impl Manifest {
             self.from
         );
         for (shard, (range, quorum)) in self.ranges.iter().zip(&self.quorums).enumerate() {
-            let neurons = range.end - range.start;
-            let _ = writeln!(text, "shard {shard} neurons {neurons} quorum {quorum}");
+            let nodes = range.end - range.start;
+            let _ = writeln!(text, "shard {shard} nodes {nodes} quorum {quorum}");
         }
         for replica in &self.replicas {
             let _ = writeln!(

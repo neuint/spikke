@@ -10,7 +10,7 @@ import {
 } from '../network';
 
 function part(shard: number, shardCount: number, over: Partial<Replica> = {}): Replica {
-  // A 10 × 10 space: 100 neurons, split evenly.
+  // A 10 × 10 space: 100 nodes, split evenly.
   const firstNode = Math.floor((100 * shard) / shardCount);
   const end = Math.floor((100 * (shard + 1)) / shardCount);
   return {
@@ -36,7 +36,7 @@ function part(shard: number, shardCount: number, over: Partial<Replica> = {}): R
 }
 
 describe('networksOf', () => {
-  it('puts the parts of one network together, in the order of their neurons', () => {
+  it('puts the parts of one network together, in the order of their nodes', () => {
     const [network, ...others] = networksOf([part(2, 4), part(0, 4), part(1, 4)]);
     expect(others).toHaveLength(0);
     expect(network.nodeCount).toBe(100);
@@ -65,7 +65,7 @@ describe('networksOf', () => {
 describe('partHolding and piecesOf', () => {
   const [network] = networksOf([part(0, 4), part(1, 4), part(3, 4)]);
 
-  it('finds the part that holds a neuron', () => {
+  it('finds the part that holds a node', () => {
     expect(partHolding(network, 24)?.shard).toBe(0);
     expect(partHolding(network, 25)?.shard).toBe(1);
     expect(partHolding(network, 60)).toBeUndefined();
@@ -86,7 +86,7 @@ describe('partHolding and piecesOf', () => {
     ]);
   });
 
-  it('counts synapse records per neuron and stops at the end of the network', () => {
+  it('counts edge records per node and stops at the end of the network', () => {
     const pieces = piecesOf(network, 3, 74, 1000).map(piece => [
       piece.part?.shard ?? null,
       piece.first,
@@ -101,7 +101,7 @@ describe('partHolding and piecesOf', () => {
     expect(piecesOf(network, 1, 100, 5)).toEqual([]);
   });
 
-  it('lists the neurons nobody holds', () => {
+  it('lists the nodes nobody holds', () => {
     expect(gapsOf(network)).toEqual([{ first: 50, end: 75 }]);
     const [ends] = networksOf([part(1, 4), part(2, 4)]);
     expect(gapsOf(ends)).toEqual([
@@ -114,7 +114,7 @@ describe('partHolding and piecesOf', () => {
 });
 
 describe('a network in shards of different sizes', () => {
-  // A 7 × 11 × 13 space, 1001 neurons, as a network file splits it: 600, 300 and what is left.
+  // A 7 × 11 × 13 space, 1001 nodes, as a network file splits it: 600, 300 and what is left.
   const sized = (shard: number, firstNode: number, nodeCount: number): Replica =>
     part(shard, 3, { sizes: [7, 11, 13], firstNode, nodeCount });
   const [network, ...others] = networksOf([
@@ -131,7 +131,7 @@ describe('a network in shards of different sizes', () => {
     expect(gapsOf(network)).toEqual([]);
   });
 
-  it('finds a neuron by where each part starts, not by an equal split', () => {
+  it('finds a node by where each part starts, not by an equal split', () => {
     expect(partHolding(network, 650)?.shard).toBe(1);
     expect(partHolding(network, 599)?.shard).toBe(0);
     expect(partHolding(network, 900)?.shard).toBe(2);

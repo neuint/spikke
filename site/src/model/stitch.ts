@@ -1,11 +1,11 @@
-// How the page cuts a range of a network's neurons into requests, one for each part that holds
+// How the page cuts a range of a network's nodes into requests, one for each part that holds
 // some of it: the same walk as `piecesOf` in web/src/domain/network.
 
 export type Part = { machine: string; shard: number; first: number; count: number; name: string };
 
 export type Piece = { part: Part | null; first: number; count: number };
 
-/** `parts` in neuron order; a piece without a part is a gap nobody holds. */
+/** `parts` in node order; a piece without a part is a gap nobody holds. */
 export function pieces(parts: Part[], total: number, first: number, count: number): Piece[] {
   const end = Math.min(first + count, total);
   const out: Piece[] = [];

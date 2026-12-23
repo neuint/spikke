@@ -1,12 +1,12 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
-import { NEURON_INFO_BYTES_SHOWN, SYNAPSE_INFO_BYTES_SHOWN } from '../constants';
+import { EDGE_INFO_BYTES_SHOWN, NODE_INFO_BYTES_SHOWN } from '../constants';
 import type { ChangeGlowState } from './changeGlowSlice.types';
 
 const range = (count: number) => Array.from({ length: count }, (_, byte) => byte);
 
 const initialState: ChangeGlowState = {
-  neuronBytes: range(NEURON_INFO_BYTES_SHOWN),
-  synapseBytes: range(SYNAPSE_INFO_BYTES_SHOWN),
+  nodeBytes: range(NODE_INFO_BYTES_SHOWN),
+  edgeBytes: range(EDGE_INFO_BYTES_SHOWN),
   to: true,
 };
 
@@ -27,17 +27,17 @@ export const changeGlowSlice = createSlice({
   name: 'changeGlow',
   initialState,
   reducers: {
-    toggleNeuronByte: (state, action: PayloadAction<number>) => {
-      state.neuronBytes = toggled(state.neuronBytes, action.payload, NEURON_INFO_BYTES_SHOWN);
+    toggleNodeByte: (state, action: PayloadAction<number>) => {
+      state.nodeBytes = toggled(state.nodeBytes, action.payload, NODE_INFO_BYTES_SHOWN);
     },
-    toggleSynapseByte: (state, action: PayloadAction<number>) => {
-      state.synapseBytes = toggled(state.synapseBytes, action.payload, SYNAPSE_INFO_BYTES_SHOWN);
+    toggleEdgeByte: (state, action: PayloadAction<number>) => {
+      state.edgeBytes = toggled(state.edgeBytes, action.payload, EDGE_INFO_BYTES_SHOWN);
     },
-    setNeuronBytes: (state, action: PayloadAction<number[]>) => {
-      state.neuronBytes = valid(action.payload, NEURON_INFO_BYTES_SHOWN);
+    setNodeBytes: (state, action: PayloadAction<number[]>) => {
+      state.nodeBytes = valid(action.payload, NODE_INFO_BYTES_SHOWN);
     },
-    setSynapseBytes: (state, action: PayloadAction<number[]>) => {
-      state.synapseBytes = valid(action.payload, SYNAPSE_INFO_BYTES_SHOWN);
+    setEdgeBytes: (state, action: PayloadAction<number[]>) => {
+      state.edgeBytes = valid(action.payload, EDGE_INFO_BYTES_SHOWN);
     },
     setTo: (state, action: PayloadAction<boolean>) => {
       state.to = action.payload;
@@ -45,5 +45,5 @@ export const changeGlowSlice = createSlice({
   },
 });
 
-export const { toggleNeuronByte, toggleSynapseByte, setNeuronBytes, setSynapseBytes, setTo } =
+export const { toggleNodeByte, toggleEdgeByte, setNodeBytes, setEdgeBytes, setTo } =
   changeGlowSlice.actions;

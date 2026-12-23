@@ -1,5 +1,5 @@
 //! The batch of a tick from one shard to another, as bytes: signals, edits, changes of
-//! destination and synapses to add; and what a shard takes from the batches committed to it.
+//! destination and edges to add; and what a shard takes from the batches committed to it.
 //!
 //! Its modules:
 //!

@@ -15,8 +15,8 @@ export function Run() {
         <P>
           A graph may be larger than GPU memory, and larger than RAM. Before touching anything,
           spikke decides (<Code>domain/plan/</Code>, pure arithmetic) where the data lives during
-          the run and how many neurons go through the GPU at a time. A <b>chunk</b> is a run of
-          consecutive neurons with all their synapses.
+          the run and how many nodes go through the GPU at a time. A <b>chunk</b> is a run of
+          consecutive nodes with all their edges.
         </P>
         <DataTable
           head={[<>Tier</>, <>Where the data lives</>, <>Chosen when</>]}
@@ -39,30 +39,30 @@ export function Run() {
           ]}
         />
         <P>
-          The chunk size is the smallest of four bounds, then rounded down to a multiple of 4
-          neurons (<Ref to="words" /> says why 4). The lab assumes the synapses lead evenly, so
-          every neuron's list holds <Code>EDGES</Code> entries of <Code>2·D + 12</Code> bytes,
-          unless "The synapses lead" says all to neuron 0; a run plans from the file's own lists.
+          The chunk size is the smallest of four bounds, then rounded down to a multiple of 4 nodes
+          (<Ref to="words" /> says why 4). The lab assumes the edges lead evenly, so every node's
+          list holds <Code>EDGES</Code> entries of <Code>2·D + 12</Code> bytes, unless "The edges
+          lead" says all to node 0; a run plans from the file's own lists.
         </P>
         <PlannerLab />
         <H3>The rules, exactly</H3>
         <ul>
           <li>
-            <b>Bytes per neuron</b>: <Code>17 + S · EDGES</Code>, where <Code>S = 6 + 2·D</Code> is
-            the synapse record size for the space's <Code>D</Code> dimensions.
+            <b>Bytes per node</b>: <Code>17 + S · EDGES</Code>, where <Code>S = 6 + 2·D</Code> is
+            the edge record size for the space's <Code>D</Code> dimensions.
           </li>
           <li>
-            <b>GPU bytes per chunk</b>: for each neuron, the bytes per neuron, 4 more per synapse
-            (the list of the synapses a tick changed) and, for a model with <Code>change</Code>,{' '}
+            <b>GPU bytes per chunk</b>: for each node, the bytes per node, 4 more per edge (the list
+            of the edges a tick changed) and, for a model with <Code>change</Code>,{' '}
             <Code>CHANGES · (2·D + 6) · 4</Code> for its edits in the edit outbox, and for a model
-            with <Code>connect</Code> <Code>(D + 1) · 4</Code> for its synapse to add in the connect
+            with <Code>connect</Code> <Code>(D + 1) · 4</Code> for its edge to add in the connect
             outbox (<Ref to="targets" />
             ); and once per chunk a staging buffer that the changed records are copied to, a batch
             at a time, so that only those come back (<Ref to="change" />
-            ): the chunk's synapse bytes in records of whole words (<Code>4 · ⌈S / 4⌉</Code>), at
-            most 16 MiB; and the view of the chunk's lists, doubled (<Ref to="targets" />
+            ): the chunk's edge bytes in records of whole words (<Code>4 · ⌈S / 4⌉</Code>), at most
+            16 MiB; and the view of the chunk's lists, doubled (<Ref to="targets" />
             ). The chunk is the largest whose bytes fit the GPU budget, found by bisection. A
-            shard's outbox adds room for every synapse of the chunk (<Ref to="together" />
+            shard's outbox adds room for every edge of the chunk (<Ref to="together" />
             ); the lab leaves it out.
           </li>
           <li>
@@ -75,60 +75,60 @@ export function Run() {
           </li>
           <li>
             <b>Binding cap</b>: the smaller of the GPU's largest storage binding, its largest
-            buffer, and 4 GiB − 4 (the shader indexes bytes with 32-bit numbers). The neuron buffer,
-            the synapse buffer, the larger of the edit outbox and the connect outbox, and the view
+            buffer, and 4 GiB − 4 (the shader indexes bytes with 32-bit numbers). The node buffer,
+            the edge buffer, the larger of the edit outbox and the connect outbox, and the view
             buffer of the lists must each fit under it.
           </li>
           <li>
             <b>Host copies per chunk</b>: 2 (the chunk and the read-back), plus 1 in the file tier
             (the chunk read from the file). On shared memory the GPU's buffers are RAM too: each
-            neuron's GPU bytes (without the staging buffer) count against the RAM budget as well.
+            node's GPU bytes (without the staging buffer) count against the RAM budget as well.
           </li>
           <li>
             <b>A tick's edits</b>, for a model with <Code>change</Code>: the host holds them all
-            until the barrier, 48 bytes each, so <Code>CHANGES · neurons · 48</Code> bytes, in every
+            until the barrier, 48 bytes each, so <Code>CHANGES · nodes · 48</Code> bytes, in every
             tier (the <Code>file</Code> tier too). They come off the RAM budget before the chunks
-            are sized; a budget too small for them and one neuron is an error that names{' '}
+            are sized; a budget too small for them and one node is an error that names{' '}
             <Code>CHANGES</Code> (<Ref to="change" />
             ).
           </li>
           <li>
             <b>A tick's connects</b>, for a model with <Code>connect</Code>: the host holds them all
-            until the barrier too, 56 bytes each, so <Code>neurons · 56</Code> bytes, in every tier.
-            They come off the RAM budget with the edits; a budget too small for them and one neuron
-            is an error that names "a tick's synapses to add (connect)" (<Ref to="targets" />
+            until the barrier too, 56 bytes each, so <Code>nodes · 56</Code> bytes, in every tier.
+            They come off the RAM budget with the edits; a budget too small for them and one node is
+            an error that names "a tick's edges to add (connect)" (<Ref to="targets" />
             ).
           </li>
           <li>
             <b>The lists</b>: what a run keeps for them comes off the RAM budget before the chunks
             are sized, and the GPU budget holds twice the largest view of a chunk with it;{' '}
             <Code>create</Code> keeps none (<Ref to="targets" />
-            ). It is, for a file of <Code>N</Code> neurons of <Code>EDGES</Code> synapses whose
-            section is <Code>L</Code> bytes:
+            ). It is, for a file of <Code>N</Code> nodes of <Code>EDGES</Code> edges whose section
+            is <Code>L</Code> bytes:
             <ul>
               <li>
                 the section as it may grow, <Code>2·L + B·(N·EDGES + C)·(2·D + 12)</Code>: itself,
-                room for it to double, and an entry for every synapse that moves or is added (
+                room for it to double, and an entry for every edge that moves or is added (
                 <Code>C</Code> is <Code>N</Code> for a model with <Code>connect</Code>, else 0) at
                 each of the <Code>B</Code> barriers that may pass the room before the run stops (1;
                 2 for a replica, whose common stop may come a tick later). Twice that on shared
                 memory, where the GPU's views are RAM too;
               </li>
               <li>
-                where each synapse is: 4 bytes a synapse of a whole network, else 88 bytes an entry
-                that much section holds (a part's hash map);
+                where each edge is: 4 bytes an edge of a whole network, else 88 bytes an entry that
+                much section holds (a part's hash map);
               </li>
               <li>
-                what a barrier holds for each synapse that may move, 208 bytes (its 16-byte move,
-                its join, the two links written and four byte ranges, the vectors filled by pushing
-                counted twice), for each edit's destination 96, and for each synapse to add 144;
+                what a barrier holds for each edge that may move, 208 bytes (its 16-byte move, its
+                join, the two links written and four byte ranges, the vectors filled by pushing
+                counted twice), for each edit's destination 96, and for each edge to add 144;
               </li>
               <li>
                 for a replica, which takes the network's changes, all of these for the network's
-                synapses and neurons, and the changes of destination of the batches it keeps, 33
-                bytes each, for <Code>log</Code> ticks and the one it computes: its own to every
-                shard and the others' to it. Past the RAM budget, the run is refused naming the
-                network file's <Code>log</Code>.
+                edges and nodes, and the changes of destination of the batches it keeps, 33 bytes
+                each, for <Code>log</Code> ticks and the one it computes: its own to every shard and
+                the others' to it. Past the RAM budget, the run is refused naming the network file's{' '}
+                <Code>log</Code>.
               </li>
             </ul>
             The heap is compacted in place, so a compaction needs nothing more.
@@ -136,19 +136,19 @@ export function Run() {
           <li>
             <b>ram or gpu tier</b> if{' '}
             <Code>
-              graph bytes + lists + edits + connects + chunk · host bytes per neuron ≤ RAM budget
+              graph bytes + lists + edits + connects + chunk · host bytes per node ≤ RAM budget
             </Code>
-            , where the host bytes are the copies times the bytes per neuron (plus the GPU bytes per
-            neuron on shared memory); it is the <b>gpu</b> tier when the chunk is the whole graph.
+            , where the host bytes are the copies times the bytes per node (plus the GPU bytes per
+            node on shared memory); it is the <b>gpu</b> tier when the chunk is the whole graph.
             Otherwise the <b>file</b> tier.
           </li>
           <li>
-            A budget too small for even one neuron is an error that says which budget and how much
-            one neuron needs.
+            A budget too small for even one node is an error that says which budget and how much one
+            node needs.
           </li>
           <li>
             <b>The inboxes come on top.</b> The budgets are for the chunks and the lists. The
-            inboxes of the whole file (<Code>4 · CHANNELS</Code> bytes per neuron) stay on the GPU
+            inboxes of the whole file (<Code>4 · CHANNELS</Code> bytes per node) stay on the GPU
             twice and in RAM once, whatever the tier (<Ref to="tick" />
             ).
           </li>
@@ -161,9 +161,9 @@ export function Run() {
           In the <Code>gpu</Code> tier the graph is uploaded once and stays on the GPU for all the
           ticks of a run; in the <Code>ram</Code> tier every tick streams every chunk from RAM
           through the GPU; in the <Code>file</Code> tier every tick reads every chunk from the file,
-          runs it and writes back its neurons and the synapses that changed. The budgets exist
-          mainly to force the <Code>ram</Code> and <Code>file</Code> tiers in tests and to hold back
-          on large machines.
+          runs it and writes back its nodes and the edges that changed. The budgets exist mainly to
+          force the <Code>ram</Code> and <Code>file</Code> tiers in tests and to hold back on large
+          machines.
         </P>
       </Section>
       <Section id="flow" title={title('flow')} tags={['run']}>
@@ -176,9 +176,9 @@ export function Run() {
         <FlowLab />
         <P>
           Host reads and writes inside a chunk go in slices of 64 MiB, so progress bars move and
-          Ctrl-C is noticed quickly even when a chunk is many gigabytes. Each chunk's neuron bytes
-          and synapse bytes are two separate ranges of the file: the neuron range in the neuron
-          section and the matching range in the synapse section.
+          Ctrl-C is noticed quickly even when a chunk is many gigabytes. Each chunk's node bytes and
+          edge bytes are two separate ranges of the file: the node range in the node section and the
+          matching range in the edge section.
         </P>
       </Section>
       <Section id="safety" title={title('safety')} tags={['run']}>
@@ -218,7 +218,7 @@ export function Run() {
             place prints a warning that the file is being overwritten before it starts.
           </li>
           <li>
-            <b>The GPU is checked.</b> The shader counts the neurons it ran the tick for, and after
+            <b>The GPU is checked.</b> The shader counts the nodes it ran the tick for, and after
             every chunk the host compares that count with the chunk's. A mismatch stops the run.
           </li>
         </ol>
@@ -278,7 +278,7 @@ export function Run() {
       <Section id="feeds" title={title('feeds')} tags={['run']}>
         <P>
           Three options connect a run to the outside: <Code>--input</Code> feeds signals in,{' '}
-          <Code>--record</Code> writes down what the neurons hold after every tick, and{' '}
+          <Code>--record</Code> writes down what the nodes hold after every tick, and{' '}
           <Code>--record-outputs</Code> what they returned in it. They work wherever ticks run: one
           file, shards together, in every tier, and for a replica (the last part of this section).
           To send signals while a network runs, and get its outputs as they come, see{' '}
@@ -297,32 +297,27 @@ export function Run() {
             [
               <Code>TICK</Code>,
               <>
-                The tick count of the network at which the neuron reads the signal (
+                The tick count of the network at which the node reads the signal (
                 <Ref to="tick" />
                 ). A new file is at 0, so <Code>0</Code> is read in its first tick.
               </>,
             ],
-            [
-              <Code>NODE</Code>,
-              <>The neuron's index in the whole network, not in a shard's file.</>,
-            ],
+            [<Code>NODE</Code>, <>The node's index in the whole network, not in a shard's file.</>],
             [<Code>CHANNEL</Code>, <>One of the model's inbox values, from 0.</>],
             [
               <Code>AMOUNT</Code>,
-              <>
-                A 32-bit integer, added to what the neuron's incoming synapses sent on that channel.
-              </>,
+              <>A 32-bit integer, added to what the node's incoming edges sent on that channel.</>,
             ],
           ]}
         />
         <ul>
           <li>
             Empty lines and what follows a <Code>#</Code> are skipped. Lines may be in any order,
-            and several may name the same neuron, channel and tick: they add up.
+            and several may name the same node, channel and tick: they add up.
           </li>
           <li>
-            A line that isn't a signal of this network (a neuron or channel it doesn't have, a
-            number that isn't one) stops the run before anything is touched, with the line's number.
+            A line that isn't a signal of this network (a node or channel it doesn't have, a number
+            that isn't one) stops the run before anything is touched, with the line's number.
           </li>
           <li>
             <b>An input is never kept in a file.</b> The run adds it to the inbox just before the
@@ -331,7 +326,7 @@ export function Run() {
             the same bytes as one long run.
           </li>
           <li>
-            A shard run alone takes the signals for its own neurons; shards run together each take
+            A shard run alone takes the signals for its own nodes; shards run together each take
             theirs.
           </li>
         </ul>
@@ -340,18 +335,18 @@ export function Run() {
           down
         </H3>
         <DataTable
-          head={[<>Option</>, <>Keeps, per neuron and tick</>, <>Bytes</>]}
+          head={[<>Option</>, <>Keeps, per node and tick</>, <>Bytes</>]}
           numeric={[2]}
           rows={[
             [
               <Code>--record FILE</Code>,
-              <>The neuron's record as the tick left it: version byte and 16 info bytes.</>,
+              <>The node's record as the tick left it: version byte and 16 info bytes.</>,
               <>17</>,
             ],
             [
               <Code>--record-outputs FILE</Code>,
               <>
-                The neuron's <b>output</b> in the tick: the <Code>u32</Code> its <Code>neuron</Code>{' '}
+                The node's <b>output</b> in the tick: the <Code>u32</Code> its <Code>node</Code>{' '}
                 function returned, 0 for "sent nothing".
               </>,
               <>4</>,
@@ -361,10 +356,10 @@ export function Run() {
         <P>
           Each appends to the new file <Code>FILE</Code>; a file that exists is never replaced, and
           both can be given in one run. <Code>--record-nodes FIRST..END</Code> keeps them to the
-          neurons <Code>FIRST</Code> up to, not including, <Code>END</Code> (indices in the whole
-          network, which must all be in the run); without it every neuron of the run is recorded. A
-          recording is a 48-byte header and then one <b>frame</b> per tick: the bytes of each neuron
-          of the range, in neuron order. All numbers are little-endian.
+          nodes <Code>FIRST</Code> up to, not including, <Code>END</Code> (indices in the whole
+          network, which must all be in the run); without it every node of the run is recorded. A
+          recording is a 48-byte header and then one <b>frame</b> per tick: the bytes of each node
+          of the range, in node order. All numbers are little-endian.
         </P>
         <DataTable
           head={[<>Offset</>, <>Size</>, <>Field</>]}
@@ -378,26 +373,26 @@ export function Run() {
               </>,
             ],
             [<>8</>, <>4</>, <>Version of this layout: 1</>],
-            [<>12</>, <>4</>, <>Bytes per neuron: 17 (records) or 4 (outputs)</>],
+            [<>12</>, <>4</>, <>Bytes per node: 17 (records) or 4 (outputs)</>],
             [<>16</>, <>8</>, <>The network id</>],
-            [<>24</>, <>8</>, <>The first neuron of the range</>],
-            [<>32</>, <>8</>, <>Neurons in the range</>],
+            [<>24</>, <>8</>, <>The first node of the range</>],
+            [<>32</>, <>8</>, <>Nodes in the range</>],
             [<>40</>, <>8</>, <>The tick count the first frame was taken at</>],
           ]}
         />
         <ul>
           <li>
             Frame <i>k</i> holds the records at tick count <i>first + k</i>; the number of frames is{' '}
-            <Code>(file length − 48) ÷ (bytes per neuron · neurons)</Code>.
+            <Code>(file length − 48) ÷ (bytes per node · nodes)</Code>.
           </li>
           <li>
-            <b>An output lives for one tick.</b> The GPU keeps what <Code>neuron</Code> returned in
-            a buffer of its own (<Ref to="host" />
-            ), a word per neuron of the chunk, until the chunk's next tick. It is never part of a
+            <b>An output lives for one tick.</b> The GPU keeps what <Code>node</Code> returned in a
+            buffer of its own (<Ref to="host" />
+            ), a word per node of the chunk, until the chunk's next tick. It is never part of a
             graph file and nothing in a tick reads it, so recording it changes no result.
           </li>
           <li>
-            In the <Code>gpu</Code> tier recording reads the neuron records back from the GPU after
+            In the <Code>gpu</Code> tier recording reads the node records back from the GPU after
             every tick, which a run without it does once at the end.
           </li>
           <li>
@@ -422,7 +417,7 @@ export function Run() {
                 with other signals stops the run for everyone, with the reason.
               </>,
               <>
-                A signal from outside changes what a neuron does, so replicas with different inputs
+                A signal from outside changes what a node does, so replicas with different inputs
                 would vote for different results.
               </>,
             ],
@@ -433,7 +428,7 @@ export function Run() {
                 file.
               </>,
               <>
-                A vote covers what the shard's own synapses sent, and a result taken from another
+                A vote covers what the shard's own edges sent, and a result taken from another
                 replica is the same with or without inputs. A file never holds an input, at a
                 checkpoint either, so a run in pieces reads every signal once.
               </>,
@@ -454,7 +449,7 @@ export function Run() {
                 from its group in place of computing it.
               </>,
               <>
-                A result is the neuron records and what was sent, not the outputs. In a group larger
+                A result is the node records and what was sent, not the outputs. In a group larger
                 than its quorum the first results win and the others are taken, so record outputs on
                 a replica of a group that needs all its votes, or of a group of one.
               </>,
@@ -478,23 +473,23 @@ export function Run() {
         <Pre lang="shell">{`spikke net.0of2.bin net.1of2.bin --ticks 100`}</Pre>
         <ol>
           <li>
-            <b>Every part runs the tick.</b> A synapse that leads to a neuron of its own part adds
-            to that part's next inbox, as always.
+            <b>Every part runs the tick.</b> An edge that leads to a node of its own part adds to
+            that part's next inbox, as always.
           </li>
           <li>
-            <b>What leads elsewhere goes to the outbox.</b> A signal to a neuron of another part is
+            <b>What leads elsewhere goes to the outbox.</b> A signal to a node of another part is
             written to the sending part's <b>outbox</b> on the GPU: the receiver's position (a
             coordinate for each dimension), the channel and the amount. The outbox has room for
-            every synapse of a chunk, and the host empties it after every dispatch.
+            every edge of a chunk, and the host empties it after every dispatch.
           </li>
           <li>
-            <b>The barrier.</b> When all parts have run the tick, the host sums what each neuron was
-            sent per channel, orders the sums by neuron and channel, and each part's{' '}
-            <Code>deliver</Code> step adds them to its next inbox. Then the edits the neurons of
-            every part asked for go to the part that holds each synapse and are applied there, in
-            the order of <Ref to="change" />. Then every part changes its lists: every change of
-            destination of the tick goes to every part, each synapse to add to the part that holds
-            its destination (<Ref to="targets" />
+            <b>The barrier.</b> When all parts have run the tick, the host sums what each node was
+            sent per channel, orders the sums by node and channel, and each part's{' '}
+            <Code>deliver</Code> step adds them to its next inbox. Then the edits the nodes of every
+            part asked for go to the part that holds each edge and are applied there, in the order
+            of <Ref to="change" />. Then every part changes its lists: every change of destination
+            of the tick goes to every part, each edge to add to the part that holds its destination
+            (<Ref to="targets" />
             ).
           </li>
           <li>
@@ -514,7 +509,7 @@ export function Run() {
             ],
             [
               <>
-                Each part keeps its own synapseTarget section with room for it to double and what a
+                Each part keeps its own edgeTarget section with room for it to double and what a
                 barrier holds of it, and gets an equal share of what those leave of the budgets; it
                 is planned on its own (
                 <Ref to="plan" />
@@ -556,7 +551,7 @@ export function Run() {
             [
               <>A part run alone still runs, with a warning.</>,
               <>
-                What it sends to the other parts is lost, and it is sent nothing. When its synapses
+                What it sends to the other parts is lost, and it is sent nothing. When its edges
                 move, the other parts' incoming lists stop matching them (<Ref to="targets" />
                 ).
               </>,
@@ -571,9 +566,9 @@ export function Run() {
       <Section id="socket" title={title('socket')} tags={['run']}>
         <P>
           A network can talk to a program while it runs: the program sends signals into the{' '}
-          <b>input neurons</b> and gets the outputs of the <b>output neurons</b> after every tick,
-          over a WebSocket. The network file names them, and <Code>spikke run NETWORK</Code> of a
-          file that lists no replicas runs every shard in one process, as{' '}
+          <b>input nodes</b> and gets the outputs of the <b>output nodes</b> after every tick, over
+          a WebSocket. The network file names them, and <Code>spikke run NETWORK</Code> of a file
+          that lists no replicas runs every shard in one process, as{' '}
           <Code>spikke p0.bin p1.bin …</Code> does (<Ref to="together" />
           ), with the socket open.
         </P>
@@ -601,7 +596,7 @@ spikke run net.yaml --ticks 1000000    # prints: socket: ws://127.0.0.1:9100 (65
           <li>
             So a run with a socket can't be repeated: which tick a signal lands in depends on when
             it came. <b>A signal is never written to a file</b>, as with <Code>--input</Code>; what
-            the neurons made of it is.
+            the nodes made of it is.
           </li>
           <li>
             Several clients may connect, up to 64: each gets every frame it keeps up with, and their
@@ -618,23 +613,23 @@ spikke run net.yaml --ticks 1000000    # prints: socket: ws://127.0.0.1:9100 (65
               <Code>{`{"type":"hello","network":"…","tick":T,"channels":C,"inputs":[[0,64],[100,101]],"outputs":[[65000,65536],[7,8]]}`}</Code>,
               <>
                 As a client connects: the network id, its tick count, the model's inbox values per
-                neuron, and the neurons as <Code>[first, end]</Code> runs.
+                node, and the nodes as <Code>[first, end]</Code> runs.
               </>,
             ],
             [
               <>run</>,
               <Code>{`{"type":"outputs","tick":T,"outputs":[0,1,…]}`}</Code>,
               <>
-                After a tick: the output of each output neuron in the order the file names them (
-                <Code>u32</Code>, what <Code>neuron</Code> returned, 0 for nothing), and{' '}
+                After a tick: the output of each output node in the order the file names them (
+                <Code>u32</Code>, what <Code>node</Code> returned, 0 for nothing), and{' '}
                 <Code>T</Code> the network's tick count after that tick.
               </>,
             ],
             [
               <>client</>,
-              <Code>{`{"signals":[[neuron, channel, amount], …]}`}</Code>,
+              <Code>{`{"signals":[[node, channel, amount], …]}`}</Code>,
               <>
-                Any time: each amount (a 32-bit integer) is added to what the neuron reads on that
+                Any time: each amount (a 32-bit integer) is added to what the node reads on that
                 channel in the next tick that starts.
               </>,
             ],
@@ -642,7 +637,7 @@ spikke run net.yaml --ticks 1000000    # prints: socket: ws://127.0.0.1:9100 (65
               <>run</>,
               <Code>{`{"type":"error","error":"…"}`}</Code>,
               <>
-                A message it can't take: not JSON, a neuron that isn't an input, a channel the model
+                A message it can't take: not JSON, a node that isn't an input, a channel the model
                 doesn't have, an amount past 32 bits. The whole message is dropped; the run goes on.
               </>,
             ],
@@ -707,14 +702,14 @@ spikke run net.yaml --shard 1 --ticks 1000    # or on its own machine`}</Pre>
         <P>
           Copies of one shard file are the replicas of that shard, and they needn't be on one
           machine: a shard with three replicas on three machines goes on when one of them is down or
-          wrong. The shards needn't be of one size either: the file gives each its neurons, so a
-          fast machine can hold more of the network than a slow one.
+          wrong. The shards needn't be of one size either: the file gives each its nodes, so a fast
+          machine can hold more of the network than a slow one.
         </P>
         <Pre lang="yaml">{`network: 0000000000000abc     # the network id of the shard files; follows from the file if left out
 space: 64x64x16
 edges: 3
 shards:
-  - neurons: 40000            # shard 0, on the faster machines
+  - nodes: 40000            # shard 0, on the faster machines
   - quorum: 1                 # shard 1 takes the rest, with a quorum of its own
 quorum: 2                     # equal results that commit a tick; 1 if left out
 checkpoint: 1000              # ticks between writes of the files; only at the end if left out
@@ -745,10 +740,10 @@ replicas:
           <li>
             <b>Vote.</b> A replica that finished signs a vote with its key: the digest of its
             result. The result is five things: the batch to every shard, its own included (below, by
-            SHA-256), the neuron records after the tick, what the shard's own synapses sent, the
-            synapse records as their own results left them, for every model, and the shard's lists
-            of incoming synapses as the tick began. Three are sums the GPU computes during the tick
-            (<Ref to="shader" />
+            SHA-256), the node records after the tick, what the shard's own edges sent, the edge
+            records as their own results left them, for every model, and the shard's lists of
+            incoming edges as the tick began. Three are sums the GPU computes during the tick (
+            <Ref to="shader" />
             ), so no record has to come back to the host for a vote; the host computes the lists'
             words (<Ref to="targets" />
             ).
@@ -762,7 +757,7 @@ replicas:
             <b>Barrier.</b> A replica waits until the tick of every other shard is committed, takes
             the batch each of them sent its shard from any replica that holds it, checks it against
             the committed vote, delivers the signals, applies the edits (those of its own batch
-            too), changes its lists by the batches' changes of destination and synapses to add, and
+            too), changes its lists by the batches' changes of destination and edges to add, and
             only then ends the tick.
           </li>
         </ol>
@@ -776,7 +771,7 @@ replicas:
             [
               <>signals</>,
               <>12 bytes: the receiver's index in its file, the channel and the sum.</>,
-              <>Those to the receiving shard, by neuron and channel.</>,
+              <>Those to the receiving shard, by node and channel.</>,
             ],
             [
               <>edits</>,
@@ -786,7 +781,7 @@ replicas:
                 as a <Code>u64</Code>; what an edit doesn't set is zeros.
               </>,
               <>
-                Those of the receiving shard's synapses, in the order they are applied (
+                Those of the receiving shard's edges, in the order they are applied (
                 <Ref to="change" />
                 ).
               </>,
@@ -796,23 +791,23 @@ replicas:
               <>
                 33 bytes: the source as a <Code>u64</Code>, the index as a <Code>u32</Code>, a flag
                 (an edit made it), the requester as a <Code>u64</Code> and <Code>k</Code> as a{' '}
-                <Code>u32</Code> (zeros for a synapse's own result), and the destination as a{' '}
+                <Code>u32</Code> (zeros for an edge's own result), and the destination as a{' '}
                 <Code>u64</Code>.
               </>,
               <>
-                Every one the sending shard's tick made, its own synapses' results and the
-                destinations its neurons' edits set, sorted: the same to every shard (
+                Every one the sending shard's tick made, its own edges' results and the destinations
+                its nodes' edits set, sorted: the same to every shard (
                 <Ref to="targets" />
                 ).
               </>,
             ],
             [
-              <>synapses to add</>,
+              <>edges to add</>,
               <>
                 16 bytes: the source and the destination as <Code>u64</Code>.
               </>,
               <>
-                Those its neurons asked for with <Code>connect</Code> that lead into the receiving
+                Those its nodes asked for with <Code>connect</Code> that lead into the receiving
                 shard, sorted.
               </>,
             ],
@@ -820,10 +815,10 @@ replicas:
         />
         <P>
           Indices are in the space, but for a signal's receiver. A shard's batch to itself holds the
-          edits of its own synapses. So every edit, move and synapse to add is voted on, by the
-          shard whose tick made it, and the same tick gives the same bytes whatever order the GPU
-          produced them in. A batch whose sections aren't whole records is refused, and so is a
-          change or a synapse to add that its shard can't have made.
+          edits of its own edges. So every edit, move and edge to add is voted on, by the shard
+          whose tick made it, and the same tick gives the same bytes whatever order the GPU produced
+          them in. A batch whose sections aren't whole records is refused, and so is a change or an
+          edge to add that its shard can't have made.
         </P>
         <P>
           Edits are applied, and the lists changed, at <i>every</i> barrier: live, after taking a
@@ -895,14 +890,14 @@ replicas:
         <QuorumLab />
         <H3>Taking a result: only the blocks that differ</H3>
         <P>
-          The digest of a tick is made of sums per block of 1024 neurons (<Ref to="shader" />
+          The digest of a tick is made of sums per block of 1024 nodes (<Ref to="shader" />
           ), so two results can be compared block by block without their records. A replica that
           takes a result while it holds one of its own (it computed the tick, and its vote lost)
           asks for the other replica's digest words first, checks that they are the ones the
           committed vote names, and then asks only for the bytes of the blocks whose words differ
-          from its own: neuron records, inboxes and synapses, each on its own. The lists come whole,
-          as the synapseTarget section (one block's lists are spread over the heap), and only when
-          the ones it holds aren't the committed ones; they are checked as a section and against the
+          from its own: node records, inboxes and edges, each on its own. The lists come whole, as
+          the edgeTarget section (one block's lists are spread over the heap), and only when the
+          ones it holds aren't the committed ones; they are checked as a section and against the
           vote's words. Their length comes first, the section's free pointer, and lists longer than
           the run has room for (its section, the room and what its barriers may append past it; for{' '}
           <Code>spikke sync</Code> the default RAM budget) are never downloaded: when no replica
@@ -915,7 +910,7 @@ replicas:
           <li>
             A replica keeps the result of a tick for the others when one of its group voted for
             another result, so the one that lost finds a result of the <i>same</i> tick to compare
-            with. Against a later tick far more blocks differ: every neuron that changed since.
+            with. Against a later tick far more blocks differ: every node that changed since.
           </li>
           <li>
             A replica that joins with only its file, or runs <Code>spikke sync</Code>, holds no
@@ -950,9 +945,9 @@ replicas:
             and stop the run, as before.
           </li>
           <li>
-            The cost: with <Code>retries</Code> set, a replica copies its neuron records and
-            synapses before every tick, which also means reading the neuron records back from the
-            GPU every tick when the shard is one chunk.
+            The cost: with <Code>retries</Code> set, a replica copies its node records and edges
+            before every tick, which also means reading the node records back from the GPU every
+            tick when the shard is one chunk.
           </li>
           <li>
             It clears faults, not differences that come back: replicas whose GPUs disagree on the
@@ -1019,8 +1014,8 @@ replicas:
             [
               <>A result another replica asks for</>,
               <>
-                Is a copy of the neuron records, synapses and lists in a file beside the shard, made
-                at the barrier when somebody asked or disagreed. The copy has no name, so it is gone
+                Is a copy of the node records, edges and lists in a file beside the shard, made at
+                the barrier when somebody asked or disagreed. The copy has no name, so it is gone
                 with the run, and it needs that much free disk space; if it can't be made, the
                 replica says so and keeps none.
               </>,
@@ -1064,7 +1059,7 @@ network: 0000000000000abc
 space: 64x64x16
 edges: 3
 shards:
-  - neurons: 40000
+  - nodes: 40000
     quorum: 2
   - {}
 log: 200
@@ -1086,7 +1081,7 @@ replicas:
           <li>
             Between two ticks a replica looks for the file. One it can follow it shows in its
             status; one it can't it refuses on stderr, once, with the reason (another network,
-            space, synapse count or split into shards, no <Code>from</Code> key, a tick it is past
+            space, edge count or split into shards, no <Code>from</Code> key, a tick it is past
             already, another name, shard or address for itself, <Code>retries</Code> for a replica
             in the file tier).
           </li>
@@ -1125,8 +1120,8 @@ replicas:
             result, compute tick <Code>from</Code> and vote. The run waits for it at that tick.
           </li>
           <li>
-            The network can't change: its id, its space, its synapses per neuron and the neurons of
-            every shard stay as they are. Those are other files.
+            The network can't change: its id, its space, its edges per node and the nodes of every
+            shard stay as they are. Those are other files.
           </li>
           <li>
             For the next start of the run, use the new file as the network file; the{' '}
@@ -1231,10 +1226,10 @@ replicas:
         <P>
           <Code>spikke sync NETWORK</Code> (with <Code>--shard</Code>, <Code>--replica</Code> or{' '}
           <Code>--identity</Code>, as <Code>run</Code>) brings a shard file, also one left "being
-          written", to the latest committed tick of a run under way without computing: neuron
-          records, synapses, inboxes and lists come from the replicas of its shard and are checked
-          against their votes, and the edits and list changes of the committed batches are applied
-          to the file as at any barrier.
+          written", to the latest committed tick of a run under way without computing: node records,
+          edges, inboxes and lists come from the replicas of its shard and are checked against their
+          votes, and the edits and list changes of the committed batches are applied to the file as
+          at any barrier.
         </P>
         <P>
           The shard needn't fit in RAM: the records go from the link into the file a piece (4 MiB)
@@ -1307,7 +1302,7 @@ replicas:
                 than a quarter above the average of the other shards' typical times.
               </>,
               <>
-                The shard should hold fewer neurons, with a size for every shard. On a shard of
+                The shard should hold fewer nodes, with a size for every shard. On a shard of
                 several replicas also this replica's own time to vote: the reader sees whether the
                 shard is too large or one machine slow.
               </>,
@@ -1319,7 +1314,7 @@ replicas:
                 committed, and in more than half of the ticks the shard committed last was another
                 one.
               </>,
-              <>The shard could hold more neurons, with a size for every shard.</>,
+              <>The shard could hold more nodes, with a size for every shard.</>,
             ],
             [
               <b>It is slower than the other replicas of its shard</b>,
@@ -1336,11 +1331,11 @@ replicas:
           ]}
         />
         <Pre>{`WARNING: shard 1 holds the network back: its ticks take 212 ms, the other shards'
-95 ms on average (last 100 ticks). It should hold fewer neurons. Sizes that would
+95 ms on average (last 100 ticks). It should hold fewer nodes. Sizes that would
 even the ticks: shard 0 31400, shard 1 9300, shard 2 24836 (now 20000, 20000, 25536).
 
 WARNING: shard 2 waited for the other shards 61% of the time (last 100 ticks): it
-could hold more neurons. Sizes that would even the ticks: shard 0 31400, shard 1 9300,
+could hold more nodes. Sizes that would even the ticks: shard 0 31400, shard 1 9300,
 shard 2 24836 (now 20000, 20000, 25536).
 
 WARNING: replica 1b is slower than the other replicas of shard 1: its ticks take
@@ -1349,9 +1344,9 @@ without it. This machine is slow for the shard: the shard's size is not the caus
         <P>Each is one line on the replica's standard error, broken here to fit the page.</P>
         <H3>The suggested sizes</H3>
         <P>
-          A shard's speed is its neuron count divided by its typical time to be committed. The
-          suggested sizes share out the neurons of the space in proportion to the speeds, in whole
-          neurons that add up to the space, at least one for each shard. A warning lists them for up
+          A shard's speed is its node count divided by its typical time to be committed. The
+          suggested sizes share out the nodes of the space in proportion to the speeds, in whole
+          nodes that add up to the space, at least one for each shard. A warning lists them for up
           to 16 shards, and past that only the size of the replica's own shard.
         </P>
         <P>They are an estimate, for three reasons:</P>
@@ -1361,8 +1356,8 @@ without it. This machine is slow for the shard: the shard's size is not the caus
             replicas of one run suggest somewhat different sizes.
           </li>
           <li>
-            A tick's time is not in proportion to its neurons: a dispatch and a barrier cost the
-            same for few neurons as for many, and a shard that moves to another tier (
+            A tick's time is not in proportion to its nodes: a dispatch and a barrier cost the same
+            for few nodes as for many, and a shard that moves to another tier (
             <Ref to="plan" />) changes speed at once.
           </li>
           <li>
@@ -1382,9 +1377,9 @@ without it. This machine is slow for the shard: the shard's size is not the caus
           ), what was measured and told is forgotten, since the replicas or the quorums changed.
         </P>
         <P>
-          Nothing is rebalanced: a run keeps the neurons of every shard, and a <Code>.next</Code>{' '}
-          file can't change them. To act on the sizes, write them into <Code>shards</Code> of the
-          network file (<Ref to="netfile" />) and create the network again with{' '}
+          Nothing is rebalanced: a run keeps the nodes of every shard, and a <Code>.next</Code> file
+          can't change them. To act on the sizes, write them into <Code>shards</Code> of the network
+          file (<Ref to="netfile" />) and create the network again with{' '}
           <Code>spikke create NETWORK</Code>. That is a new network, from tick 0: a network that
           exists isn't split again. A slower replica needs a faster machine, or leaves the run with
           a <Code>.next</Code> file that doesn't list it.

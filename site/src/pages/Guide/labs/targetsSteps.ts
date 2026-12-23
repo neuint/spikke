@@ -1,13 +1,13 @@
 import {
   type Connect,
   type DestinationChange,
+  EdgeTargets,
   finalDestinations,
   NO_INDEX,
-  SynapseTargets,
 } from '../../../model/targets';
 
-// The steps of the synapseTarget lab: the walkthrough of rust/src/domain/synapse_target/ (a space of 5
-// neurons in one dimension, entries of 14 bytes), then three barriers. Each barrier is cut into
+// The steps of the edgeTarget lab: the walkthrough of rust/src/domain/edge_target/ (a space of 5
+// nodes in one dimension, entries of 14 bytes), then three barriers. Each barrier is cut into
 // its removes and its appends (and its compaction), as `apply_barrier` does them, so every step
 // shows one kind of write.
 
@@ -18,7 +18,7 @@ export interface Step {
   label: string;
   /** What the step did, in a sentence. */
   note: string;
-  targets: SynapseTargets;
+  targets: EdgeTargets;
   /** The bytes of the entries the step wrote, and of the links it changed. */
   hot: number[];
 }
@@ -39,7 +39,7 @@ const name = (source: number, index: number) =>
  * holes then outweigh the entries. They end where `applyBarrier` ends. */
 function barrier(
   tick: number,
-  start: SynapseTargets,
+  start: EdgeTargets,
   changes: DestinationChange[],
   connects: Connect[],
   why: string,
@@ -54,14 +54,14 @@ function barrier(
     if (now !== undefined && now !== destination) {
       const linked = removing.remove(now, source, index);
       if (linked) removed.push(linked.entry, linked.link);
-      left.push(`${name(source, index)} leaves neuron ${now}`);
+      left.push(`${name(source, index)} leaves node ${now}`);
     }
     if (now !== destination) joins.push([source, index, destination]);
   }
   for (const connect of connects) joins.push([connect.source, NO_INDEX, connect.to]);
   steps.push({
     label: `tick ${tick}: remove`,
-    note: `Tick ${tick}'s barrier. ${why} First every synapse whose destination changed leaves the list that holds it: ${left.join(', ')}. Its bytes become zeros, a hole, and the free pointer stays.`,
+    note: `Tick ${tick}'s barrier. ${why} First every edge whose destination changed leaves the list that holds it: ${left.join(', ')}. Its bytes become zeros, a hole, and the free pointer stays.`,
     targets: removing,
     hot: removed,
   });
@@ -75,7 +75,7 @@ function barrier(
   const outweigh = appending.holesBytes() > appending.liveBytes();
   steps.push({
     label: `tick ${tick}: append`,
-    note: `Then every synapse joins the end of its new list, with the synapses to add, by source and then index: ${joins.map(([source, index, record]) => `${name(source, index)} → neuron ${record}`).join(', ')}. Holes ${appending.holesBytes()} bytes, entries ${appending.liveBytes()}: ${outweigh ? 'the holes outweigh the entries.' : 'no compaction.'}`,
+    note: `Then every edge joins the end of its new list, with the edges to add, by source and then index: ${joins.map(([source, index, record]) => `${name(source, index)} → node ${record}`).join(', ')}. Holes ${appending.holesBytes()} bytes, entries ${appending.liveBytes()}: ${outweigh ? 'the holes outweigh the entries.' : 'no compaction.'}`,
     targets: appending,
     hot: appended,
   });
@@ -84,7 +84,7 @@ function barrier(
     compacted.compact();
     steps.push({
       label: `tick ${tick}: compact`,
-      note: `The holes took more bytes than the entries, so the heap is written again: every list in neuron order, its entries in list order, from byte 48. The section is ${compacted.used()} bytes again, and every head points at a new place.`,
+      note: `The holes took more bytes than the entries, so the heap is written again: every list in node order, its entries in list order, from byte 48. The section is ${compacted.used()} bytes again, and every head points at a new place.`,
       targets: compacted,
       hot: [],
     });
@@ -94,11 +94,11 @@ function barrier(
 
 /** Every step of the lab, from an empty section. */
 export function targetsSteps(): Step[] {
-  const empty = new SynapseTargets(SIZES, NODES);
+  const empty = new EdgeTargets(SIZES, NODES);
   const steps: Step[] = [
     {
       label: 'empty',
-      note: 'A section for 5 neurons with no lists: the free pointer is 48, the end of the heads, and every head is 0.',
+      note: 'A section for 5 nodes with no lists: the free pointer is 48, the end of the heads, and every head is 0.',
       targets: empty,
       hot: [],
     },
@@ -108,27 +108,23 @@ export function targetsSteps(): Step[] {
     targets = targets.clone();
     const linked = targets.append(to, source, index);
     const linkName =
-      linked.link < 48 ? `the head of neuron ${to}` : `the link of the entry at ${linked.link - 6}`;
+      linked.link < 48 ? `the head of node ${to}` : `the link of the entry at ${linked.link - 6}`;
     steps.push({
       label: `${source}→${to} #${index}`,
-      note: `Synapse ${index} of neuron ${source} leads to neuron ${to}: its entry goes at the free pointer, byte ${linked.entry}, and ${linkName} (byte ${linked.link}) now points at it. The free pointer moves on by 14.`,
+      note: `Edge ${index} of node ${source} leads to node ${to}: its entry goes at the free pointer, byte ${linked.entry}, and ${linkName} (byte ${linked.link}) now points at it. The free pointer moves on by 14.`,
       targets,
       hot: [linked.entry, linked.link],
     });
   }
   const at = (source: number, index: number) => targets.located(source, index) ?? 0;
   const ticks: [DestinationChange[], Connect[], string][] = [
-    [[{ source: 4, index: 1, destination: 1 }], [], 'Synapse 1 of neuron 4 moves to neuron 1.'],
+    [[{ source: 4, index: 1, destination: 1 }], [], 'Edge 1 of node 4 moves to node 1.'],
     [
       [{ source: 3, index: 0, destination: 3 }],
       [{ source: 1, to: 3 }],
-      'Synapse 0 of neuron 3 moves to neuron 3, and neuron 1 adds a synapse to neuron 3 (connect).',
+      'Edge 0 of node 3 moves to node 3, and node 1 adds an edge to node 3 (connect).',
     ],
-    [
-      [],
-      [],
-      'Every synapse moves one neuron on, as in the drift model of the tests: 6 moves at once.',
-    ],
+    [[], [], 'Every edge moves one node on, as in the drift model of the tests: 6 moves at once.'],
   ];
   ticks.forEach(([changes, connects, why], k) => {
     const moves =

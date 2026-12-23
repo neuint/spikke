@@ -1,4 +1,4 @@
-//! The node, edge and `synapseTarget` sections between a graph file and RAM: read and written a
+//! The node, edge and `edgeTarget` sections between a graph file and RAM: read and written a
 //! slice at a time, so the progress bars move and a Ctrl-C is noticed.
 //!
 //! Its modules:
@@ -6,7 +6,7 @@
 //! - `slices`: sliced reads and writes of a section, with progress and Ctrl-C.
 //! - `chunk`: one chunk of the node and edge sections.
 //! - `in_ram`: both sections held in RAM: loaded, and written back.
-//! - `targets`: the `synapseTarget` section: read and checked, written where it changed.
+//! - `targets`: the `edgeTarget` section: read and checked, written where it changed.
 
 mod chunk;
 mod in_ram;

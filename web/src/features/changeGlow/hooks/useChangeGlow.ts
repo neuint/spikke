@@ -1,4 +1,4 @@
-import { type ChangeMoments, changedNeurons, changedSynapses } from '@domain/change';
+import { type ChangeMoments, changedEdges, changedNodes } from '@domain/change';
 import type { Sizes } from '@domain/space';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChangeGlowState } from '../store';
@@ -15,7 +15,7 @@ type ChangeGlowArgs = {
 };
 
 /**
- * When each neuron and synapse last changed, from the reads of the node and edge sections, by
+ * When each node and edge last changed, from the reads of the node and edge sections, by
  * the bytes `state` selects: every new read is compared with the one before. Turning a byte on
  * or off doesn't read again; it counts from the next read on.
  */
@@ -57,15 +57,15 @@ export function useChangeGlow({
       nodesBefore.current = new Map();
       return;
     }
-    const { neuronBytes } = latest.current.state;
+    const { nodeBytes } = latest.current.state;
     note(
       noteRead(
         momentsRef.current,
         nodesBefore.current,
         nodeReads,
         (before, after) => ({
-          neurons: changedNeurons(before.bytes ?? [], after.bytes ?? [], after.first, neuronBytes),
-          synapses: [],
+          nodes: changedNodes(before.bytes ?? [], after.bytes ?? [], after.first, nodeBytes),
+          edges: [],
           moves: [],
         }),
         Date.now(),
@@ -85,14 +85,14 @@ export function useChangeGlow({
         edgesBefore.current,
         edgeReads,
         (before, after) => ({
-          neurons: [],
-          ...changedSynapses(
+          nodes: [],
+          ...changedEdges(
             before.bytes ?? [],
             after.bytes ?? [],
             after.first,
             sizes,
             edgesPerNode,
-            state.synapseBytes,
+            state.edgeBytes,
             state.to,
           ),
         }),
@@ -101,6 +101,6 @@ export function useChangeGlow({
     );
   }, [edgeReads, note]);
 
-  const watching = state.neuronBytes.length > 0 || state.synapseBytes.length > 0 || state.to;
+  const watching = state.nodeBytes.length > 0 || state.edgeBytes.length > 0 || state.to;
   return watching ? moments : NO_MOMENTS;
 }

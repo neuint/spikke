@@ -21,7 +21,7 @@ import {
 import { human, num, parseSize, whole } from '../../../model/sizes';
 import { parseSpace } from '../../../model/space';
 
-/** How the synapses are spread over the neurons they lead to. */
+/** How the edges are spread over the nodes they lead to. */
 type Spread = 'even' | 'one';
 
 type Form = {
@@ -60,7 +60,7 @@ const PRESETS: { label: string; form: Form }[] = [
   { label: 'A model with change', form: { ...BASE, space: '1024x1024x64', changes: '4' } },
   { label: 'A model with connect', form: { ...BASE, space: '1024x1024x64', connects: true } },
   {
-    label: 'Every synapse to one neuron',
+    label: 'Every edge to one node',
     form: { ...BASE, spread: 'one', gpuBudget: '8M' },
   },
   { label: 'A budget too small', form: { ...BASE, gpuBudget: '32' } },
@@ -77,12 +77,12 @@ function compute(form: Form) {
   const edges = BigInt(whole(form.edges, 1, Number.MAX_SAFE_INTEGER, 1));
   const changes = BigInt(whole(form.changes, 0, 16, 0));
   const totalRam = parseSize(form.ram);
-  // A whole network's new file lists every synapse, an entry of S + 6 = 2·D + 12 bytes each.
-  // Spread evenly, every neuron has EDGES synapses leading to it, as on average; or every synapse
-  // leads to neuron 0, so the chunk that holds it has the largest view there is. A run plans
+  // A whole network's new file lists every edge, an entry of S + 6 = 2·D + 12 bytes each.
+  // Spread evenly, every node has EDGES edges leading to it, as on average; or every edge
+  // leads to node 0, so the chunk that holds it has the largest view there is. A run plans
   // from the file's own lists (`ListSizes`), whose longest consecutive ones decide the views.
-  const perNeuron = edges * (space.edge + 6n);
-  const uniform = uniformLists(space.total, perNeuron);
+  const perNode = edges * (space.edge + 6n);
+  const uniform = uniformLists(space.total, perNode);
   const shape: Lists =
     form.spread === 'even'
       ? uniform
@@ -91,11 +91,11 @@ function compute(form: Form) {
           largestView: chunk =>
             chunk === 0n
               ? 0n
-              : headsBytes(chunk < space.total ? chunk : space.total) + space.total * perNeuron,
+              : headsBytes(chunk < space.total ? chunk : space.total) + space.total * perNode,
         };
-  // The free pointer, a head per neuron and the entries; or the length given, holes included.
+  // The free pointer, a head per node and the entries; or the length given, holes included.
   const section = form.targets.trim() ? parseSize(form.targets) : uniform.section;
-  // A run's barriers: every synapse may move, every neuron set CHANGES destinations and add one.
+  // A run's barriers: every edge may move, every node set CHANGES destinations and add one.
   const barrier = fileBarrier(space.total, edges, changes, form.connects);
   const planned = plan({
     nodes: space.total,
@@ -113,7 +113,7 @@ function compute(form: Form) {
     maxBinding: parseSize(form.binding),
     shared: form.shared,
   });
-  return { space, edges, changes, totalRam, section, perNeuron, shape, barrier, planned };
+  return { space, edges, changes, totalRam, section, perNode, shape, barrier, planned };
 }
 
 /** The planner of `domain/plan/`, with every bound on the chunk size shown. */
@@ -126,27 +126,27 @@ export function PlannerLab() {
   let meters: [string, bigint][] = [];
   let lines: string[] = [];
   if (value) {
-    const { space, edges, changes, totalRam, section, perNeuron, shape, barrier, planned } = value;
+    const { space, edges, changes, totalRam, section, perNode, shape, barrier, planned } = value;
     const entry = listEntryBytes(space.used);
     const connectWords = form.connects ? connectRecordWords(space.used) : 0n;
-    meters = [...planned.bounds, ['neurons in the graph', space.total]];
+    meters = [...planned.bounds, ['nodes in the graph', space.total]];
     const file = planned.error === undefined && planned.tier === 'file';
     lines = [
-      `bytes per neuron     17 + ${space.edge}·${edges} = ${planned.perNode}   (a synapse is 6 + 2·${space.used} = ${space.edge} bytes in ${space.used} dimension${space.used === 1 ? '' : 's'})`,
+      `bytes per node     17 + ${space.edge}·${edges} = ${planned.perNode}   (an edge is 6 + 2·${space.used} = ${space.edge} bytes in ${space.used} dimension${space.used === 1 ? '' : 's'})`,
       `graph                ${num(space.total)} × ${planned.perNode} = ${human(planned.graph)}`,
-      `GPU per neuron       ${planned.perNode} + ${edges}·4 + ${changes}·${editRecordWords(space.used)}·4 + ${connectWords}·4 = ${planned.gpuPerNode}   (an index for each synapse a tick changes, room for CHANGES edit records of 2·${space.used} + 6 words, and with connect for a synapse to add of ${space.used} + 1 words; a staging buffer of at most 16 MiB and the view of the chunk's lists come on top)`,
+      `GPU per node       ${planned.perNode} + ${edges}·4 + ${changes}·${editRecordWords(space.used)}·4 + ${connectWords}·4 = ${planned.gpuPerNode}   (an index for each edge a tick changes, room for CHANGES edit records of 2·${space.used} + 6 words, and with connect for an edge to add of ${space.used} + 1 words; a staging buffer of at most 16 MiB and the view of the chunk's lists come on top)`,
       `RAM budget           ${human(planned.ram)}${form.ramBudget.trim() ? '' : `  (half of ${human(totalRam)})`}`,
       `GPU budget           ${human(planned.gpu)}${form.gpuBudget.trim() ? '' : form.shared ? '  (min of max buffer and a quarter of the RAM budget)' : '  (the max buffer)'}`,
       `binding cap          ${human(planned.bindingCap)}  (min of max binding, max buffer, 4 GiB − 4)`,
-      `host copies/chunk    ${planned.copies}  (chunk + read-back${file ? ' + file read' : ''})${form.shared ? `, + ${planned.gpuPerNode} bytes per neuron: the GPU's buffers are RAM here` : ''}`,
+      `host copies/chunk    ${planned.copies}  (chunk + read-back${file ? ' + file read' : ''})${form.shared ? `, + ${planned.gpuPerNode} bytes per node: the GPU's buffers are RAM here` : ''}`,
       `a tick's edits       ${changes} · ${num(space.total)} · ${EDIT_HOST_BYTES} = ${human(planned.edits)}  (held in host memory whole, in every tier: the chunks get the RAM budget less them)`,
-      `a tick's connects    ${form.connects ? `${num(space.total)} · ${CONNECT_HOST_BYTES} = ${human(planned.connects)}  (one synapse to add per neuron, held in host memory until the barrier, like the edits)` : '0  (the model has no connect)'}`,
-      `synapseTarget        ${human(section)}${form.targets.trim() ? '' : `  (a new file's: 8 + 8·${num(space.total)} + ${num(space.total)}·${edges}·${space.edge + 6n})`}`,
+      `a tick's connects    ${form.connects ? `${num(space.total)} · ${CONNECT_HOST_BYTES} = ${human(planned.connects)}  (one edge to add per node, held in host memory until the barrier, like the edits)` : '0  (the model has no connect)'}`,
+      `edgeTarget        ${human(section)}${form.targets.trim() ? '' : `  (a new file's: 8 + 8·${num(space.total)} + ${num(space.total)}·${edges}·${space.edge + 6n})`}`,
       form.spread === 'even'
-        ? `lists per neuron     ${edges}·(2·${space.used} + 12) = ${perNeuron}  (assumed: every neuron has EDGES synapses leading to it; a run plans from the file's own lists)`
-        : `lists               all ${num(space.total)}·${edges} entries in the list of neuron 0: the chunk that holds it has a view of them all`,
-      `lists as they grow   ${SECTION_RESERVE} × ${human(section)} + ${num(barrier.moves + barrier.connects)}·${entry} = ${human(planned.section)}  (kept whole in RAM for a run: the section, room for it to double as synapses move, and an entry for every synapse that moves or is added at the one barrier that may pass the room before the run stops)`,
-      `lists for the run    ${human(planned.sectionRam)}  (${form.shared ? "that twice, for the GPU's views are RAM here, " : 'that, '}a u32 a synapse for the list it is in, and what a barrier holds: ${MOVE_HOST_BYTES} bytes for each synapse that moves, ${EDITED_HOST_BYTES} for each edit's destination${form.connects ? `, ${CONNECT_LIST_BYTES} for each synapse to add` : ''}; the chunks get the RAM budget less it; create keeps none)`,
+        ? `lists per node     ${edges}·(2·${space.used} + 12) = ${perNode}  (assumed: every node has EDGES edges leading to it; a run plans from the file's own lists)`
+        : `lists               all ${num(space.total)}·${edges} entries in the list of node 0: the chunk that holds it has a view of them all`,
+      `lists as they grow   ${SECTION_RESERVE} × ${human(section)} + ${num(barrier.moves + barrier.connects)}·${entry} = ${human(planned.section)}  (kept whole in RAM for a run: the section, room for it to double as edges move, and an entry for every edge that moves or is added at the one barrier that may pass the room before the run stops)`,
+      `lists for the run    ${human(planned.sectionRam)}  (${form.shared ? "that twice, for the GPU's views are RAM here, " : 'that, '}a u32 an edge for the list it is in, and what a barrier holds: ${MOVE_HOST_BYTES} bytes for each edge that moves, ${EDITED_HOST_BYTES} for each edit's destination${form.connects ? `, ${CONNECT_LIST_BYTES} for each edge to add` : ''}; the chunks get the RAM budget less it; create keeps none)`,
     ];
     if (planned.error === undefined) {
       if (planned.ramTierHost !== undefined) {
@@ -156,8 +156,8 @@ export function PlannerLab() {
       }
       lines.push(
         `chunk                min of the bounds = ${num(planned.raw)}${planned.cap !== planned.raw ? `, rounded down to a multiple of 4 = ${num(planned.cap)}` : ''}`,
-        `view of a chunk      ${SECTION_RESERVE} × (8 + 8·${num(planned.cap)} + ${form.spread === 'even' ? `${num(planned.cap)}·${perNeuron}` : `${num(space.total)}·${perNeuron}`}) = ${human(planned.views)}  (the GPU holds only the lists of the chunk it runs, with room for them to double: the largest view, ${human(shape.largestView(planned.cap))}, and as much again, with the chunk in the GPU budget)`,
-        `staging buffer       ${human(stagingRecords(space.edge, edges, planned.cap) * ((space.edge + 3n) / 4n) * 4n)}  (the changed synapses' records, gathered in batches)`,
+        `view of a chunk      ${SECTION_RESERVE} × (8 + 8·${num(planned.cap)} + ${form.spread === 'even' ? `${num(planned.cap)}·${perNode}` : `${num(space.total)}·${perNode}`}) = ${human(planned.views)}  (the GPU holds only the lists of the chunk it runs, with room for them to double: the largest view, ${human(shape.largestView(planned.cap))}, and as much again, with the chunk in the GPU budget)`,
+        `staging buffer       ${human(stagingRecords(space.edge, edges, planned.cap) * ((space.edge + 3n) / 4n) * 4n)}  (the changed edges' records, gathered in batches)`,
       );
     }
   }
@@ -165,7 +165,7 @@ export function PlannerLab() {
     (least, meter) => (meter[1] < least ? meter[1] : least),
     meters[0]?.[1] ?? 0n,
   );
-  const scale = (neurons: bigint) => Math.log2(Number(neurons) + 2);
+  const scale = (nodes: bigint) => Math.log2(Number(nodes) + 2);
   const top = Math.max(...meters.map(meter => scale(meter[1])), 1);
   const planned = value?.planned;
   return (
@@ -192,7 +192,7 @@ export function PlannerLab() {
           onChange={set('changes')}
         />
         <Field
-          label="synapseTarget"
+          label="edgeTarget"
           width="s"
           placeholder="a new file's"
           value={form.targets}
@@ -204,10 +204,10 @@ export function PlannerLab() {
           The model has connect
         </Checkbox>
         <Choice<Spread>
-          label="The synapses lead"
+          label="The edges lead"
           options={[
             { value: 'even', label: 'evenly' },
-            { value: 'one', label: 'all to neuron 0' },
+            { value: 'one', label: 'all to node 0' },
           ]}
           value={form.spread}
           onChange={spread => setForm(old => ({ ...old, spread }))}
@@ -233,14 +233,14 @@ export function PlannerLab() {
           GPU shares memory with the CPU
         </Checkbox>
       </Controls>
-      {meters.map(([name, neurons]) => (
-        <div key={name} className={`meter${neurons === smallest ? ' win' : ''}`}>
+      {meters.map(([name, nodes]) => (
+        <div key={name} className={`meter${nodes === smallest ? ' win' : ''}`}>
           <span>{name}</span>
           <Progress
-            type={neurons === smallest ? 'highlight' : 'secondary'}
-            value={Math.max(1, (100 * scale(neurons)) / top)}
+            type={nodes === smallest ? 'highlight' : 'secondary'}
+            value={Math.max(1, (100 * scale(nodes)) / top)}
           />
-          <span>{num(neurons)} neurons</span>
+          <span>{num(nodes)} nodes</span>
         </div>
       ))}
       <div className="stack">
@@ -251,7 +251,7 @@ export function PlannerLab() {
         ) : (
           planned && (
             <Alert type="primary" title={`tier: ${planned.tier}`}>
-              {num(planned.cap)} neurons ({human(planned.cap * planned.perNode)}) per chunk ·{' '}
+              {num(planned.cap)} nodes ({human(planned.cap * planned.perNode)}) per chunk ·{' '}
               {num(planned.chunks)} chunk{planned.chunks === 1n ? '' : 's'}. {ABOUT[planned.tier]}
             </Alert>
           )

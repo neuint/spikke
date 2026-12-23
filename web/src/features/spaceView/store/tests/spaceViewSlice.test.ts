@@ -1,7 +1,7 @@
 import { ViewMode } from '../../enums';
 import {
   resetView,
-  selectNeuron,
+  selectNode,
   setAngleDegrees,
   setMode,
   setSliceCoordinate,
@@ -27,7 +27,7 @@ describe('spaceViewSlice', () => {
 
   it('forgets everything on reset', () => {
     let state = reduce(undefined, setMode(ViewMode.Slice));
-    state = reduce(state, selectNeuron(5));
+    state = reduce(state, selectNode(5));
     state = reduce(state, resetView());
     expect(state).toMatchObject({ mode: ViewMode.Turn, selected: null });
   });

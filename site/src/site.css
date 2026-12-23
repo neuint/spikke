@@ -338,7 +338,7 @@ canvas {
   color: var(--ink-soft);
   font-size: 11px;
 }
-/* The cells of a synapseTarget section, in the lab of the guide: a hole is dashed, and the cells
+/* The cells of an edgeTarget section, in the lab of the guide: a hole is dashed, and the cells
    a step wrote are lit. */
 .parts.heap div {
   min-width: 96px;
@@ -556,7 +556,7 @@ canvas {
   gap: 5px;
   margin-top: 4px;
 }
-.invocation .neuron {
+.invocation .node {
   display: grid;
   gap: 3px;
   justify-items: center;
@@ -581,7 +581,7 @@ canvas {
   padding: 0 2px;
   font-size: 10.5px;
 }
-.invocation .synapses {
+.invocation .edges {
   display: flex;
   gap: 2px;
 }

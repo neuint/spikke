@@ -1,20 +1,20 @@
-//! `SynapseTargets`: the host's copy of the section, and the words it is read and written by.
+//! `EdgeTargets`: the host's copy of the section, and the words it is read and written by.
 
+use crate::domain::edge_target::layout::{self, INDEX_BYTES};
+use crate::domain::edge_target::located::Located;
 use crate::domain::format::{Dimensions, Shape};
-use crate::domain::synapse_target::layout::{self, INDEX_BYTES};
-use crate::domain::synapse_target::located::Located;
 
-/// The `synapseTarget` section of one file.
+/// The `edgeTarget` section of one file.
 #[derive(Clone, Debug)]
-pub struct SynapseTargets {
+pub struct EdgeTargets {
     pub(super) bytes: Vec<u8>,
     pub(super) nodes: u64,
     pub(super) dimensions: Dimensions,
     /// The node of the space that the file's first record is.
     pub(super) first_node: u64,
-    /// `EDGES` of the network: the synapses of each source.
+    /// `EDGES` of the network: the edge records of each source.
     pub(super) edges: u64,
-    /// A cache of the lists: where each synapse is ([`Located`]). Built by the first barrier
+    /// A cache of the lists: where each edge is ([`Located`]). Built by the first barrier
     /// with changes, then kept up to date by `append` and `remove`. Entries added by `connect`
     /// aren't in it.
     pub(super) located: Option<Located>,
@@ -24,9 +24,9 @@ pub struct SynapseTargets {
     pub(super) changed: bool,
 }
 
-impl PartialEq for SynapseTargets {
+impl PartialEq for EdgeTargets {
     /// Equal when the bytes are: the cache says nothing the bytes don't.
-    fn eq(&self, other: &SynapseTargets) -> bool {
+    fn eq(&self, other: &EdgeTargets) -> bool {
         self.bytes == other.bytes
             && self.nodes == other.nodes
             && self.dimensions == other.dimensions
@@ -34,16 +34,16 @@ impl PartialEq for SynapseTargets {
     }
 }
 
-impl Eq for SynapseTargets {}
+impl Eq for EdgeTargets {}
 
-impl SynapseTargets {
+impl EdgeTargets {
     /// A section of empty lists for the nodes of `shape`.
     #[must_use]
-    pub fn new(shape: Shape) -> SynapseTargets {
+    pub fn new(shape: Shape) -> EdgeTargets {
         let heads: u64 = layout::heads_bytes(shape.nodes);
         let mut bytes: Vec<u8> = vec![0; Self::index(heads)];
         bytes[..8].copy_from_slice(&heads.to_le_bytes());
-        SynapseTargets {
+        EdgeTargets {
             bytes,
             nodes: shape.nodes,
             dimensions: shape.dimensions,
@@ -82,7 +82,7 @@ impl SynapseTargets {
     }
 
     /// Whether the section changed since it was read from its file, or last written to it
-    /// ([`SynapseTargets::set_written`]); a new one has never been written.
+    /// ([`EdgeTargets::set_written`]); a new one has never been written.
     #[must_use]
     pub fn is_changed(&self) -> bool {
         self.changed

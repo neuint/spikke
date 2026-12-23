@@ -1,6 +1,6 @@
 export enum Section {
-  Neurons = 'neurons',
-  Synapses = 'synapses',
+  Nodes = 'nodes',
+  Edges = 'edges',
   Inboxes = 'inboxes',
   Outputs = 'outputs',
 }

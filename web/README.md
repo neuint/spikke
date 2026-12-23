@@ -4,8 +4,8 @@ The page that `spikke monitor` serves: the machines the monitor reaches, the net
 files make up, the replicas with their traffic (the last 30 seconds, and by the minute for a
 day) and what happened in their runs as it happens, a whole network drawn in its space (4 and more
 dimensions projected into 3) or listed as the 32-bit words the GPU holds it in, with the bytes
-that change marked, whichever machines hold its shards, and any range of neurons,
-synapses, inboxes and outputs as bytes.
+that change marked, whichever machines hold its shards, and any range of nodes,
+edges, inboxes and outputs as bytes.
 
 The production build is embedded in the `spikke` binary and served by `spikke monitor PATH…`.
 What the monitor answers, how a running replica is shown and how the page puts the shards of a
@@ -64,7 +64,7 @@ TypeScript with no React. `domain/record/constants` repeats the record layout of
 
 ## What is not there yet
 
-- The network screen draws at most 4 096 neurons as points on a 2D canvas. Cells for large
+- The network screen draws at most 4 096 nodes as points on a 2D canvas. Cells for large
   spaces and WebGPU drawing aren't built.
 - Traffic per message type, signal batches and the side-by-side compare of two replicas.
 - Live updates use polling once a second.

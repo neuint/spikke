@@ -1,8 +1,8 @@
 //! What the tests of this folder share.
 
+use crate::domain::edge_target::moves::{DestinationChange, Moves, OwnMove};
+use crate::domain::edge_target::targets::EdgeTargets;
 use crate::domain::format::{Dimensions, Position, Shape};
-use crate::domain::synapse_target::moves::{DestinationChange, Moves, OwnMove};
-use crate::domain::synapse_target::targets::SynapseTargets;
 
 pub(super) fn shape() -> Shape {
     Shape::try_new(Dimensions::try_new(&[5]).unwrap(), 2).unwrap()
@@ -14,8 +14,8 @@ pub(super) fn pos(first: u32) -> Position {
     position
 }
 
-pub(super) fn built() -> SynapseTargets {
-    let mut targets = SynapseTargets::new(shape());
+pub(super) fn built() -> EdgeTargets {
+    let mut targets = EdgeTargets::new(shape());
     for (source, to, index) in [
         (3, 0, 0),
         (1, 2, 0),
@@ -29,7 +29,7 @@ pub(super) fn built() -> SynapseTargets {
     targets
 }
 
-pub(super) fn firsts(targets: &SynapseTargets, record: u64) -> Vec<(u32, u32)> {
+pub(super) fn firsts(targets: &EdgeTargets, record: u64) -> Vec<(u32, u32)> {
     targets
         .entries(record)
         .iter()
@@ -52,7 +52,7 @@ pub(super) fn change(
 }
 
 /// `changes` as a barrier takes them: those with no `by` as the own results of a network of
-/// 2 synapses per node.
+/// 2 edges per node.
 pub(super) fn moves(changes: &[DestinationChange]) -> Moves {
     let own: Vec<OwnMove> = changes
         .iter()
@@ -82,8 +82,8 @@ pub(super) fn small_file() -> Shape {
     }
 }
 
-pub(super) fn small() -> SynapseTargets {
-    let mut targets = SynapseTargets::new(small_file());
+pub(super) fn small() -> EdgeTargets {
+    let mut targets = EdgeTargets::new(small_file());
     for (source, to, index) in [(3, 0, 0), (4, 0, 1), (2, 0, 0), (1, 2, 0)] {
         targets.append(to, &pos(source), index);
     }

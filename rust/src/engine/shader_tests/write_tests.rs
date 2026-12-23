@@ -5,14 +5,14 @@ use crate::engine::shader_tests::harness::{self, EDGE_INFO_WORDS, Inputs, NODE, 
 
 #[test]
 fn writes_bytes_and_versions_in_place() {
-    // 4 dimensions: a synapse record is 14 bytes, so it isn't word-aligned either.
+    // 4 dimensions: an edge record is 14 bytes, so it isn't word-aligned either.
     let space = harness::dimensions(&[2, 2, 2, 2]);
     let edge = space.edge_bytes() as usize;
     let nodes = harness::pattern(3 * NODE, 9);
     let edges = harness::pattern(3 * edge, 41);
     // (operation, index, value): 0 sets byte `index` of `nodes`, 1 of `edges`, 2 the version of
-    // neuron `index`, 3 of synapse `index`. Values carry high bits that must be dropped; the
-    // versions of neurons 1 and 2 (bytes 17 and 34) and of synapse 1 (byte 14) are mid-word.
+    // node `index`, 3 of edge `index`. Values carry high bits that must be dropped; the
+    // versions of nodes 1 and 2 (bytes 17 and 34) and of edge 1 (byte 14) are mid-word.
     let cases: [u32; 24] = [
         0, 0, 0x1FF, 0, 5, 0x12, 1, 7, 0xABC, 1, 41, 0x77, 2, 1, 0x1EE, 2, 2, 0x42, 3, 1, 0x99, 3,
         2, 0x55,
@@ -42,17 +42,17 @@ fn writes_bytes_and_versions_in_place() {
 
 #[test]
 fn writes_u32_and_info_in_place() {
-    // 4 dimensions: a synapse record is 14 bytes, so it isn't word-aligned either.
+    // 4 dimensions: an edge record is 14 bytes, so it isn't word-aligned either.
     let space = harness::dimensions(&[2, 2, 2, 2]);
     let edge = space.edge_bytes() as usize;
     let info_at = edge - EDGE_INFO_BYTES as usize;
     let nodes = harness::pattern(5 * NODE + 3, 9);
     let edges = harness::pattern(5 * edge + 6, 41);
     // (operation, index, value): 4 sets the u32 at byte `index` of `nodes`, 5 of `edges`, 6 the
-    // info of neuron `index`, 7 of synapse `index`. The u32s start at every offset within a
-    // word, past the records the infos are written to. So do the infos of neurons 0 to 3, at
-    // bytes 1, 18, 35 and 52; those of synapses 0 to 3 are at bytes 9, 23, 37 and 51 (a
-    // synapse's info never starts at an even byte).
+    // info of node `index`, 7 of edge `index`. The u32s start at every offset within a
+    // word, past the records the infos are written to. So do the infos of nodes 0 to 3, at
+    // bytes 1, 18, 35 and 52; those of edges 0 to 3 are at bytes 9, 23, 37 and 51 (an
+    // edge's info never starts at an even byte).
     let mut cases: Vec<u32> = Vec::new();
     for k in 0..4u32 {
         cases.extend([4, 69 + 5 * k, 0xA1B2_C3D4 ^ (k * 0x0101_0101)]);
@@ -91,7 +91,7 @@ fn writes_u32_and_info_in_place() {
 }
 
 #[test]
-fn a_model_reads_and_writes_bytes_and_integers_of_a_neurons_info() {
+fn a_model_reads_and_writes_bytes_and_integers_of_a_nodes_info() {
     let info = harness::pattern(NODE_INFO_BYTES as usize, 77);
     // High bits that a byte must drop, and four different bytes.
     let value = 0x8A6B_4C2Du32;
@@ -102,7 +102,7 @@ fn a_model_reads_and_writes_bytes_and_integers_of_a_neurons_info() {
         ..Inputs::new(harness::dimensions(&[1]))
     };
     let per_case = 2 + 2 * NODE_INFO_WORDS;
-    let out = harness::run("neuronHelpers", &inputs, per_case * info.len(), 1);
+    let out = harness::run("nodeHelpers", &inputs, per_case * info.len(), 1);
     for at in 0..info.len() {
         let got = &out.results[per_case * at..per_case * (at + 1)];
         let (read, written) = got.split_at(2);
@@ -131,7 +131,7 @@ fn a_model_reads_and_writes_bytes_and_integers_of_a_neurons_info() {
 }
 
 #[test]
-fn a_model_reads_and_writes_bytes_and_integers_of_a_synapses_info() {
+fn a_model_reads_and_writes_bytes_and_integers_of_a_edges_info() {
     // Bytes 3 and 4 are an i16 that straddles the two words, and a negative one.
     let info: Vec<u8> = vec![0x34, 0x12, 0xFE, 0x80, 0xFF];
     let value = 0x8A6B_C72Du32;
@@ -142,7 +142,7 @@ fn a_model_reads_and_writes_bytes_and_integers_of_a_synapses_info() {
         ..Inputs::new(harness::dimensions(&[1]))
     };
     let per_case = 2 + 2 * EDGE_INFO_WORDS;
-    let out = harness::run("synapseHelpers", &inputs, per_case * info.len(), 1);
+    let out = harness::run("edgeHelpers", &inputs, per_case * info.len(), 1);
     for at in 0..info.len() {
         let got = &out.results[per_case * at..per_case * (at + 1)];
         let (read, written) = got.split_at(2);

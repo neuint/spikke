@@ -1,5 +1,6 @@
 //! The 360-byte header: encoding, decoding and validation against the length of the file.
 
+use crate::domain::edge_target::{entry_bytes, heads_bytes};
 use crate::domain::format::dimensions::Dimensions;
 use crate::domain::format::format_error::FormatError;
 use crate::domain::format::layout::{
@@ -9,7 +10,6 @@ use crate::domain::format::layout::{
 };
 use crate::domain::format::shape::Shape;
 use crate::domain::format::shard::Shard;
-use crate::domain::synapse_target::{entry_bytes, heads_bytes};
 
 /// Whether a file's contents are complete.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,7 +29,7 @@ pub struct Header {
     pub status: Status,
     /// Ticks run so far.
     pub tick: u64,
-    /// Length in bytes of the `synapseTarget` section: the heads and whole entries.
+    /// Length in bytes of the `edgeTarget` section: the heads and whole entries.
     pub targets: u64,
 }
 

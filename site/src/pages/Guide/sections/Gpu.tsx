@@ -15,10 +15,10 @@ import { ShaderLab } from '../labs/ShaderLab';
 import { WordsLab } from '../labs/WordsLab';
 import {
   NAVIGATE_BYTES,
+  NAVIGATE_EDGES,
   NAVIGATE_LISTS,
-  NAVIGATE_NEURONS,
+  NAVIGATE_NODES,
   NAVIGATE_SPACE,
-  NAVIGATE_SYNAPSES,
 } from './functions/navigate';
 import { title } from './nav';
 import { Ref } from './Ref';
@@ -47,7 +47,7 @@ export function Gpu() {
               <>0</>,
               <Code>nodes</Code>,
               <>storage, read-write</>,
-              <>The chunk's neuron records, 17 bytes each, packed into words.</>,
+              <>The chunk's node records, 17 bytes each, packed into words.</>,
               <>create, tick</>,
             ],
             [
@@ -55,7 +55,7 @@ export function Gpu() {
               <Code>edges</Code>,
               <>storage, read-write</>,
               <>
-                The chunk's synapse records, <Code>6 + 2·D</Code> bytes each (<Ref to="records" />
+                The chunk's edge records, <Code>6 + 2·D</Code> bytes each (<Ref to="records" />
                 ).
               </>,
               <>create, tick, gather</>,
@@ -78,7 +78,7 @@ export function Gpu() {
               <>4</>,
               <Code>firstPosition</Code>,
               <>storage, read, D × u32</>,
-              <>The position of the chunk's first neuron in the whole space.</>,
+              <>The position of the chunk's first node in the whole space.</>,
               <>create, destinations, tick</>,
             ],
             [
@@ -86,8 +86,8 @@ export function Gpu() {
               <Code>inbox</Code>,
               <>storage, read, i32</>,
               <>
-                What every neuron of the <i>file</i> was sent in the last tick: CHANNELS values
-                each, in the file's neuron order.
+                What every node of the <i>file</i> was sent in the last tick: CHANNELS values each,
+                in the file's node order.
               </>,
               <>tick</>,
             ],
@@ -96,7 +96,7 @@ export function Gpu() {
               <Code>nextInbox</Code>,
               <>storage, atomic i32</>,
               <>
-                What the neurons are sent in this tick, laid out like <Code>inbox</Code>.
+                What the nodes are sent in this tick, laid out like <Code>inbox</Code>.
               </>,
               <>tick, deliver, seal</>,
             ],
@@ -104,7 +104,7 @@ export function Gpu() {
               <>7</>,
               <Code>shardBounds</Code>,
               <>storage, read, 2·D × u32</>,
-              <>The positions of the first and the last neuron of the file.</>,
+              <>The positions of the first and the last node of the file.</>,
               <>tick</>,
             ],
             [
@@ -112,7 +112,7 @@ export function Gpu() {
               <Code>outbox</Code>,
               <>storage, atomic u32</>,
               <>
-                Signals to neurons of other shards: word 0 counts them, then a record of{' '}
+                Signals to nodes of other shards: word 0 counts them, then a record of{' '}
                 <Code>D + 2</Code> words each (the receiver's position, the channel, the amount).
                 Only in a file that is a part (<Ref to="together" />
                 ).
@@ -123,7 +123,7 @@ export function Gpu() {
               <>9</>,
               <Code>incoming</Code>,
               <>storage, read</>,
-              <>Signals from other shards: neuron, channel, amount.</>,
+              <>Signals from other shards: node, channel, amount.</>,
               <>deliver</>,
             ],
             [
@@ -131,7 +131,7 @@ export function Gpu() {
               <Code>digest</Code>,
               <>storage, atomic u32</>,
               <>
-                Sums over the tick's result, 4 words for every block of 1024 neurons (
+                Sums over the tick's result, 4 words for every block of 1024 nodes (
                 <Ref to="shader" />
                 ).
               </>,
@@ -142,7 +142,7 @@ export function Gpu() {
               <Code>outputs</Code>,
               <>storage, read-write u32</>,
               <>
-                What <Code>neuron</Code> returned for each neuron of the chunk in this tick, a word
+                What <Code>node</Code> returned for each node of the chunk in this tick, a word
                 each. Nothing in a tick reads it: the host does, for a recording or the monitor (
                 <Ref to="feeds" />
                 ).
@@ -154,7 +154,7 @@ export function Gpu() {
               <Code>ran</Code>,
               <>storage, atomic u32</>,
               <>
-                One word: the neurons the dispatch ran the tick for. Every invocation adds its own;
+                One word: the nodes the dispatch ran the tick for. Every invocation adds its own;
                 the host sets it to 0 before the dispatch and reads it after.
               </>,
               <>tick</>,
@@ -164,9 +164,9 @@ export function Gpu() {
               <Code>changed</Code>,
               <>storage, atomic u32</>,
               <>
-                The synapses the dispatch wrote because their info or where they lead changed: word
-                0 counts them, then the index in the chunk of each, in no defined order. Room for
-                every synapse of the chunk (<Ref to="change" />
+                The edges the dispatch wrote because their info or where they lead changed: word 0
+                counts them, then the index in the chunk of each, in no defined order. Room for
+                every edge of the chunk (<Ref to="change" />
                 ).
               </>,
               <>tick, gather</>,
@@ -186,20 +186,20 @@ export function Gpu() {
               <Code>edits</Code>,
               <>storage, atomic u32</>,
               <>
-                The edit outbox: the edits of synapses the neurons asked for (<Code>change</Code>):
-                word 0 counts them, then <Code>2·D + 6</Code> words each. Room for{' '}
-                <Code>CHANGES</Code> per neuron of the chunk, at least one.
+                The edit outbox: the edits of edges the nodes asked for (<Code>change</Code>): word
+                0 counts them, then <Code>2·D + 6</Code> words each. Room for <Code>CHANGES</Code>{' '}
+                per node of the chunk, at least one.
               </>,
               <>tick</>,
             ],
             [
               <>16</>,
-              <Code>synapseTarget</Code>,
+              <Code>edgeTarget</Code>,
               <>storage, read u32</>,
               <>
-                The view of the chunk's lists of incoming synapses: the layout of the file's
-                synapseTarget section, made by the host for the chunk's neurons alone, with no hole.
-                Never written by the GPU (<Ref to="targets" />
+                The view of the chunk's lists of incoming edges: the layout of the file's edgeTarget
+                section, made by the host for the chunk's nodes alone, with no hole. Never written
+                by the GPU (<Ref to="targets" />
                 ).
               </>,
               <>tick</>,
@@ -209,9 +209,9 @@ export function Gpu() {
               <Code>connects</Code>,
               <>storage, atomic u32</>,
               <>
-                The connect outbox: the synapses the neurons asked to add (<Code>connect</Code>):
-                word 0 counts them, then <Code>D + 1</Code> words each (the destination's position,
-                the neuron that asked). Room for one per neuron of the chunk, at least one.
+                The connect outbox: the edges the nodes asked to add (<Code>connect</Code>): word 0
+                counts them, then <Code>D + 1</Code> words each (the destination's position, the
+                node that asked). Room for one per node of the chunk, at least one.
               </>,
               <>tick</>,
             ],
@@ -220,8 +220,8 @@ export function Gpu() {
               <Code>destinationWords</Code>,
               <>storage, read-write u32</>,
               <>
-                Where the synapses of a range of the space lead, <Code>D</Code> words each, from
-                which the host builds a new file's lists. Only when a file is created.
+                Where the edges of a range of the space lead, <Code>D</Code> words each, from which
+                the host builds a new file's lists. Only when a file is created.
               </>,
               <>destinations</>,
             ],
@@ -230,22 +230,22 @@ export function Gpu() {
         <DataTable
           head={[<>Field of params</>, <>Holds</>]}
           rows={[
-            [<Code>nodeCount</Code>, <>Neurons in the chunk.</>],
-            [<Code>edgesPerNode</Code>, <>Synapses per neuron.</>],
+            [<Code>nodeCount</Code>, <>Nodes in the chunk.</>],
+            [<Code>edgesPerNode</Code>, <>Edges per node.</>],
             [
               <Code>dimensionCount</Code>,
               <>
-                Dimensions the space uses, <Code>D</Code>: a synapse stores a coordinate for each.
+                Dimensions the space uses, <Code>D</Code>: an edge stores a coordinate for each.
               </>,
             ],
-            [<Code>firstNode</Code>, <>The index within the file of the chunk's first neuron.</>],
-            [<Code>shardNodes</Code>, <>Neurons in the file: the size of the inboxes.</>],
+            [<Code>firstNode</Code>, <>The index within the file of the chunk's first node.</>],
+            [<Code>shardNodes</Code>, <>Nodes in the file: the size of the inboxes.</>],
             [<Code>tick</Code>, <>The tick being run (its low 32 bits).</>],
             [
               <>
                 <Code>networkLow</Code>, <Code>networkHigh</Code>
               </>,
-              <>The network id, which seeds every neuron's and synapse's random numbers.</>,
+              <>The network id, which seeds every node's and edge's random numbers.</>,
             ],
             [
               <Code>outboxCapacity</Code>,
@@ -268,15 +268,14 @@ export function Gpu() {
             [
               <Code>editCapacity</Code>,
               <>
-                Edits the edit outbox has room for: <Code>CHANGES</Code> for each neuron of the
-                chunk.
+                Edits the edit outbox has room for: <Code>CHANGES</Code> for each node of the chunk.
               </>,
             ],
             [
               <Code>connectCapacity</Code>,
               <>
-                Synapses the connect outbox has room for: one for each neuron of the chunk, 0 for a
-                model without <Code>connect</Code>.
+                Edges the connect outbox has room for: one for each node of the chunk, 0 for a model
+                without <Code>connect</Code>.
               </>,
             ],
           ]}
@@ -284,7 +283,7 @@ export function Gpu() {
         <H3>One chunk of a tick</H3>
         <ol>
           <li>
-            <b>Upload</b> the chunk's neuron and synapse bytes, the view of its lists, the first
+            <b>Upload</b> the chunk's node and edge bytes, the view of its lists, the first
             position, and the params. Buffers are created and filled inside error scopes, so a
             failed allocation is an error message, not a crash.
           </li>
@@ -294,22 +293,22 @@ export function Gpu() {
             wall-clock time of the dispatch, which includes the cost of submitting it.
           </li>
           <li>
-            <b>Check</b> that the shader reached every neuron: the count it left in <Code>ran</Code>{' '}
-            must be the chunk's neuron count.
+            <b>Check</b> that the shader reached every node: the count it left in <Code>ran</Code>{' '}
+            must be the chunk's node count.
           </li>
           <li>
             <b>Drain the outboxes</b>: the signals to other shards, in a file that is a part of a
-            network, the edits, of a model with <Code>change</Code>, and the synapses to add, of a
+            network, the edits, of a model with <Code>change</Code>, and the edges to add, of a
             model with <Code>connect</Code>.
           </li>
           <li>
-            <b>Gather</b> the synapses the tick changed: read the count in <Code>changed</Code>, and
-            if it isn't 0 dispatch <Code>gather</Code> a batch at a time, read each batch of records
+            <b>Gather</b> the edges the tick changed: read the count in <Code>changed</Code>, and if
+            it isn't 0 dispatch <Code>gather</Code> a batch at a time, read each batch of records
             back from <Code>packed</Code> and put them in their place in host memory. Nothing else
-            of the synapses comes back.
+            of the edges comes back.
           </li>
           <li>
-            <b>Read back</b> the neuron records into the same host memory.
+            <b>Read back</b> the node records into the same host memory.
           </li>
         </ol>
         <P>
@@ -318,18 +317,18 @@ export function Gpu() {
           ), swaps the two inbox buffers and clears the new <Code>nextInbox</Code> and the digest. A
           graph that is one chunk (the <Code>gpu</Code> tier) is uploaded once and stays on the GPU
           from the first tick of a run to the last: step 1 happens once per run, step 6 when the
-          host needs the neuron records, and steps 2 to 5 in every tick, so the host's copy of the
-          synapses is always current. An edit the host applies there is put on the GPU too, only the
+          host needs the node records, and steps 2 to 5 in every tick, so the host's copy of the
+          edges is always current. An edit the host applies there is put on the GPU too, only the
           words of the records it changed, and the view of the lists is made and uploaded again
           after a barrier that changed one. Creating a file runs <Code>create</Code> the same way
           and reads both buffers back, then <Code>destinations</Code> over the whole space, a range
           at a time, for the lists.
         </P>
         <Note tone="warning" title="Everything in the shader is chunk-local">
-          Neuron 0 in the shader is the first neuron of the chunk. The position of the chunk's first
-          neuron is <Code>first neuron of the shard + first neuron of the chunk</Code>, turned into
-          a position on the host. From there the shader can find any neuron's position and tell
-          whether a position is in the chunk (<Code>getLocalNeuronIndex</Code>).
+          Node 0 in the shader is the first node of the chunk. The position of the chunk's first
+          node is <Code>first node of the shard + first node of the chunk</Code>, turned into a
+          position on the host. From there the shader can find any node's position and tell whether
+          a position is in the chunk (<Code>getLocalNodeIndex</Code>).
         </Note>
         <P>
           The device is opened with the adapter's own limits, not WebGPU's portable defaults,
@@ -347,18 +346,18 @@ export function Gpu() {
         <ByteLab />
         <P>
           Writing a byte is therefore <b>read the word, change 8 bits, write the word</b>. If two
-          GPU threads do that to the same word at the same time, one of the writes is lost. Neurons
-          are 17 bytes: neighbours share a word. Synapses of a space with an odd number of
-          dimensions (8, 12, 16 bytes, …) are whole words; those of an even number (10, 14, 18, …)
-          share words with their neighbours too. What saves both: the records of{' '}
-          <b>four consecutive neurons</b>, and all their synapses, always fill whole words.
+          GPU threads do that to the same word at the same time, one of the writes is lost. Nodes
+          are 17 bytes: neighbours share a word. Edges of a space with an odd number of dimensions
+          (8, 12, 16 bytes, …) are whole words; those of an even number (10, 14, 18, …) share words
+          with their neighbours too. What saves both: the records of <b>four consecutive nodes</b>,
+          and all their edges, always fill whole words.
         </P>
         <WordsLab />
         <P>
-          Four neurons are 68 bytes: exactly 17 words. So an invocation that takes <b>4 neurons</b>{' '}
-          owns whole words, and so does every chunk that starts at a multiple of 4 neurons. That is
-          why <Code>NEURONS_PER_INVOCATION</Code> is 4, why chunks are multiples of 4, and why no
-          atomics are needed. Any multiple of 4 works; 1, 2 and 3 do not.
+          Four nodes are 68 bytes: exactly 17 words. So an invocation that takes <b>4 nodes</b> owns
+          whole words, and so does every chunk that starts at a multiple of 4 nodes. That is why{' '}
+          <Code>NODES_PER_INVOCATION</Code> is 4, why chunks are multiples of 4, and why no atomics
+          are needed. Any multiple of 4 works; 1, 2 and 3 do not.
         </P>
         <P>
           A 16-bit coordinate can straddle two words (<Code>getNodesU16</Code>,{' '}
@@ -431,20 +430,20 @@ if (invocation >= invocations) { return; }                   // padding: nothing
               <Code>shaders/core/api.wesl</Code>,
               <>
                 What a model is written with: byte helpers for info, seeded random numbers, and the
-                walk of the list of incoming synapses.
+                walk of the list of incoming edges.
               </>,
             ],
             [
               <Code>shaders/core/structs.wesl</Code>,
               <>
-                The types a model sees and returns (<Code>SynapseResult</Code>,{' '}
-                <Code>SynapseChange</Code>, <Code>Connection</Code>, …) and the params.
+                The types a model sees and returns (<Code>EdgeResult</Code>, <Code>EdgeChange</Code>
+                , <Code>Connection</Code>, …) and the params.
               </>,
             ],
             [
               <Code>shaders/model.wesl</Code>,
               <>
-                The built-in model: leaky integrate-and-fire neurons wired at random. A{' '}
+                The built-in model: leaky integrate-and-fire nodes wired at random. A{' '}
                 <Code>--model</Code> file takes its place.
               </>,
             ],
@@ -469,9 +468,9 @@ if (invocation >= invocations) { return; }                   // padding: nothing
             [
               <Code>shaders/core/setup.wesl</Code>,
               <>
-                A <Code>setupNeuron</Code> and a <Code>setupSynapse</Code> that change nothing. For
-                a file created with <Code>--setup</Code>, <Code>domain/model/</Code> puts a module
-                in its place that calls those of the set-up files in order (<Ref to="setup" />
+                A <Code>setupNode</Code> and a <Code>setupEdge</Code> that change nothing. For a
+                file created with <Code>--setup</Code>, <Code>domain/model/</Code> puts a module in
+                its place that calls those of the set-up files in order (<Ref to="setup" />
                 ).
               </>,
             ],
@@ -499,22 +498,22 @@ if (invocation >= invocations) { return; }                   // padding: nothing
 fn tick(@builtin(global_invocation_id) gid: vec3<u32>,
         @builtin(num_workgroups) groups: vec3<u32>) {
     let invocation  = gid.x + gid.y * groups.x * WORKGROUP_SIZE;
-    let invocations = (params.nodeCount + 3u) / 4u;             // 4 neurons each
+    let invocations = (params.nodeCount + 3u) / 4u;             // 4 nodes each
     if (invocation >= invocations) { return; }
 
     let first = invocation * 4u;
     let end   = min(first + 4u, params.nodeCount);
     atomicAdd(&ran[0], end - first);                             // the host checks the total
     for (var n = first; n < end; n++) {
-        let position = getNeuronPosition(n);
+        let position = getNodePosition(n);
         var received: array<i32, CHANNELS>;                      // what it was sent last tick
         for (var c = 0u; c < CHANNELS; c++) {
             received[c] = inbox[(params.firstNode + n) * CHANNELS + c];
         }
-        let context = NeuronContext(position, seed, params.tick, version,
+        let context = NodeContext(position, seed, params.tick, version,
                                     getIncomingHead(params.firstNode + n));   // its list in the view
-        let result = neuron(getNeuronInfo(n), received, context);   // the model
-        setNeuronInfo(n, result.info);                           // the version byte stays
+        let result = node(getNodeInfo(n), received, context);   // the model
+        setNodeInfo(n, result.info);                           // the version byte stays
         outputs[n] = result.output;                              // kept for the host
         for (var k = 0u; k < CHANGES; k++) {                     // 0 times without change
             let edit = change(result.info, result.output, context, k);   // the model
@@ -524,16 +523,16 @@ fn tick(@builtin(global_invocation_id) gid: vec3<u32>,
             let asked = connect(result.info, result.output, context);    // the model
             if (asked.wanted) { addConnect(asked, params.firstNode + n); }  // to the connect outbox
         }
-        for (var i = 0u; i < params.edgesPerNode; i++) {         // every synapse, fired or not
-            let s = getSynapseIndex(n, i);                       // n·EDGES + i
-            let ledTo = getSynapseTo(s);                         // as the tick began
-            let made = synapse(getSynapseInfo(s), result.info, result.output, synapseContext);
+        for (var i = 0u; i < params.edgesPerNode; i++) {         // every edge, fired or not
+            let s = getEdgeIndex(n, i);                       // n·EDGES + i
+            let ledTo = getEdgeTo(s);                         // as the tick began
+            let made = edge(getEdgeInfo(s), result.info, result.output, edgeContext);
             if (changes(made, s)) {                              // info or destination differ
-                setSynapseTo(s, made.destination % dimensions);
-                setSynapseInfo(s, made.info);
+                setEdgeTo(s, made.destination % dimensions);
+                setEdgeInfo(s, made.info);
                 changed[1 + atomicAdd(&changed[0], 1u)] = s;     // for gather
             }
-            let receiver = getShardNeuronIndex(ledTo);           // where its inbox is
+            let receiver = getShardNodeIndex(ledTo);           // where its inbox is
             if (made.signal.amount != 0 && receiver != NOT_IN_SHARD) {
                 atomicAdd(&nextInbox[receiver * CHANNELS + made.signal.channel], made.signal.amount);
             }
@@ -543,13 +542,13 @@ fn tick(@builtin(global_invocation_id) gid: vec3<u32>,
         <P>
           What a tick means is in <Ref to="tick" />; this is how one invocation carries it out,
           shortened (the digest and the outbox are left out). The model's functions are called in
-          the middle of it, and everything around them is spikke's. A synapse's record is written
-          only by the invocation that owns its neuron, and only when it changed; edits of other
-          synapses go to the edit outbox (<Ref to="change" />
-          ), and synapses to add to the connect outbox (<Ref to="targets" />
+          the middle of it, and everything around them is spikke's. An edge's record is written only
+          by the invocation that owns its node, and only when it changed; edits of other edges go to
+          the edit outbox (<Ref to="change" />
+          ), and edges to add to the connect outbox (<Ref to="targets" />
           ). <Code>inbox</Code> and the view of the lists are only read and <Code>nextInbox</Code>{' '}
-          only added to (with <Code>atomicAdd</Code>, since synapses of different invocations lead
-          to the same neuron), so no invocation depends on another.
+          only added to (with <Code>atomicAdd</Code>, since edges of different invocations lead to
+          the same node), so no invocation depends on another.
         </P>
         <DataTable
           head={[<>Entry point</>, <>Run</>, <>Does</>]}
@@ -558,36 +557,36 @@ fn tick(@builtin(global_invocation_id) gid: vec3<u32>,
               <Code>create</Code>,
               <>Once per chunk, when a file is created.</>,
               <>
-                Asks the model's <Code>initNeuron</Code> and <Code>initSynapse</Code> for every
-                record of the chunk, passes each through <Code>setupNeuron</Code> and{' '}
-                <Code>setupSynapse</Code> (<Ref to="setup" />) and writes the version and the info
-                they return. Four neurons and their synapses per invocation.
+                Asks the model's <Code>initNode</Code> and <Code>initEdge</Code> for every record of
+                the chunk, passes each through <Code>setupNode</Code> and <Code>setupEdge</Code> (
+                <Ref to="setup" />) and writes the version and the info they return. Four nodes and
+                their edges per invocation.
               </>,
             ],
             [
               <Code>destinations</Code>,
               <>When a file is created, over the whole space, a range at a time.</>,
               <>
-                Asks the model's <Code>initSynapse</Code> again, only for where each synapse leads,
-                and writes it to <Code>destinationWords</Code>; the host appends each synapse that
-                leads into the file to its target's list (<Ref to="targets" />
-                ). One invocation per neuron.
+                Asks the model's <Code>initEdge</Code> again, only for where each edge leads, and
+                writes it to <Code>destinationWords</Code>; the host appends each edge that leads
+                into the file to its target's list (<Ref to="targets" />
+                ). One invocation per node.
               </>,
             ],
             [
               <Code>tick</Code>,
               <>Once per chunk, in every tick.</>,
               <>
-                The code above. In a file that is a part of a network, a signal to a neuron of
-                another part goes to the <Code>outbox</Code> in place of the <Code>atomicAdd</Code>.
-                Also adds each neuron's new record, and each neuron's synapses as they leave the
-                tick, to the digest, and writes the edits the neurons ask for to the edit outbox and
-                the synapses they ask to add to the connect outbox.
+                The code above. In a file that is a part of a network, a signal to a node of another
+                part goes to the <Code>outbox</Code> in place of the <Code>atomicAdd</Code>. Also
+                adds each node's new record, and each node's edges as they leave the tick, to the
+                digest, and writes the edits the nodes ask for to the edit outbox and the edges they
+                ask to add to the connect outbox.
               </>,
             ],
             [
               <Code>gather</Code>,
-              <>After a chunk's tick, a batch at a time, when it changed a synapse.</>,
+              <>After a chunk's tick, a batch at a time, when it changed an edge.</>,
               <>
                 Copies the records <Code>changed</Code> names to <Code>packed</Code>, one invocation
                 per record, each starting a word, for the host to read back.
@@ -606,8 +605,8 @@ fn tick(@builtin(global_invocation_id) gid: vec3<u32>,
                 Once per tick, after the last chunk and before <Code>deliver</Code>.
               </>,
               <>
-                Adds what the file's own synapses sent every neuron to the digest. One invocation
-                per neuron of the file.
+                Adds what the file's own edges sent every node to the digest. One invocation per
+                node of the file.
               </>,
             ],
           ]}
@@ -616,30 +615,30 @@ fn tick(@builtin(global_invocation_id) gid: vec3<u32>,
         <P>
           A tick leaves a <b>digest</b> of its result on the GPU, for replicas to vote on (
           <Ref to="replicas" />
-          ). The <Code>digest</Code> buffer holds four words for every block of 1024 neurons, three
-          times: first the blocks of the neuron records, then the blocks of the inboxes, then the
-          blocks of the synapse records.
+          ). The <Code>digest</Code> buffer holds four words for every block of 1024 nodes, three
+          times: first the blocks of the node records, then the blocks of the inboxes, then the
+          blocks of the edge records.
         </P>
         <ul>
           <li>
-            <Code>tick</Code> mixes each neuron's index in the file, its version and its 16 info
-            bytes into one hash and adds it to the four words of its block.
+            <Code>tick</Code> mixes each node's index in the file, its version and its 16 info bytes
+            into one hash and adds it to the four words of its block.
           </li>
           <li>
-            <Code>seal</Code> does the same with every neuron's <Code>nextInbox</Code> values, as
-            they are before anything from other shards is delivered.
+            <Code>seal</Code> does the same with every node's <Code>nextInbox</Code> values, as they
+            are before anything from other shards is delivered.
           </li>
           <li>
-            <Code>tick</Code> also mixes a neuron's index with, for each of its synapses, where it
-            leads, its version and its 5 info bytes as the synapse's own result left them, and adds
-            that to the neuron's block of the third family. It does so for every synapse in every
-            tick, of every model. The edits applied at the barrier come later and aren't in these
-            words: replicas vote on them in the batches (<Ref to="replicas" />
+            <Code>tick</Code> also mixes a node's index with, for each of its edges, where it leads,
+            its version and its 5 info bytes as the edge's own result left them, and adds that to
+            the node's block of the third family. It does so for every edge in every tick, of every
+            model. The edits applied at the barrier come later and aren't in these words: replicas
+            vote on them in the batches (<Ref to="replicas" />
             ).
           </li>
           <li>
-            The lists of incoming synapses aren't in these words: the GPU holds only a chunk's view
-            of them, so the host computes theirs (<Ref to="targets" />
+            The lists of incoming edges aren't in these words: the GPU holds only a chunk's view of
+            them, so the host computes theirs (<Ref to="targets" />
             ).
           </li>
           <li>
@@ -668,18 +667,18 @@ fn tick(@builtin(global_invocation_id) gid: vec3<u32>,
           <Ref to="model" />.
         </P>
         <FunctionTable title="Bytes in words" functions={NAVIGATE_BYTES}>
-          The neuron buffer (<Code>nodes</Code>) and the synapse buffer (<Code>edges</Code>) are
-          arrays of 32-bit words that hold records of 17 and <Code>6 + 2·D</Code> bytes, so a byte
-          is a part of a word and a number may lie across two (<Ref to="words" />
+          The node buffer (<Code>nodes</Code>) and the edge buffer (<Code>edges</Code>) are arrays
+          of 32-bit words that hold records of 17 and <Code>6 + 2·D</Code> bytes, so a byte is a
+          part of a word and a number may lie across two (<Ref to="words" />
           ).
         </FunctionTable>
-        <FunctionTable title="Neuron records" functions={NAVIGATE_NEURONS}>
-          The fields of a neuron of the chunk, by its number in the chunk.
+        <FunctionTable title="Node records" functions={NAVIGATE_NODES}>
+          The fields of a node of the chunk, by its number in the chunk.
         </FunctionTable>
-        <FunctionTable title="Synapse records" functions={NAVIGATE_SYNAPSES}>
-          From a neuron to its synapses and back, and the fields of a synapse of the chunk.
+        <FunctionTable title="Edge records" functions={NAVIGATE_EDGES}>
+          From a node to its edges and back, and the fields of an edge of the chunk.
         </FunctionTable>
-        <FunctionTable title="The lists of who leads to a neuron" functions={NAVIGATE_LISTS}>
+        <FunctionTable title="The lists of who leads to a node" functions={NAVIGATE_LISTS}>
           Reads of the view of the chunk's lists (<Ref to="targets" />
           ). The model's walk of a list, in <Code>api.wesl</Code>, is made of them.
         </FunctionTable>

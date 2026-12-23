@@ -1,10 +1,10 @@
 //! What a dispatch leaves for the host: signals to other shards, the edits and the connects
-//! its neurons asked for, and the destinations its synapses moved to.
+//! its nodes asked for, and the destinations its edges moved to.
 
 use std::mem;
 
+use crate::domain::edge_target::{self, Connect, OwnMove};
 use crate::domain::edit::{self, Edit};
-use crate::domain::synapse_target::{self, Connect, OwnMove};
 use crate::engine::chunk_processor::params::Sent;
 use crate::engine::chunk_processor::processor::ChunkProcessor;
 use crate::platform::error::Result;
@@ -102,7 +102,7 @@ impl<'gpu> ChunkProcessor<'gpu> {
                 None
             } else {
                 Some(dimensions.index_of(destination).ok_or_else(|| {
-                    format!("an edit leads a synapse to {destination:?}, outside the space")
+                    format!("an edit leads an edge to {destination:?}, outside the space")
                 })?)
             };
             self.edits.push(Edit {
@@ -117,13 +117,13 @@ impl<'gpu> ChunkProcessor<'gpu> {
         self.gpu.upload(&self.edit_outbox, &[0u8; 4])
     }
 
-    /// The edits of synapses the current tick asked for so far, in no particular order; the
+    /// The edits of edges the current tick asked for so far, in no particular order; the
     /// list starts again empty.
     pub fn take_edits(&mut self) -> Vec<Edit> {
         mem::take(&mut self.edits)
     }
 
-    /// Moves the synapses the last dispatch asked to add from the GPU to `connects`, and empties
+    /// Moves the edges the last dispatch asked to add from the GPU to `connects`, and empties
     /// the connect outbox for the next one.
     pub(super) fn drain_connects(&mut self) -> Result<()> {
         if self.connect_capacity == 0 {
@@ -137,14 +137,14 @@ impl<'gpu> ChunkProcessor<'gpu> {
         }
         if count > self.connect_capacity {
             return Err(format!(
-                "the GPU asked for {count} synapses to add from a chunk with room for {}",
+                "the GPU asked for {count} edges to add from a chunk with room for {}",
                 self.connect_capacity
             )
             .into());
         }
         let dimensions = self.shape.dimensions;
         let used = dimensions.count();
-        let record_words = synapse_target::connect_record_words(used) as usize;
+        let record_words = edge_target::connect_record_words(used) as usize;
         let words = 1 + count as usize * record_words;
         let mut bytes = vec![0u8; words * size_of::<u32>()];
         self.gpu.read_into(&self.connect_outbox, &mut bytes)?;
@@ -152,12 +152,12 @@ impl<'gpu> ChunkProcessor<'gpu> {
         for record in words[1..].chunks_exact(record_words) {
             let (destination, asker) = record.split_at(used as usize);
             let to = dimensions.index_of(destination).ok_or_else(|| {
-                format!("a neuron asked for a synapse to {destination:?}, outside the space")
+                format!("a node asked for an edge to {destination:?}, outside the space")
             })?;
             let asker = u64::from(asker[0]);
             if asker >= self.shape.nodes {
                 return Err(format!(
-                    "the GPU says node {asker} of a file of {} asked for a synapse",
+                    "the GPU says node {asker} of a file of {} asked for an edge",
                     self.shape.nodes
                 )
                 .into());
@@ -170,14 +170,14 @@ impl<'gpu> ChunkProcessor<'gpu> {
         self.gpu.upload(&self.connect_outbox, &[0u8; 4])
     }
 
-    /// The synapses the nodes of the current tick asked to add so far, in no particular order,
+    /// The edges the nodes of the current tick asked to add so far, in no particular order,
     /// indices in the space: from the node that asked to its destination. The list starts again
     /// empty.
     pub fn take_connects(&mut self) -> Vec<Connect> {
         mem::take(&mut self.connects)
     }
 
-    /// The synapses of the file whose own results in the current tick so far lead elsewhere than
+    /// The edges of the file whose own results in the current tick so far lead elsewhere than
     /// they did, in no particular order: one move each, indices in the space. Found as the
     /// records a tick changed come back to the host's copy, from the "to" it held. The list
     /// starts again empty.

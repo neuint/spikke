@@ -77,7 +77,7 @@ describe('the pictures of the catalogue', () => {
     expect(last('the_replicas_of_a_run_change_while_it_runs')).toContain('next network file');
   });
 
-  it('sends signals along the synapses only for a model that sends', () => {
+  it('sends signals along the edges only for a model that sends', () => {
     const signals = (name: string) => {
       const test = CATALOGUE.find(entry => entry.name === name);
       if (!test) throw new Error(`no test ${name}`);
@@ -86,12 +86,12 @@ describe('the pictures of the catalogue', () => {
       );
       return markup.includes('class="packet"');
     };
-    expect(signals('synapses_change_themselves_the_same_in_every_tier')).toBe(true);
-    expect(signals('a_tick_that_changes_no_synapse_writes_no_edge')).toBe(false);
+    expect(signals('edges_change_themselves_the_same_in_every_tier')).toBe(true);
+    expect(signals('a_tick_that_changes_no_edge_writes_none')).toBe(false);
     expect(signals('a_shard_run_alone_drops_edits_to_other_shards')).toBe(false);
   });
 
-  it('draws what a test does to the lists of incoming synapses', () => {
+  it('draws what a test does to the lists of incoming edges', () => {
     const picture = (name: string) => {
       const test = CATALOGUE.find(entry => entry.name === name);
       if (!test) throw new Error(`no test ${name}`);
@@ -115,7 +115,7 @@ describe('the pictures of the catalogue', () => {
       ),
     ).toBe(true);
     expect(markups('a_view_that_outgrows_its_room_stops_the_run_cleanly').join()).toContain(
-      'GPU: the view of neurons 0–2',
+      'GPU: the view of nodes 0–2',
     );
     expect(markups('a_shard_run_alone_drops_connects_to_other_shards').join()).toContain(
       'not in this run',

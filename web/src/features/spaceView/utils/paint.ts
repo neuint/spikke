@@ -1,28 +1,28 @@
-import type { SynapseMoment } from '@domain/change';
+import type { EdgeMoment } from '@domain/change';
 import { colors } from '@ds/tokens';
-import { type Drawing, DrawingKind, NEURON_RADIUS } from './drawing';
+import { type Drawing, DrawingKind, NODE_RADIUS } from './drawing';
 import { isLit } from './glow';
-import { isInRanges, type NeuronRange, type ScenePoint } from './scene';
+import { isInRanges, type NodeRange, type ScenePoint } from './scene';
 
 const FULL_CIRCLE = Math.PI * 2;
 /** How strongly one dot of a cloud covers what is behind it: where many overlap it is dense. */
 const CLOUD_ALPHA = 0.07;
 const FIRING_RADIUS = 4.2;
 
-/** Draws the neurons of a drawing: a haze for a cloud, a dot for each neuron otherwise. */
+/** Draws the nodes of a drawing: a haze for a cloud, a dot for each node otherwise. */
 export function paintDrawing(
   context: CanvasRenderingContext2D,
   drawing: Drawing,
-  missing: NeuronRange[],
+  missing: NodeRange[],
   outputs: number[],
 ) {
   if (drawing.kind === DrawingKind.Cloud) paintCloud(context, drawing, missing);
-  else paintNeurons(context, drawing, missing, outputs);
+  else paintNodes(context, drawing, missing, outputs);
   context.globalAlpha = 1;
 }
 
 /** Each dot on its own, so overlapping ones add up: a path of them all would fill only once. */
-function paintCloud(context: CanvasRenderingContext2D, drawing: Drawing, missing: NeuronRange[]) {
+function paintCloud(context: CanvasRenderingContext2D, drawing: Drawing, missing: NodeRange[]) {
   context.globalAlpha = CLOUD_ALPHA;
   for (const point of drawing.points) {
     context.fillStyle = isInRanges(missing, point.index) ? colors.danger : colors.inkSoft;
@@ -33,10 +33,10 @@ function paintCloud(context: CanvasRenderingContext2D, drawing: Drawing, missing
 }
 
 /** One path for each kind of dot, so tens of thousands of them draw in one go. */
-function paintNeurons(
+function paintNodes(
   context: CanvasRenderingContext2D,
   drawing: Drawing,
-  missing: NeuronRange[],
+  missing: NodeRange[],
   outputs: number[],
 ) {
   const still = new Path2D();
@@ -61,10 +61,10 @@ function paintNeurons(
   context.fill(firing);
 }
 
-/** The mark of a neuron's own change: a dot a little wider than a neuron. */
-const GLOW_RADIUS = NEURON_RADIUS + 0.8;
+/** The mark of a node's own change: a dot a little wider than a node. */
+const GLOW_RADIUS = NODE_RADIUS + 0.8;
 
-/** A small green dot on each neuron that changed, where it is, in a cloud too: one path. */
+/** A small green dot on each node that changed, where it is, in a cloud too: one path. */
 export function paintGlows(
   context: CanvasRenderingContext2D,
   glows: number[],
@@ -82,20 +82,20 @@ export function paintGlows(
 }
 
 /**
- * A line from each synapse that changed to where it leads now, in `colour`, while it blinks:
+ * A line from each edge that changed to where it leads now, in `colour`, while it blinks:
  * one path.
  */
-export function paintSynapses(
+export function paintEdges(
   context: CanvasRenderingContext2D,
-  synapses: readonly SynapseMoment[],
+  edges: readonly EdgeMoment[],
   colour: string,
   place: (index: number) => ScenePoint | null,
   now: number,
 ) {
   const path = new Path2D();
-  for (const synapse of synapses) {
-    const from = isLit(synapse.at, now) ? place(synapse.source) : null;
-    const to = from ? place(synapse.target) : null;
+  for (const edge of edges) {
+    const from = isLit(edge.at, now) ? place(edge.source) : null;
+    const to = from ? place(edge.target) : null;
     if (!from || !to) continue;
     path.moveTo(from.x, from.y);
     path.lineTo(to.x, to.y);

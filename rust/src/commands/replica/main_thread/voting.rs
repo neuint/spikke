@@ -15,21 +15,21 @@ use crate::platform::hash;
 
 impl ReplicaRun<'_> {
     /// Takes what the tick just computed left for the barrier, and makes the batch of it to
-    /// every shard: the signals, the edits of that shard's synapses, every change of
-    /// destination, and the synapses to add that lead into it. Returns the batches, in shard
+    /// every shard: the signals, the edits of that shard's edges, every change of
+    /// destination, and the edges to add that lead into it. Returns the batches, in shard
     /// order, and the count of signals.
     pub(super) fn batches_of_tick(&mut self) -> error::Result<(Vec<Vec<u8>>, u64)> {
         let shape = self.shared().shape;
         let sent = self.processor.take_sent();
         let moved = self.processor.take_destinations();
         let connects = self.processor.take_connects();
-        // An edit of a synapse that doesn't exist is dropped before the batches, and counted.
+        // An edit of an edge that doesn't exist is dropped before the batches, and counted.
         let mut edits = self.processor.take_edits();
         let asked = edits.len();
         edits.retain(|edit| edit::is_valid(edit, shape));
         self.dropped_edits = (asked - edits.len()) as u64;
-        // Every shard's lists follow where this tick moved synapses to, its own synapses' results
-        // and the destinations its neurons set of any synapse.
+        // Every shard's lists follow where this tick moved edges to, its own edges' results
+        // and the destinations its nodes set of any edge.
         let destinations = barrier::destination_changes(moved, &edits, &self.ranges, shape);
         let edges = shape.edges_per_node;
         let batches =

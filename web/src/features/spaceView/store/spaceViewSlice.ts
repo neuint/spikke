@@ -24,7 +24,7 @@ export const spaceViewSlice = createSlice({
       while (state.slice.length <= hidden) state.slice.push(0);
       state.slice[hidden] = Math.max(0, Math.floor(value));
     },
-    selectNeuron: (state, action: PayloadAction<number | null>) => {
+    selectNode: (state, action: PayloadAction<number | null>) => {
       state.selected = action.payload;
     },
     /** A different replica has a different space: nothing of the old view applies. */
@@ -32,5 +32,5 @@ export const spaceViewSlice = createSlice({
   },
 });
 
-export const { setMode, setAngleDegrees, setSliceCoordinate, selectNeuron, resetView } =
+export const { setMode, setAngleDegrees, setSliceCoordinate, selectNode, resetView } =
   spaceViewSlice.actions;

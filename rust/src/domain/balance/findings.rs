@@ -15,8 +15,8 @@ pub struct Place<'a> {
     pub replica: usize,
     /// The shard of each replica, in that order.
     pub shard_of: &'a [u32],
-    /// The neurons of each shard.
-    pub neurons: &'a [u64],
+    /// The nodes of each shard.
+    pub nodes: &'a [u64],
 }
 
 impl Place<'_> {
@@ -33,7 +33,7 @@ impl Place<'_> {
 /// Something about the balance of the run that the replica should say. Times are microseconds.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Finding {
-    /// The replica's shard is committed later than the others: it holds too many neurons.
+    /// The replica's shard is committed later than the others: it holds too many nodes.
     HoldsBack {
         /// The typical time of its shard's tick to be committed.
         shard_time: u64,
@@ -42,14 +42,14 @@ pub enum Finding {
         /// The replica's own typical time to vote, when its shard has several replicas: whether
         /// the shard or one machine is slow.
         own_time: Option<u64>,
-        /// The neurons every shard would hold to even the ticks.
+        /// The nodes every shard would hold to even the ticks.
         sizes: Vec<u64>,
     },
-    /// The replica's shard waits for the others: it could hold more neurons.
+    /// The replica's shard waits for the others: it could hold more nodes.
     Waits {
         /// Its typical wait, of the typical time until every shard is committed.
         percent: u32,
-        /// The neurons every shard would hold to even the ticks.
+        /// The nodes every shard would hold to even the ticks.
         sizes: Vec<u64>,
     },
     /// The replica is slower than the other replicas of its shard: the machine, not the size.
@@ -81,7 +81,7 @@ fn shard_times(window: &Window, place: &Place) -> Option<Vec<u64>> {
     if !window.is_full() {
         return None;
     }
-    let shards = 0..place.neurons.len();
+    let shards = 0..place.nodes.len();
     shards
         .map(|shard| window.typical(|sample| sample.committed.get(shard).copied()))
         .collect()
@@ -103,7 +103,7 @@ fn holds_back(window: &Window, place: &Place, times: &[u64]) -> Option<Finding> 
         own_time: window
             .typical(|sample| Some(sample.voted))
             .filter(|_| grouped),
-        sizes: sizes::suggested_sizes(place.neurons, times),
+        sizes: sizes::suggested_sizes(place.nodes, times),
     })
 }
 
@@ -125,7 +125,7 @@ fn waits(window: &Window, place: &Place, times: &[u64]) -> Option<Finding> {
     let percent: u128 = (waited * 100).checked_div(ready)?;
     Some(Finding::Waits {
         percent: u32::try_from(percent).unwrap_or(u32::MAX),
-        sizes: sizes::suggested_sizes(place.neurons, times),
+        sizes: sizes::suggested_sizes(place.nodes, times),
     })
 }
 

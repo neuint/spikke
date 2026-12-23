@@ -5,7 +5,7 @@ import {
   EDGE_VERSION_BYTES,
   NODE_VERSION_BYTES,
 } from '../constants';
-import type { Neuron, Synapse } from '../types';
+import type { Edge, Node } from '../types';
 
 export function readU16(bytes: number[], at: number): number {
   return bytes[at] | (bytes[at + 1] << 8);
@@ -19,15 +19,15 @@ export function readI32(bytes: number[], at: number): number {
   return readU32(bytes, at) | 0;
 }
 
-export function decodeNeuron(record: number[]): Neuron {
+export function decodeNode(record: number[]): Node {
   return { version: record[0], info: record.slice(NODE_VERSION_BYTES) };
 }
 
 /**
- * Decodes a synapse record. Its "to" holds a coordinate for each dimension the space uses, which
+ * Decodes an edge record. Its "to" holds a coordinate for each dimension the space uses, which
  * follows from the record's length.
  */
-export function decodeSynapse(record: number[]): Synapse {
+export function decodeEdge(record: number[]): Edge {
   const infoAt = record.length - EDGE_INFO_BYTES;
   const stored = Math.floor((infoAt - EDGE_VERSION_BYTES) / COORDINATE_BYTES);
   const to: Position = [];

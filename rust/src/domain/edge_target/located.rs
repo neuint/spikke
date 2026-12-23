@@ -1,9 +1,9 @@
-//! Where each synapse's entry is: the record whose list holds it, found without walking.
+//! Where each edge's entry is: the record whose list holds it, found without walking.
 
 use std::collections::HashMap;
 
+use crate::domain::edge_target::targets::EdgeTargets;
 use crate::domain::format::Shape;
-use crate::domain::synapse_target::targets::SynapseTargets;
 
 /// Whether the `located` map of the lists of a file of `shape` is dense ([`Located`]): a file of
 /// the whole network, whose records fit a `u32` short of its largest.
@@ -12,24 +12,24 @@ pub fn dense_located(shape: Shape) -> bool {
     shape.nodes == shape.dimensions.node_count() && shape.nodes < u64::from(u32::MAX)
 }
 
-/// Where each synapse of a file's lists is: the record of the list that holds it, by the
-/// synapse's index in the space and its index among its source's edges.
+/// Where each edge of a file's lists is: the record of the list that holds it, by the
+/// edge's index in the space and its index among its source's edges.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Located {
-    /// For a file of the whole network ([`dense_located`]): the record of every synapse of the
-    /// space, `u32::MAX` for none, by `source · EDGES + index`. 4 bytes a synapse.
+    /// For a file of the whole network ([`dense_located`]): the record of every edge of the
+    /// space, `u32::MAX` for none, by `source · EDGES + index`. 4 bytes an edge.
     Dense(Vec<u32>),
-    /// For a part: only the synapses its lists hold.
+    /// For a part: only the edges its lists hold.
     Sparse(HashMap<(u64, u32), u64>),
 }
 
 impl Located {
-    /// The record of the list that holds synapse `index` of `source`, in a network of `edges`
-    /// synapses per node.
+    /// The record of the list that holds edge `index` of `source`, in a network of `edges`
+    /// edges per node.
     pub(super) fn get(&self, source: u64, index: u32, edges: u64) -> Option<u64> {
         match self {
             Located::Dense(records) => {
-                let record = records[SynapseTargets::index(source * edges + u64::from(index))];
+                let record = records[EdgeTargets::index(source * edges + u64::from(index))];
                 (record != u32::MAX).then_some(u64::from(record))
             }
             Located::Sparse(map) => map.get(&(source, index)).copied(),
@@ -40,7 +40,7 @@ impl Located {
         match self {
             Located::Dense(records) => {
                 let record = u32::try_from(record).expect("a dense map's records are u32");
-                records[SynapseTargets::index(source * edges + u64::from(index))] = record;
+                records[EdgeTargets::index(source * edges + u64::from(index))] = record;
             }
             Located::Sparse(map) => {
                 map.insert((source, index), record);
@@ -51,7 +51,7 @@ impl Located {
     pub(super) fn remove(&mut self, source: u64, index: u32, edges: u64) {
         match self {
             Located::Dense(records) => {
-                records[SynapseTargets::index(source * edges + u64::from(index))] = u32::MAX;
+                records[EdgeTargets::index(source * edges + u64::from(index))] = u32::MAX;
             }
             Located::Sparse(map) => {
                 map.remove(&(source, index));
@@ -64,7 +64,7 @@ impl Located {
 mod tests {
     use super::*;
 
-    use crate::domain::synapse_target::testing;
+    use crate::domain::edge_target::testing;
 
     #[test]
     fn a_whole_file_locates_densely_and_a_part_sparsely() {
@@ -75,7 +75,7 @@ mod tests {
         let Some(Located::Dense(records)) = &whole.located else {
             panic!("a whole file's map is dense: {:?}", whole.located);
         };
-        assert_eq!(records.len(), 10, "one record a synapse of the space");
+        assert_eq!(records.len(), 10, "one record an edge of the space");
         assert_eq!(records[2 * 4 + 1], 2);
         assert_eq!(records[2 * 3], 0);
         assert_eq!(records[2 * 2 + 1], u32::MAX, "in no list");

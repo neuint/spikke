@@ -4,9 +4,9 @@
 use std::ops::Range;
 use std::path::PathBuf;
 
+use crate::domain::edge_target::EdgeTargets;
 use crate::domain::format::{NODE_BYTES, Shape};
 use crate::domain::socket_messages::LiveSignal;
-use crate::domain::synapse_target::SynapseTargets;
 use crate::engine::barrier::Outgrown;
 use crate::engine::chunk_processor::{ChunkProcessor, OUTPUT_BYTES};
 use crate::engine::graph_file::{GraphFile, Section};
@@ -23,9 +23,9 @@ use crate::platform::size;
 /// ticks to run, and room for the inboxes when they come back.
 pub(super) struct TickRun<'run, 'gpu> {
     pub(super) processor: &'run mut ChunkProcessor<'gpu>,
-    /// The file's lists (`synapseTarget`), as the ticks so far left them; the GPU holds the view
+    /// The file's lists (`edgeTarget`), as the ticks so far left them; the GPU holds the view
     /// of a chunk's.
-    pub(super) targets: &'run mut SynapseTargets,
+    pub(super) targets: &'run mut EdgeTargets,
     /// The most bytes `targets` may take in the run ([`section_cap`]).
     pub(super) section_cap: u64,
     pub(super) ticks: u64,
@@ -35,7 +35,7 @@ pub(super) struct TickRun<'run, 'gpu> {
     pub(super) watch: Option<&'run Watch>,
     /// The edge records written to the file so far: those the ticks changed.
     pub(super) edges_written: u64,
-    /// The edits of the ticks so far that named a synapse that doesn't exist.
+    /// The edits of the ticks so far that named an edge that doesn't exist.
     pub(super) dropped_edits: u64,
     /// Whether the lists outgrew their room before the last tick asked for, which ended the run
     /// (see [`Moved::outgrown`]).

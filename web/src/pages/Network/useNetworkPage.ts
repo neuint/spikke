@@ -1,7 +1,7 @@
 import { useAppDispatch, useAppSelector } from '@core';
 import { gapsOf, partHolding, piecesOf, shortNetworkId } from '@domain/network';
 import {
-  decodeSynapse,
+  decodeEdge,
   edgeBytes,
   OUTPUT_BYTES,
   readU32,
@@ -25,10 +25,10 @@ import {
   useGetStitchedBytesQuery,
 } from '@features/readBytes';
 import {
-  MAX_NEURONS_DRAWN,
-  type NeuronRange,
+  MAX_NODES_DRAWN,
+  type NodeRange,
   resetView,
-  selectNeuron,
+  selectNode,
   selectSpaceView,
   setAngleDegrees,
   setMode,
@@ -39,7 +39,7 @@ import {
 import {
   Display,
   describeWord,
-  neuronOf,
+  nodeOf,
   resetWords,
   selectWordView,
   setDisplay,
@@ -70,8 +70,8 @@ export function useNetworkPage() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: sizesKey stands for network.sizes
   const sizes = useMemo(() => network?.sizes ?? [], [sizesKey]);
   const edgesPerNode = network?.edgesPerNode ?? 0;
-  const neurons = nodeCount(sizes);
-  const drawsAll = neurons <= MAX_NEURONS_DRAWN;
+  const nodes = nodeCount(sizes);
+  const drawsAll = nodes <= MAX_NODES_DRAWN;
   const networkKey = `${network?.id}/${sizesKey}/${network?.shardCount}`;
   const partsKey =
     network?.parts
@@ -89,20 +89,20 @@ export function useNetworkPage() {
   const change = useChangeView(network, networkKey, !showsWords);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: partsKey stands for network.parts
-  const missing = useMemo((): NeuronRange[] => (network ? gapsOf(network) : []), [partsKey]);
+  const missing = useMemo((): NodeRange[] => (network ? gapsOf(network) : []), [partsKey]);
 
-  // Outputs exist only while a replica runs, and are read only when every neuron is drawn:
-  // each running part is asked for its own, and the answers are joined by neuron index.
+  // Outputs exist only while a replica runs, and are read only when every node is drawn:
+  // each running part is asked for its own, and the answers are joined by node index.
   // biome-ignore lint/correctness/useExhaustiveDependencies: partsKey stands for network.parts
   const outputPieces = useMemo((): StitchedPiece[] => {
     if (!network || !drawsAll || showsWords) return [];
-    return piecesOf(network, 1, 0, neurons).map(piece => ({
+    return piecesOf(network, 1, 0, nodes).map(piece => ({
       machine: piece.part?.running ? piece.part.machine : null,
       replicaName: piece.part?.name ?? '',
       first: piece.first,
       count: piece.count,
     }));
-  }, [partsKey, neurons, drawsAll, showsWords]);
+  }, [partsKey, nodes, drawsAll, showsWords]);
   const anyRunning = outputPieces.some(piece => piece.machine !== null);
   const { currentData: outputBytes = [] } = useGetStitchedBytesQuery(
     { section: Section.Outputs, recordBytes: OUTPUT_BYTES, pieces: outputPieces },
@@ -114,14 +114,14 @@ export function useNetworkPage() {
     return values;
   }, [outputBytes]);
 
-  // The synapses of the selected neuron are with the part that holds it, on whatever machine.
+  // The edges of the selected node are with the part that holds it, on whatever machine.
   const selected = view.selected;
   const holder = network && selected !== null ? partHolding(network, selected) : undefined;
-  const { currentData: synapseBytes = [] } = useGetBytesQuery(
+  const { currentData: selectedEdgeBytes = [] } = useGetBytesQuery(
     {
       machine: holder?.machine ?? '',
       replicaName: holder?.name ?? '',
-      section: Section.Synapses,
+      section: Section.Edges,
       first: ((selected ?? 0) - (holder?.firstNode ?? 0)) * edgesPerNode,
       count: edgesPerNode,
     },
@@ -129,11 +129,11 @@ export function useNetworkPage() {
   );
   const targets = useMemo(() => {
     if (selected === null) return [];
-    return splitRecords(synapseBytes, edgeBytes(sizes.length))
-      .map(record => decodeSynapse(record).to)
+    return splitRecords(selectedEdgeBytes, edgeBytes(sizes.length))
+      .map(record => decodeEdge(record).to)
       .filter(to => isInside(sizes, to))
       .map(to => indexOf(sizes, to));
-  }, [synapseBytes, selected, sizes]);
+  }, [selectedEdgeBytes, selected, sizes]);
 
   const turned = view.mode === ViewMode.Turn ? (view.angleDegrees * Math.PI) / 180 : 0;
   const matrix = useMemo(() => projectionMatrix(sizes.length, turned), [sizes, turned]);
@@ -145,14 +145,14 @@ export function useNetworkPage() {
   // The same network as the words the GPU holds it in: one section, as one array of `u32`.
   const section = words.section;
   const channels = replica?.channels ?? 1;
-  const perNeuron = section === Section.Synapses ? edgesPerNode : 1;
+  const perNode = section === Section.Edges ? edgesPerNode : 1;
   const size = recordBytes(section, channels, sizes.length);
-  const totalRecords = neurons * perNeuron;
+  const totalRecords = nodes * perNode;
   const totalWords = wordCount(totalRecords, size);
   const wordsKey = `${networkKey}/${section}`;
-  const firstWordOf = (neuron: number, of: Section) => {
-    const each = of === Section.Synapses ? edgesPerNode : 1;
-    return Math.floor((neuron * each * recordBytes(of, channels, sizes.length)) / WORD_BYTES);
+  const firstWordOf = (node: number, of: Section) => {
+    const each = of === Section.Edges ? edgesPerNode : 1;
+    return Math.floor((node * each * recordBytes(of, channels, sizes.length)) / WORD_BYTES);
   };
   const [firstInView, setFirstInView] = useState(0);
   const block = wordRange(firstInView, size, totalRecords).firstWord;
@@ -161,7 +161,7 @@ export function useNetworkPage() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: partsKey stands for network.parts
   const wordPieces = useMemo((): StitchedPiece[] => {
     if (!network || !showsWords) return [];
-    return piecesOf(network, perNeuron, range.firstRecord, range.records).map(piece => ({
+    return piecesOf(network, perNode, range.firstRecord, range.records).map(piece => ({
       machine:
         piece.part && (section !== Section.Outputs || piece.part.running)
           ? piece.part.machine
@@ -170,7 +170,7 @@ export function useNetworkPage() {
       first: piece.first,
       count: piece.count,
     }));
-  }, [partsKey, showsWords, perNeuron, range, section]);
+  }, [partsKey, showsWords, perNode, range, section]);
   const runs = network?.parts.some(part => part.running) ?? false;
   const { currentData: wordBytes } = useGetStitchedBytesQuery(
     { section, recordBytes: size, pieces: wordPieces },
@@ -197,14 +197,14 @@ export function useNetworkPage() {
       shown ? wordAt(index, shown.bytes, shown.first, size, fields, changed) : undefined,
     [shown, size, fields, changed],
   );
-  const neuronsOf = (word: Word) => [
-    neuronOf(section, word.firstRecord, edgesPerNode),
-    neuronOf(section, word.lastRecord, edgesPerNode),
+  const nodesOf = (word: Word) => [
+    nodeOf(section, word.firstRecord, edgesPerNode),
+    nodeOf(section, word.lastRecord, edgesPerNode),
   ];
   const still = runs
     ? 'Read again every second: a byte that changed is red for a moment.'
     : 'No replica runs this network, so nothing changes.';
-  const wordNote = `${totalWords.toLocaleString('en')} words of 4 bytes: the ${section} of ${neurons.toLocaleString('en')} neurons, ${size} bytes a record, in the order the GPU holds them. A mark is where a record starts. ${
+  const wordNote = `${totalWords.toLocaleString('en')} words of 4 bytes: the ${section} of ${nodes.toLocaleString('en')} nodes, ${size} bytes a record, in the order the GPU holds them. A mark is where a record starts. ${
     section === Section.Outputs && !runs
       ? 'Outputs exist only while a replica runs: these are zeros.'
       : still
@@ -215,13 +215,13 @@ export function useNetworkPage() {
   const drawn = drawsAll
     ? 'all drawn'
     : 'a cloud until you zoom in far enough to tell them apart, then each one in view';
-  let note = `${neurons.toLocaleString('en')} neurons, ${drawn}. Click one.`;
+  let note = `${nodes.toLocaleString('en')} nodes, ${drawn}. Click one.`;
   if (selected !== null && !holder) {
-    note = `Neuron ${describe(selected)} is in a shard no reachable machine holds.`;
+    note = `Node ${describe(selected)} is in a shard no reachable machine holds.`;
   } else if (selected !== null && holder) {
     const where =
       network && network.shardCount > 1 ? `, in shard ${holder.shard} on ${holder.machine}` : '';
-    note = `Neuron ${describe(selected)}${where}. Synapses to ${
+    note = `Node ${describe(selected)}${where}. Edges to ${
       targets.map(describe).join(', ') || 'nothing inside the space'
     }.`;
   }
@@ -244,7 +244,7 @@ export function useNetworkPage() {
     problem: replica?.error ?? null,
     incomplete:
       network && network.missing.length > 0
-        ? `No reachable machine holds shard ${network.missing.join(', ')} of ${network.shardCount}: its neurons are drawn as hollow red marks. The Machine page says which machines don't answer.`
+        ? `No reachable machine holds shard ${network.missing.join(', ')} of ${network.shardCount}: its nodes are drawn as hollow red marks. The Machine page says which machines don't answer.`
         : null,
     sizes,
     view,
@@ -256,19 +256,19 @@ export function useNetworkPage() {
     note,
     display: words.display,
     section,
-    neurons,
+    nodes,
     totalWords,
     anchor: words.anchor,
     wordAt: wordAtIndex,
     wordNote,
     describeWord: (word: Word) => describeWord(word, section, edgesPerNode),
     isWordSelected: (word: Word) => {
-      const [from, to] = neuronsOf(word);
+      const [from, to] = nodesOf(word);
       return view.selected !== null && view.selected >= from && view.selected <= to;
     },
     onFirstWord: setFirstInView,
-    onWord: (word: Word) => dispatch(selectNeuron(neuronsOf(word)[0])),
-    // The words start at the neuron that is selected, in either direction of the switch.
+    onWord: (word: Word) => dispatch(selectNode(nodesOf(word)[0])),
+    // The words start at the node that is selected, in either direction of the switch.
     onDisplay: (display: Display) => {
       dispatch(setDisplay(display));
       if (display === Display.Words) dispatch(showWord(firstWordOf(view.selected ?? 0, section)));
@@ -277,11 +277,11 @@ export function useNetworkPage() {
       dispatch(setWordSection(next));
       dispatch(showWord(firstWordOf(view.selected ?? 0, next)));
     },
-    onNeuron: (neuron: number) => {
-      dispatch(selectNeuron(neuron));
-      dispatch(showWord(firstWordOf(neuron, section)));
+    onNode: (node: number) => {
+      dispatch(selectNode(node));
+      dispatch(showWord(firstWordOf(node, section)));
     },
-    onSelect: (index: number | null) => dispatch(selectNeuron(index)),
+    onSelect: (index: number | null) => dispatch(selectNode(index)),
     onMode: (mode: ViewMode) => dispatch(setMode(mode)),
     onAngle: (degrees: number) => dispatch(setAngleDegrees(degrees)),
     onSlice: (hidden: number, value: number) => dispatch(setSliceCoordinate({ hidden, value })),

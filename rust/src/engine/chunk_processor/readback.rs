@@ -39,7 +39,7 @@ impl<'gpu> ChunkProcessor<'gpu> {
     }
 
     /// Copies the outputs of the uploaded chunk's nodes in the tick it last ran into `outputs`,
-    /// [`OUTPUT_BYTES`] each: what the model's `neuron` returned, 0 for "sent nothing".
+    /// [`OUTPUT_BYTES`] each: what the model's `node` returned, 0 for "sent nothing".
     pub fn read_outputs(&self, outputs: &mut [u8]) -> Result<()> {
         let chunk = self.loaded.ok_or("no chunk was uploaded before the read")?;
         if outputs.len() as u64 != chunk.count * OUTPUT_BYTES {

@@ -18,8 +18,8 @@ Three applications in one repository:
 
 ## Project
 
-`spikke` creates node/edge graphs (networks of neurons) larger than GPU memory and RAM and runs
-ticks of a neuron model over them, on WebGPU from
+`spikke` creates node/edge graphs (networks) larger than GPU memory and RAM and runs
+ticks of a node model over them, on WebGPU from
 Rust through the [`wgpu`](https://crates.io/crates/wgpu) crate, with a WGSL compute shader. It
 is application code, not a library: API-design rules below are strong recommendations, and
 simplicity beats generality. macOS and Linux only (`std::os::unix::fs::FileExt`).
@@ -29,21 +29,21 @@ A graph's nodes live in a space of any number of dimensions (sizes up to 65 536,
 `MAX_DIMENSIONS`: never add a limit of its own), one node per point, numbered in mixed radix with dimension 0 the least significant.
 A node record is 17 bytes (version byte + 16 info bytes) and an edge record 8 bytes or more
 (version byte + "to", the target's position as a u16 for each dimension the space uses, + 5 info
-bytes: `6 + 2·D`, so never use a constant for it: `Shape::edge_bytes`, `getSynapseSize()` in the
+bytes: `6 + 2·D`, so never use a constant for it: `Shape::edge_bytes`, `getEdgeSize()` in the
 shader, `edgeBytes(dimensions)` on the page), `EDGES` per node. Positions and
 an edge's "from" aren't stored: they follow from the record's index. All in one binary graph file
 (format v9: 360-byte header with the dimension count, the hash of the set-up files, the shard, the file's first node, the network id, the tick count,
 the model's channels and hash, the length of the last section and the 64 dimension sizes, then the node, edge, inbox and
-`synapseTarget` sections, the lists of the synapses that lead to each node; see the guide's "file"
+`edgeTarget` sections, the lists of the edges that lead to each node; see the guide's "file"
 section). `create` builds every file's lists from the whole space (`build_targets` in `commands/create/lists.rs`,
-over the shader's `destinations`): a synapse of another shard may lead into the file, and an
+over the shader's `destinations`): an edge of another shard may lead into the file, and an
 entry goes in by its source's index in the space, then its index. It builds the section in RAM
 and plans its chunks in what it leaves (`Barrier::NONE`, `plan::chunks_ram`): a whole network's
-(`synapse_target::new_section_bytes`, exact) is refused before any GPU work when it passes the
+(`edge_target::new_section_bytes`, exact) is refused before any GPU work when it passes the
 RAM budget, a part's is checked as it grows (`TargetsBuilder`), and a file whose run would keep
 more than the budget for its lists is created with a warning. A run reads the section
 (`sections::read_targets`, refusing a damaged one) before it plans, keeps it whole in RAM, and gives
-the GPU only the lists of the chunk it runs: a view (`SynapseTargets::view`: a length word, a
+the GPU only the lists of the chunk it runs: a view (`EdgeTargets::view`: a length word, a
 head for each record of the chunk and their lists, linked within it; binding 16, which
 `getIncomingHead` reads at `record - params.firstNode`), so no network is bounded by one storage
 binding. `ChunkProcessor::set_view` puts a view in the view buffer and refuses one past it; a file
@@ -57,20 +57,20 @@ they start, so it grows with `n` and a bisection finds the chunk), which one bin
 parts run together split what their sections leave of the RAM budget, and each has its chunks'
 views on top of an equal share of the GPU budget (`planning::plan_parts`). The lists are written back
 where the file is (`sections::save_targets`, only when they changed). The lists
-follow the synapses that move: a synapse's own result that leads elsewhere
+follow the edges that move: an edge's own result that leads elsewhere
 (`ChunkProcessor::take_destinations`, from the "to" the host held: an `OwnMove` of 16 bytes,
-the synapse's index in the space and its destination) and a valid edit that sets a destination
+the edge's index in the space and its destination) and a valid edit that sets a destination
 (a `DestinationChange`, with who asked) are a tick's `Moves` (`barrier::destination_changes`, which
-drops those of synapses of no part being run; both sorted in place, and merged in the order rule
+drops those of edges of no part being run; both sorted in place, and merged in the order rule
 by `Moves::in_order` and `final_destinations`), and at the barrier, after the edits and before
 `end_tick`, every part being run applies them all to its own lists (`barrier::move_lists`:
-`apply_barrier`, then `upload_lists`; the record of each synapse's entry is found in a map,
-`located`, a `u32` a synapse of the space for a whole network and a hash map for a part, built
+`apply_barrier`, then `upload_lists`; the record of each edge's entry is found in a map,
+`located`, a `u32` an edge of the space for a whole network and a hash map for a part, built
 at the first barrier with changes and kept by every append and remove); the `file` tier writes only the bytes that changed, and the length, with the
 tick (`sections::write_list_changes`). A move leaves a hole (zeros: `check` refuses a section whose
 holes aren't, since compaction reads them) and appends, so the section grows; holes are not reused, but a barrier (every barrier, with changes or without, in every mode) whose
 holes take more bytes than the entries in use compacts the heap after the list changes, in
-place (`SynapseTargets::compact`: every list in record order, its entries in list order, from the
+place (`EdgeTargets::compact`: every list in record order, its entries in list order, from the
 heap's start; the bytes of `view` of every record). The rule depends on the lists alone, so every tier, a run in pieces and every
 replica of a shard compact at the same tick to the same bytes; never compact for any other
 reason (room, the start or end of a run). A compaction alone leaves the views as they are (they
@@ -83,17 +83,17 @@ votes don't see. A run keeps twice the length it found in RAM
 grow by, `plan::section_growth`, in `planning::check_disk_to_overwrite`), with what its barriers hold of the lists on top (`plan::list_reserve` of a
 `plan::Barrier`: the entries the barriers that may pass the room append, one for a run of one
 process and two for a replica, read into a section of that capacity by `sections::read_targets`;
-`located`; `MOVE_HOST_BYTES` for every synapse that may move, `EDITED_HOST_BYTES` for every
-edit's destination, `CONNECT_LIST_BYTES` for every synapse to add; and a replica's batches of
+`located`; `MOVE_HOST_BYTES` for every edge that may move, `EDITED_HOST_BYTES` for every
+edit's destination, `CONNECT_LIST_BYTES` for every edge to add; and a replica's batches of
 `log` ticks, `DESTINATION_RECORD_BYTES` a change), and on the GPU twice the largest view
 (`plan::view_room`). The lengths in the headers are checked against the RAM budget with all of
 it before a section is read (`planning::check_lists_fit_ram`, `plan::check_sections_in_ram`). That
 room is enough for a
-file whose incoming synapses don't grow in number (a whole network of a model that only moves
-synapses), whose heap stays under twice its entries. Lists that outgrow the room at a barrier,
+file whose incoming edges don't grow in number (a whole network of a model that only moves
+edges), whose heap stays under twice its entries. Lists that outgrow the room at a barrier,
 the section in RAM or the view of a chunk on the GPU (`barrier::outgrown_lists`, the section first),
-as those of a model that adds synapses with `connect` do, or of a part that other parts'
-synapses move into (`barrier::Moved::outgrown`, an `Outgrown`), end the run there, as a Ctrl-C does:
+as those of a model that adds edges with `connect` do, or of a part that other parts'
+edges move into (`barrier::Moved::outgrown`, an `Outgrown`), end the run there, as a Ctrl-C does:
 it finishes the tick, writes the file whole and complete at it, and exits with an error
 (`barrier::outgrown`, naming the chunk and the GPU's room for its lists when a view outgrew it) that
 says to run again; parts run together all stop at that tick. A replica's lists move too (see the replicas below). A file holds one shard of a network: a run of consecutive nodes,
@@ -109,22 +109,22 @@ place. Chunks of consecutive nodes are streamed through the GPU from RAM (`gpu`/
 from the file (`file` tier), as planned from the GPU limits and the RAM and GPU budgets.
 
 A model (`shaders/model.wesl`, or `--model FILE` in its place) says what a new node and edge
-hold, what a node does in a tick (`neuron`: info and inbox in, info and output out) and what an
-edge does (`synapse`, run for every edge in every tick, fired or not: it returns a
-`SynapseResult { signal, info, destination }`, what it sends now and what it is from the next
+hold, what a node does in a tick (`node`: info and inbox in, info and output out) and what an
+edge does (`edge`, run for every edge in every tick, fired or not: it returns an
+`EdgeResult { signal, info, destination }`, what it sends now and what it is from the next
 tick on). In a tick the nodes read `inbox` and edges add to `nextInbox`
 (atomically); the host swaps the two after every tick (`ChunkProcessor::end_tick`), so a signal
 sent in tick `t` is read in `t + 1` and every tier gives the same bytes. Keep that: a model's
 functions are pure and use integers, and nothing in a tick may depend on the order of chunks or
-invocations. A list position (`NeuronContext.firstIncoming`, what `nextIncoming` returns) is a
+invocations. A list position (`NodeContext.firstIncoming`, what `nextIncoming` returns) is a
 byte of the chunk's view, which differs by tier and chunk size: a cursor that holds only within
-the tick and for the neuron that read it, kept in no info or output, with no arithmetic on it
+the tick and for the node that read it, kept in no info or output, with no arithmetic on it
 but passing it to the helpers of `api.wesl`, as `api.wesl` and `structs.wesl` say too. Both inbox buffers hold the whole file and stay on the GPU for the run. A model
 may also declare `const CHANGES` (1 to 16, `model::MAX_CHANGES`) and `change`, which a node
-calls right after `neuron` for `k` in `0..CHANGES` to edit any edge of the network
-(`SynapseChange`: info, destination or both); `changing.wesl` is the module of a model without
+calls right after `node` for `k` in `0..CHANGES` to edit any edge of the network
+(`EdgeChange`: info, destination or both); `changing.wesl` is the module of a model without
 it. A model may also declare `connect`, which a node calls once a tick right after `change` to
-add a synapse of its own to any node (`Connection`, `Model::connects`): it has no edge record
+add an edge of its own to any node (`Connection`, `Model::connects`): it has no edge record
 and sends nothing, and the host adds it at the barrier to the end of its destination's list,
 source the node that asked and index `NO_INDEX`, read from the next tick on. `tick` leaves
 them in the connect outbox (binding 17, a record per node of the chunk), drained after every
@@ -136,7 +136,7 @@ check. A part run alone drops those to other parts, and replicas carry them in t
 declares it is refused. The order rule, kept by every tier and split:
 
 1. An edge sends with the info, and to the destination, it had when the tick began.
-2. Its own `synapse` result is written first, in the tick, into the words its invocation owns
+2. Its own `edge` result is written first, in the tick, into the words its invocation owns
    (a destination outside the space is brought back into it, `% dimensions`).
 3. Then come the edits from nodes, sorted by edge (its source's index in the space, then its
    index), then by the node that asked (its index, then `k`); each sets only the fields it
@@ -157,9 +157,9 @@ records, adjacent ones together. A tick that changes nothing writes no edges.
 
 A record's version byte is the user's: which kind of node or edge it is. `create` writes it (0,
 or what the set-up files return) and a tick never does, of a node or an edge, nor does an edit:
-keep that. The model reads it (`NeuronContext.version`, `SynapseContext.version` and
-`neuronVersion`). A set-up file (`--setup FILE`, any number, only when creating) is a WESL
-module with `setupNeuron`, `setupSynapse` or both, each from the record the model made (version
+keep that. The model reads it (`NodeContext.version`, `EdgeContext.version` and
+`nodeVersion`). A set-up file (`--setup FILE`, any number, only when creating) is a WESL
+module with `setupNode`, `setupEdge` or both, each from the record the model made (version
 and info) to the one the file gets; `create` calls them through the `setup` module, which
 `domain/model/generated.rs` makes to call the files' (modules `setup0`, `setup1`, …) in order. It can't
 change where an edge leads, and the parts of a network must have the same set-up hash
@@ -180,7 +180,7 @@ for its parts; change `DIGEST_LABEL` with what it covers.
 
 A **network file** is one YAML file that describes a network and its run, the same on every
 machine: `space`, `edges`, `model`, `setup`, `shards` (a count, or a list with each shard's
-`neurons` and `quorum`), `quorum`, `checkpoint`, `retries`, `log`, `from`, `inputs`, `outputs`
+`nodes` and `quorum`), `quorum`, `checkpoint`, `retries`, `log`, `from`, `inputs`, `outputs`
 and `socket` (only without replicas: see the live socket below), and `replicas` (each
 `name`, `shard`, `address`, `key`, and its machine's own `file`, `identity`, `listen`, `adapter`,
 `ram-budget`, `gpu-budget`). It replaces the manifest file and `--manifest`, which is refused
@@ -214,8 +214,8 @@ beside `replicas` they are refused, since replicas must add a signal at the same
 opens a WebSocket (`engine/socket_io.rs`: `SocketIo`, in `Feeds::socket`; the messages are
 `domain/socket_messages.rs`; the server is `platform/websocket/`, a thread per client,
 `tungstenite`). A client gets a hello, then after every tick `{"type":"outputs","tick":T,
-"outputs":[…]}` (the outputs of the `outputs` neurons in the order named, read back as
-`--record-outputs` reads them, in every tier); it sends `{"signals":[[neuron, channel,
+"outputs":[…]}` (the outputs of the `outputs` nodes in the order named, read back as
+`--record-outputs` reads them, in every tier); it sends `{"signals":[[node, channel,
 amount]]}`, which `parts_barrier::end_tick` takes once a tick and delivers with the inputs of
 the next tick (`Feeds::deliver_next`), and never after the last tick, so no file holds one.
 **Nothing waits for a client:** a slow one gets the newest frame and misses the others, a
@@ -234,8 +234,8 @@ lists change), and a tick of a shard is committed when its quorum (`domain/manif
 voted the same. A batch is four sections, each a u32 LE count and its fixed-size records: the
 signals (12 bytes); the edits of the receiving shard's edges (`EDIT_RECORD_BYTES`, 38), in
 `Edit`'s order; every change of destination the sending shard's tick made
-(`DESTINATION_RECORD_BYTES`, 33: its own edges' results and the destinations its neurons set,
-`barrier::destination_changes`), sorted, the same to every shard; and the synapses its neurons
+(`DESTINATION_RECORD_BYTES`, 33: its own edges' results and the destinations its nodes set,
+`barrier::destination_changes`), sorted, the same to every shard; and the edges its nodes
 asked to add that lead into the receiving shard (`CONNECT_RECORD_BYTES`, 16), sorted. A shard's
 batch to itself holds the edits of its own edges. A batch whose sections aren't whole records
 is refused, and `list_changes` refuses a change or a connect its shard can't have made. At
@@ -264,7 +264,7 @@ everyone at), status flag first.
 More of the replica protocol, all in `commands/replica/` unless named (the guide's "replicas" section
 has the details):
 
-- A result is taken with its lists, the `synapseTarget` section whole (`/replica/state?…&
+- A result is taken with its lists, the `edgeTarget` section whole (`/replica/state?…&
   section=targets`, which says its own length), checked as a section and against the vote's
   `targets`; not at all when the lists held are the committed ones. `sync` reads the file's
   lists (`sections::read_targets`; damaged ones are taken whole) and writes them with the rest.
@@ -319,15 +319,17 @@ has the details):
   `package::core::structs`), in `build.rs`, in `compile.rs` (whose `MODULES` are under
   `package::core`) and in the editor. A model or set-up file that imports the framework by its
   old path (`package::structs`) is refused with the new one, and the hash a file keeps of a
-  model or a set-up file reads `package::core::` as `package::` (`domain/model/imports.rs`), so
-  files created before the framework moved into `core/` still run: keep that. `wesl.toml` is
+  model or a set-up file reads `package::core::` as `package::`, and `node` and `edge` as
+  `neuron` and `synapse`, the names the framework had for them before
+  (`domain/model/imports.rs`, `NAMES_BEFORE`), so files created before the framework moved into
+  `core/` and before the rename still run: keep that. `wesl.toml` is
   the project file wgsl-analyzer needs to resolve the imports in the editor.
   `navigate.wesl` holds the record and space helpers, `bindings.wesl` the buffers (declared once,
   imported elsewhere), `constants.wesl` the record layout (must match `domain/format/layout.rs`) and `DIMENSIONS_COUNT`, the
   dimensions the shader is compiled for: `Model::wgsl_for` replaces that line's text for the
   file's space (`DIMENSIONS_LINE` there: keep the two the same), and `build.rs` and the
   shader tests compile it as written, with 5, `api.wesl`
-  what a model is written with, `structs.wesl` its types (`SynapseResult`, `SynapseChange`),
+  what a model is written with, `structs.wesl` its types (`EdgeResult`, `EdgeChange`),
   `model.wesl` the built-in model, `changing.wesl` the `change` of a model without one
   (`CHANGES = 0`; `domain/model` puts a module that calls the model's in its place,
   `changing_module`), `connecting.wesl` the `connect` of a model without one (`CONNECTS =
@@ -343,16 +345,16 @@ has the details):
   tick read), `nudge_move.wesl` (edits that move edges across the parts of a network, on top of
   edges that change their own info, with a closed form), `kinds.wesl` (a model that does
   what the version bytes say, with the set-up files `kinds_setup.wesl` and `kinds_tenfold.wesl`)
-  `incoming.wesl` (neurons that count their incoming lists and sum their sources'
+  `incoming.wesl` (nodes that count their incoming lists and sum their sources'
   coordinate 0), `drift.wesl` (every edge moves one node further in every tick, so its lists
-  compact every second tick) and `grow.wesl` (every node adds a synapse in every
+  compact every second tick) and `grow.wesl` (every node adds an edge in every
   tick with `connect`, a bijection of the space, so every list grows by one a tick and the
   lists outgrow the room a run plans for them, with a closed form), `funnel.wesl` (the
-  synapses `connect` adds all lead into shard 0 of three of `SPACE`, so only that shard's lists
-  outgrow their room), `tally.wesl` (a neuron outputs the sum of everything it received, so
+  edges `connect` adds all lead into shard 0 of three of `SPACE`, so only that shard's lists
+  outgrow their room), `tally.wesl` (a node outputs the sum of everything it received, so
   a signal sent over the live socket shows in every later output) and `pulse.wesl` (the model
   of the guide's quick start, which shows the file whole: a pulse that goes around a ring, one
-  neuron a tick).
+  node a tick).
 - `rust/shaders/core/navigate_test.wesl`: test entry points for the helpers, compiled by `build.rs` to
   `$OUT_DIR/navigate_test.wgsl` and run by `src/engine/shader_tests/`.
 - `rust/src/main.rs`: entry point (parse, run, print errors). The rest of `rust/src` is five
@@ -445,11 +447,11 @@ has the details):
     `CHANGES` and whether it declares `connect`, and the hashes of its source and of the set-up
     files that a file keeps.
   - `plan/`: tier and chunk-size planning (pure, no I/O).
-  - `synapse_target/`: `SynapseTargets`, the host's copy of the `synapseTarget`
+  - `edge_target/`: `EdgeTargets`, the host's copy of the `edgeTarget`
     section (layout, append and remove, the barrier's changes and connects, compaction, a
     chunk's view and `ListSizes`), and the routing of connects to the part that holds the
     destination.
-  - `node_set.rs`: `NodeSet`, neurons a network file names, as runs in the order written.
+  - `node_set.rs`: `NodeSet`, nodes a network file names, as runs in the order written.
   - `socket_messages.rs`: what the live socket and its clients say (the hello, the signals, an
     error, `OutputFrame`), as JSON text.
   - `edit.rs`: the edits nodes ask for (`Edit`, in the order they are applied), their
@@ -616,7 +618,7 @@ with a scope: `<type>(<scope>): <message>`.
   of a space with an even number of dimensions share words too, but the edges of 4 nodes are
   always whole words).
 - A model holds a record's info four bytes to a word, little-endian as in the file
-  (`NeuronInfo`: 4 words; `SynapseInfo`: 2, of which only the low byte of the second is kept
+  (`NodeInfo`: 4 words; `EdgeInfo`: 2, of which only the low byte of the second is kept
   and the rest reads as 0), read and written with `getNodesU32`, `setNodesU32` and the edges'
   twins, which join the parts of two storage words. Don't spread what a model changes one byte
   to a `u32`.
@@ -810,7 +812,7 @@ dimensions (`domain/space`: every dimension past the third is turned into view o
 Network page also lists a section as its 32-bit words (`features/wordView`: only the rows in
 view exist and only their records are asked for, so keep it free of anything that grows with
 the network); a record index in a request counts within
-one file, a neuron index on the page within the whole network.
+one file, a node index on the page within the whole network.
 
 ```bash
 cd web
@@ -874,7 +876,7 @@ the drawings the library has no part for (byte rows, bars, lanes), in the librar
   prefers-reduced-motion each shows its last frame.
 - `src/model/`: the rules the guide's calculators repeat, pure and tested: `space.ts` and
   `header.ts` (`rust/src/domain/format/`), `plan.ts` (`rust/src/domain/plan/`), `dispatch.ts`
-  (`rust/src/platform/gpu/`), `stitch.ts` (`web/src/domain/network`), `neuron.ts` (`neuron` of
+  (`rust/src/platform/gpu/`), `stitch.ts` (`web/src/domain/network`), `node.ts` (`node` of
   `rust/shaders/model.wesl`). Change them with the code they repeat.
 - `src/components/`: the page layout and the parts every section uses (`Section`, `Lab`, `Field`,
   `Out`, `DataTable`, …). `Signature.tsx` is a function's declaration whose parameters are

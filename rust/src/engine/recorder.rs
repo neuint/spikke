@@ -1,6 +1,6 @@
 //! A recording of a run: something of a range of nodes after every tick, appended to a file of
 //! its own. `--record FILE` keeps the 17-byte node records, `--record-outputs FILE` the outputs
-//! (what the model's `neuron` returned in the tick, a u32 each).
+//! (what the model's `node` returned in the tick, a u32 each).
 //!
 //! The file is a 48-byte header and then one frame per tick: the records of the nodes of the
 //! range, in node order. All numbers are little-endian.

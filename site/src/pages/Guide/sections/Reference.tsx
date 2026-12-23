@@ -14,8 +14,8 @@ export function Reference() {
               <Code>spikke SPACE EDGES [OUT]</Code>,
               <>
                 Creates <Code>OUT</Code> (default <Code>graph.bin</Code>, or{' '}
-                <Code>graph.KofN.bin</Code> for a shard) with every neuron and synapse as the model
-                makes them. Refuses an <Code>OUT</Code> that exists.
+                <Code>graph.KofN.bin</Code> for a shard) with every node and edge as the model makes
+                them. Refuses an <Code>OUT</Code> that exists.
               </>,
             ],
             [
@@ -128,7 +128,7 @@ export function Reference() {
               <Code>--record-outputs FILE</Code>,
               <>run, replica</>,
               <>
-                Appends what every neuron returned as its output in every tick, 4 bytes each, to the
+                Appends what every node returned as its output in every tick, 4 bytes each, to the
                 new file <Code>FILE</Code> (<Ref to="feeds" />
                 ). Takes the range of <Code>--record-nodes</Code> too.
               </>,
@@ -138,11 +138,11 @@ export function Reference() {
               <>create, run</>,
               <>
                 The model, a WESL file (<Ref to="model" />
-                ): what a new neuron and synapse hold, what a neuron does in a tick, and what a
-                synapse sends and becomes. Default: the built-in one. A file runs only with the
-                model that created it. Beside a network file it is refused, as <Code>--setup</Code>{' '}
-                and <Code>--network</Code> are: the file's <Code>model</Code> and <Code>setup</Code>{' '}
-                say them.
+                ): what a new node and edge hold, what a node does in a tick, and what an edge sends
+                and becomes. Default: the built-in one. A file runs only with the model that created
+                it. Beside a network file it is refused, as <Code>--setup</Code> and{' '}
+                <Code>--network</Code> are: the file's <Code>model</Code> and <Code>setup</Code> say
+                them.
               </>,
             ],
             [
@@ -168,7 +168,7 @@ export function Reference() {
               <>create, run</>,
               <>
                 GPU memory per chunk. Default: see <Ref to="plan" />. The inboxes of the whole file
-                (4 bytes per channel per neuron, twice) stay on the GPU on top of it.
+                (4 bytes per channel per node, twice) stay on the GPU on top of it.
               </>,
             ],
             [
@@ -240,7 +240,7 @@ export function Reference() {
             <Code>SIZE</Code> is bytes, or a number with <Code>K</Code>, <Code>M</Code> or{' '}
             <Code>G</Code> (powers of 1024). <Code>SPACE</Code> is sizes joined by <Code>x</Code>,
             one for each dimension and each from 1 to 65 536; the network they give has fewer than
-            2^64 neurons.
+            2^64 nodes.
           </li>
           <li>
             A run prints the GPU, the graph, the model with the tick, the plan and a last line
@@ -312,9 +312,9 @@ export function Reference() {
             [
               <>unsupported graph file version</>,
               <>
-                Made by another format version (2: before shards; 3: when every synapse was 16
-                bytes; 6: when a tick counted in the version bytes; 7: before the synapseTarget
-                section; 8: when every shard was an equal part).
+                Made by another format version (2: before shards; 3: when every edge was 16 bytes;
+                6: when a tick counted in the version bytes; 7: before the edgeTarget section; 8:
+                when every shard was an equal part).
               </>,
               <>Create the file again.</>,
             ],
@@ -329,7 +329,7 @@ export function Reference() {
               <>The file was cut or changed outside spikke.</>,
             ],
             [
-              <>its synapseTarget section is damaged</>,
+              <>its edgeTarget section is damaged</>,
               <>
                 A link of the lists leads past the end or into the heads, a list doesn't end, an
                 entry is in two lists or names a source outside the space, or the free pointer isn't
@@ -344,7 +344,7 @@ export function Reference() {
             [
               <>unexpected record sizes</>,
               <>
-                The neuron record size isn't 17, or the synapse record size isn't what the file's
+                The node record size isn't 17, or the edge record size isn't what the file's
                 dimensions need.
               </>,
               <>Use the build that made it.</>,
@@ -379,7 +379,7 @@ export function Reference() {
               </>,
             ],
             [
-              <>a set-up file declares setupNeuron, setupSynapse, or both</>,
+              <>a set-up file declares setupNode, setupEdge, or both</>,
               <>The set-up file has neither function.</>,
               <>
                 Write one (<Ref to="setup" />
@@ -405,11 +405,11 @@ export function Reference() {
             ],
             [
               <>more than the GPU budget / the RAM budget / per-buffer limit</>,
-              <>One neuron with its synapses doesn't fit a bound.</>,
-              <>Raise the budget or use fewer synapses per neuron.</>,
+              <>One node with its edges doesn't fit a bound.</>,
+              <>Raise the budget or use fewer edges per node.</>,
             ],
             [
-              <>the synapseTarget section and room for it to double, kept whole in RAM</>,
+              <>the edgeTarget section and room for it to double, kept whole in RAM</>,
               <>
                 The lists and their room don't fit the RAM budget (<Ref to="targets" />
                 ).
@@ -423,7 +423,7 @@ export function Reference() {
             [
               <>the incoming lists of one node and room for them to double</>,
               <>
-                One neuron's view, doubled, doesn't fit the GPU budget or one binding (
+                One node's view, doubled, doesn't fit the GPU budget or one binding (
                 <Ref to="targets" />
                 ).
               </>,
@@ -432,14 +432,14 @@ export function Reference() {
               </>,
             ],
             [
-              <>the incoming lists (synapseTarget) … run again to go on</>,
+              <>the incoming lists (edgeTarget) … run again to go on</>,
               <>
                 At a barrier the lists outgrew the room the run kept for them (<Ref to="targets" />
                 ). The file is whole at that tick.
               </>,
               <>Run it again: the next run plans for the lists as they are.</>,
             ],
-            [<>would be empty</>, <>More shards than neurons.</>, <>Use fewer shards.</>],
+            [<>would be empty</>, <>More shards than nodes.</>, <>Use fewer shards.</>],
             [
               <>workgroups exceed the device limit</>,
               <>A chunk needs more than 65 535² workgroups.</>,
@@ -535,12 +535,12 @@ export function Reference() {
               <>The message lists the keys that place takes.</>,
             ],
             [
-              <>the shards hold … neurons and the space has …</>,
+              <>the shards hold … nodes and the space has …</>,
               <>
-                The <Code>neurons</Code> of the network file's shards don't add up to the space.
+                The <Code>nodes</Code> of the network file's shards don't add up to the space.
               </>,
               <>
-                Correct the sizes, or leave one shard without <Code>neurons</Code>: it takes what is
+                Correct the sizes, or leave one shard without <Code>nodes</Code>: it takes what is
                 left.
               </>,
             ],
@@ -705,10 +705,10 @@ export function Reference() {
               </>,
             ],
             [
-              <Code>rust/src/domain/synapse_target/</Code>,
+              <Code>rust/src/domain/edge_target/</Code>,
               <>file, run</>,
               <>
-                The synapseTarget section: append, remove, the barrier's moves and connects,
+                The edgeTarget section: append, remove, the barrier's moves and connects,
                 compaction, the view of a chunk and the list sizes a run plans from.
               </>,
             ],
@@ -718,8 +718,8 @@ export function Reference() {
               </>,
               <>run</>,
               <>
-                The edits neurons ask for, their order, routing and application; the synapses
-                changed since a file was last written.
+                The edits nodes ask for, their order, routing and application; the edges changed
+                since a file was last written.
               </>,
             ],
             [
@@ -740,8 +740,8 @@ export function Reference() {
               <>run</>,
               <>
                 The live socket of a run of one process: its messages and output frames as pure
-                code, the neurons a network file names, and a WebSocket server that never waits for
-                a client.
+                code, the nodes a network file names, and a WebSocket server that never waits for a
+                client.
               </>,
             ],
             [
@@ -798,7 +798,7 @@ export function Reference() {
               </>,
               <>file, replicas</>,
               <>
-                The network file: its YAML read as the text written, the neurons of every shard, who
+                The network file: its YAML read as the text written, the nodes of every shard, who
                 computes what and the quorums, as pure code; and the file on disk, with its paths
                 and which replica of it a machine is.
               </>,
@@ -875,13 +875,13 @@ export function Reference() {
             [<b>Binding</b>, <>A buffer as the shader sees it, by number.</>],
             [
               <b>Channel</b>,
-              <>One of the 1 to 16 inbox values of a neuron; the model says how many.</>,
+              <>One of the 1 to 16 inbox values of a node; the model says how many.</>,
             ],
             [<b>Checkpoint</b>, <>A tick at which every replica of a run writes its file.</>],
             [
               <b>Chunk</b>,
               <>
-                A run of consecutive neurons with their synapses that goes through the GPU in one
+                A run of consecutive nodes with their edges that goes through the GPU in one
                 dispatch.
               </>,
             ],
@@ -896,8 +896,8 @@ export function Reference() {
             [
               <b>Connect</b>,
               <>
-                A synapse a neuron adds in a tick with the model's <Code>connect</Code>: an entry in
-                its destination's list, with no record.
+                An edge a node adds in a tick with the model's <Code>connect</Code>: an entry in its
+                destination's list, with no record.
               </>,
             ],
             [
@@ -909,9 +909,16 @@ export function Reference() {
             ],
             [<b>Dispatch</b>, <>One run of the compute shader over a chunk.</>],
             [
+              <b>Edge</b>,
+              <>
+                A record of 6 bytes + 2 for each dimension of the space that leads from its node to
+                the position in "to".
+              </>,
+            ],
+            [
               <b>Edit</b>,
               <>
-                A change of a synapse a neuron asks for with <Code>change</Code>: its info, where it
+                A change of an edge a node asks for with <Code>change</Code>: its info, where it
                 leads, or both. Applied at the barrier, in a fixed order.
               </>,
             ],
@@ -919,47 +926,45 @@ export function Reference() {
             [<b>Hole</b>, <>The zeros a removed entry leaves in the lists, until a compaction.</>],
             [
               <b>Inbox</b>,
-              <>
-                What a neuron was sent in the last tick and reads in the next: an i32 per channel.
-              </>,
+              <>What a node was sent in the last tick and reads in the next: an i32 per channel.</>,
             ],
             [
               <b>Info bytes</b>,
-              <>The bytes of a record that belong to the model: 16 of a neuron, 5 of a synapse.</>,
+              <>The bytes of a record that belong to the model: 16 of a node, 5 of an edge.</>,
             ],
             [
               <b>Input</b>,
               <>A signal from outside the network, added to an inbox at a given tick.</>,
             ],
-            [<b>Invocation</b>, <>One GPU thread of a dispatch; it owns 4 neurons.</>],
+            [<b>Invocation</b>, <>One GPU thread of a dispatch; it owns 4 nodes.</>],
             [
               <b>List (incoming)</b>,
               <>
-                The synapses that lead to a neuron, in the synapseTarget section: an entry for each,
-                its source and index.
+                The edges that lead to a node, in the edgeTarget section: an entry for each, its
+                source and index.
               </>,
             ],
-            [<b>Model</b>, <>The WESL file that says what a neuron and a synapse hold and do.</>],
+            [<b>Model</b>, <>The WESL file that says what a node and an edge hold and do.</>],
             [<b>Network</b>, <>All shards with the same network id.</>],
             [
               <b>Network file</b>,
               <>
-                The YAML file that describes a network and its run: the space, the neurons of every
+                The YAML file that describes a network and its run: the space, the nodes of every
                 shard, the replicas with their keys, and the quorums.
               </>,
             ],
+            [<b>Node</b>, <>A 17-byte record at one point of the space.</>],
             [
               <b>Outbox</b>,
-              <>Where a shard's signals to neurons of other shards wait for the barrier.</>,
+              <>Where a shard's signals to nodes of other shards wait for the barrier.</>,
             ],
             [
               <b>Output</b>,
               <>
-                What a neuron's function returns besides its info: 0, or what it sends. Kept for the
+                What a node's function returns besides its info: 0, or what it sends. Kept for the
                 tick it was returned in, for recordings and the monitor; never in a graph file.
               </>,
             ],
-            [<b>Neuron / node</b>, <>A 17-byte record at one point of the space.</>],
             [<b>Peer</b>, <>Another machine's monitor, listed with its key.</>],
             [<b>Quorum</b>, <>How many replicas of a shard must vote the same for a tick.</>],
             [<b>Replica</b>, <>One process that computes one whole shard.</>],
@@ -974,39 +979,26 @@ export function Reference() {
               <b>Shard</b>,
               <>One of the N parts of a network, of any size, in a file of its own.</>,
             ],
-            [
-              <b>Signal</b>,
-              <>A channel and an amount that a synapse adds to a neuron's next inbox.</>,
-            ],
-            [
-              <b>Space</b>,
-              <>The grid the neurons fill, of as many dimensions as its sizes name.</>,
-            ],
-            [
-              <b>Synapse / edge</b>,
-              <>
-                A record of 6 bytes + 2 for each dimension of the space that leads from its neuron
-                to the position in "to".
-              </>,
-            ],
+            [<b>Signal</b>, <>A channel and an amount that an edge adds to a node's next inbox.</>],
+            [<b>Space</b>, <>The grid the nodes fill, of as many dimensions as its sizes name.</>],
             [
               <b>Tick</b>,
-              <>One step of the whole network: every neuron reads, computes and sends once.</>,
+              <>One step of the whole network: every node reads, computes and sends once.</>,
             ],
             [<b>Tier</b>, <>Where the data lives during a run: gpu, ram or file.</>],
             [<b>View</b>, <>A copy of a run's records between two ticks, for the monitor.</>],
             [
               <b>View of the lists</b>,
               <>
-                The lists of a chunk's neurons in the layout of the section, which the GPU holds
-                while it runs the chunk.
+                The lists of a chunk's nodes in the layout of the section, which the GPU holds while
+                it runs the chunk.
               </>,
             ],
             [<b>Vote</b>, <>A replica's signed digest of its result of one tick.</>],
             [
               <b>Version byte</b>,
               <>
-                The first byte of every record: which kind of neuron or synapse it is. 0, or what a
+                The first byte of every record: which kind of node or edge it is. 0, or what a
                 set-up file gave it; a tick reads it and never writes it.
               </>,
             ],

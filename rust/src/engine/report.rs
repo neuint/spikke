@@ -69,10 +69,10 @@ pub fn print_plan(plan: &Plan, budgets: &Budgets, shape: Shape) {
     }
 }
 
-/// Says how many edits of the run named a synapse that doesn't exist, if any did.
+/// Says how many edits of the run named an edge that doesn't exist, if any did.
 pub fn print_dropped(edits: u64) {
     if edits > 0 {
-        println!("dropped {edits} edits to synapses that don't exist");
+        println!("dropped {edits} edits to edges that don't exist");
     }
 }
 

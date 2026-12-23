@@ -24,7 +24,7 @@ const TRAY_Y = 362;
 const TRAY_H = 26;
 const BUS_Y = 448;
 const HISTORY = 62;
-const PILLS = ['neuron()', 'synapse()', 'send', 'wait'];
+const PILLS = ['node()', 'edge()', 'send', 'wait'];
 
 type Leg = { t0: number; t1: number; points: Point[] };
 type Dot = {
@@ -72,9 +72,9 @@ function mulberry(seed: number): () => number {
 }
 
 const instanceOf = (n: number) => Math.floor(n / PER);
-const neuronX = (n: number) => PANEL_X[instanceOf(n)] + 40 + (Math.floor(n / ROWS) % COLS) * 60;
-const neuronY = (n: number) => PANEL_Y + 96 + (n % ROWS) * 60;
-const cellPoint = (n: number): Point => [neuronX(n) + 16, neuronY(n) - 18];
+const nodeX = (n: number) => PANEL_X[instanceOf(n)] + 40 + (Math.floor(n / ROWS) % COLS) * 60;
+const nodeY = (n: number) => PANEL_Y + 96 + (n % ROWS) * 60;
+const cellPoint = (n: number): Point => [nodeX(n) + 16, nodeY(n) - 18];
 const outboxX = (k: number) => PANEL_X[k] + 69;
 const inboxX = (k: number) => PANEL_X[k] + 191;
 
@@ -129,7 +129,7 @@ export function mountNetwork(
     const peak: number[] = [];
     const fired: boolean[] = [];
     cell.fill(0);
-    // Phase 1: every neuron takes its inbox.
+    // Phase 1: every node takes its inbox.
     for (let n = 0; n < N; n++) {
       let p = Math.max(0, before[n] - (before[n] >> 2) + input[n]);
       peak[n] = p;
@@ -152,7 +152,7 @@ export function mountNetwork(
     let crossed = 0;
     let lastArrival = 0;
     const outputs: number[] = [];
-    // Phase 2: the synapses of the neurons that fired.
+    // Phase 2: the edges of the nodes that fired.
     for (let n = 0; n < N; n++) {
       if (!fired[n]) continue;
       const k = instanceOf(n);
@@ -165,7 +165,7 @@ export function mountNetwork(
         cell[t] += w;
         const start = integrateEnd[k] + 0.1 + (order[k]++ / perInstance[k]) * 0.55 * f;
         const end = start + 0.9 * f;
-        const from: Point = [neuronX(n), neuronY(n)];
+        const from: Point = [nodeX(n), nodeY(n)];
         const dot: Dot = { to: t, w, input: false, legs: [], arrival: end };
         if (j === k) {
           dot.legs.push({ t0: start, t1: end, points: [from, cellPoint(t)] });
@@ -180,7 +180,7 @@ export function mountNetwork(
             t1: leave + 1.0,
             points: [out, [out[0], BUS_Y], [inn[0], BUS_Y], inn],
           });
-          // Held in the inbox until the receiver has finished its own neuron phase of this tick.
+          // Held in the inbox until the receiver has finished its own node phase of this tick.
           const deliver = Math.max(leave + 1.0, integrateEnd[j]) + 0.1;
           dot.legs.push({ t0: deliver, t1: deliver + 0.5, points: [inn, cellPoint(t)] });
           dot.arrival = deliver + 0.5;
@@ -200,7 +200,7 @@ export function mountNetwork(
         w: INPUT_AMOUNT,
         input: true,
         arrival: start + 0.8,
-        legs: [{ t0: start, t1: start + 0.8, points: [[8, neuronY(y) - 18], cellPoint(y)] }],
+        legs: [{ t0: start, t1: start + 0.8, points: [[8, nodeY(y) - 18], cellPoint(y)] }],
       });
     }
     for (const n of outputs) {
@@ -215,8 +215,8 @@ export function mountNetwork(
             t0: start,
             t1: start + 0.8,
             points: [
-              [neuronX(n), neuronY(n)],
-              [932, neuronY(n)],
+              [nodeX(n), nodeY(n)],
+              [932, nodeY(n)],
             ],
           },
         ],
@@ -242,7 +242,7 @@ export function mountNetwork(
   }
 
   // The parts that stay: built once for a network, changed by every frame.
-  let neuronNodes: SVGElement[] = [];
+  let circleNodes: SVGElement[] = [];
   let cellNodes: { group: SVGElement; label: SVGElement }[] = [];
   let pillNodes: { box: SVGElement; label: SVGElement }[][] = [];
   let frames: SVGElement[] = [];
@@ -253,7 +253,7 @@ export function mountNetwork(
 
   function drawStatic() {
     svg.textContent = '';
-    neuronNodes = [];
+    circleNodes = [];
     cellNodes = [];
     pillNodes = [];
     frames = [];
@@ -267,10 +267,10 @@ export function mountNetwork(
           'line',
           {
             class: instanceOf(t) === instanceOf(n) ? 'syn' : 'syn-x',
-            x1: neuronX(n),
-            y1: neuronY(n),
-            x2: neuronX(t),
-            y2: neuronY(t),
+            x1: nodeX(n),
+            y1: nodeY(n),
+            x2: nodeX(t),
+            y2: nodeY(t),
           },
           lines,
         );
@@ -339,10 +339,10 @@ export function mountNetwork(
       'outputs',
     );
     for (let n = 0; n < N; n++) {
-      const x = neuronX(n);
-      const y = neuronY(n);
+      const x = nodeX(n);
+      const y = nodeY(n);
       make('circle', { class: 'n-ring', cx: x, cy: y, r: 13 }, svg);
-      neuronNodes[n] = make('circle', { class: 'n-level', cx: x, cy: y, r: 0 }, svg);
+      circleNodes[n] = make('circle', { class: 'n-level', cx: x, cy: y, r: 0 }, svg);
       const c = cellPoint(n);
       const group = make('g', {}, svg);
       make('rect', { class: 'cellbox', x: c[0] - 9, y: c[1] - 7, width: 18, height: 14 }, group);
@@ -395,9 +395,9 @@ export function mountNetwork(
       } else if (share > 0.2) {
         value = plan.before[n] + (plan.peak[n] - plan.before[n]) * ease((share - 0.2) / 0.5);
       }
-      const node = neuronNodes[n];
-      node.setAttribute('class', firing ? 'n-fire' : 'n-level');
-      node.setAttribute(
+      const circle = circleNodes[n];
+      circle.setAttribute('class', firing ? 'n-fire' : 'n-level');
+      circle.setAttribute(
         'r',
         String(firing ? 13 : 13 * Math.sqrt(Math.max(0, Math.min(1, value / THRESHOLD)))),
       );
@@ -475,7 +475,7 @@ export function mountNetwork(
       }
     }
     const label = history.length
-      ? `ticks ${history[first].tick} to ${history[history.length - 1].tick} · one mark = one neuron had an output`
+      ? `ticks ${history[first].tick} to ${history[history.length - 1].tick} · one mark = one node had an output`
       : 'ticks';
     make('text', { class: 't-soft', x: left, y: 146 }, raster, label);
   }
@@ -488,7 +488,7 @@ export function mountNetwork(
     drawRaster();
     report({
       tick,
-      stats: `${plan.firedCount} neurons had an output → ${plan.signals} signals, ${plan.crossed} of them to another shard, through its outbox`,
+      stats: `${plan.firedCount} nodes had an output → ${plan.signals} signals, ${plan.crossed} of them to another shard, through its outbox`,
     });
   }
 

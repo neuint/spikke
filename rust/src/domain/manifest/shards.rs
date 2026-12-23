@@ -19,26 +19,26 @@ pub(super) fn ranges(total: u64, sizes: &[Option<u64>]) -> error::Result<Vec<Ran
     }
     if let Some(empty) = sizes.iter().position(|size| *size == Some(0)) {
         return Err(
-            format!("shard {empty} would hold no neurons: every shard holds at least 1").into(),
+            format!("shard {empty} would hold no nodes: every shard holds at least 1").into(),
         );
     }
     // In u128, so sizes that pass 2^64 together are a sum too large, not an overflow.
     let given: u128 = sizes.iter().flatten().map(|size| u128::from(*size)).sum();
     if given > u128::from(total) {
-        return Err(format!("the shards hold {given} neurons and the space has {total}").into());
+        return Err(format!("the shards hold {given} nodes and the space has {total}").into());
     }
     let rest: u64 = total - u64::try_from(given).expect("at most `total`, which fits in u64");
     let open: u64 = sizes.iter().filter(|size| size.is_none()).count() as u64;
     if open == 0 && rest != 0 {
         return Err(format!(
-            "the shards hold {given} neurons and the space has {total}: they must add up to it \
-             (a shard without `neurons` takes what is left)"
+            "the shards hold {given} nodes and the space has {total}: they must add up to it \
+             (a shard without `nodes` takes what is left)"
         )
         .into());
     }
     if rest < open {
         return Err(format!(
-            "{rest} neurons are left for {open} shard(s) without `neurons`: every shard holds at \
+            "{rest} nodes are left for {open} shard(s) without `nodes`: every shard holds at \
              least 1"
         )
         .into());

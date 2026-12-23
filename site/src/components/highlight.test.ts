@@ -22,7 +22,7 @@ hexdump -s 48 -v -e '8/4 "%u " "\\n"' fired.rec`;
 const YAML = `network: 5f3a9c0e11d2b7a4    # optional
 space: 64x64x16
 shards:
-  - neurons: 40000           # this shard's size
+  - nodes: 40000           # this shard's size
   - {}
 inputs: [0..64, 100]
 socket: 127.0.0.1:9100
@@ -51,23 +51,23 @@ describe('highlight', () => {
 
   it('finds the keywords, types, constants, functions and numbers of a model', () => {
     const line =
-      'fn neuron(info: NeuronInfo, inbox: array<i32, CHANNELS>, context: NeuronContext) -> NeuronResult {';
+      'fn node(info: NodeInfo, inbox: array<i32, CHANNELS>, context: NodeContext) -> NodeResult {';
     expect(coloured(line, 'wesl')).toEqual([
       'fn:keyword',
-      'neuron:function',
-      'NeuronInfo:type',
+      'node:function',
+      'NodeInfo:type',
       'array:type',
       'i32:type',
       'CHANNELS:constant',
-      'NeuronContext:type',
-      'NeuronResult:type',
+      'NodeContext:type',
+      'NodeResult:type',
     ]);
     // A digit in a name is no number, `if (` is no call, and a constructor is its type.
     expect(
-      coloured('if (getNeuronI32(info, 0u) + inbox[0] > 0) { return Signal(0u, 1); }', 'wesl'),
+      coloured('if (getNodeI32(info, 0u) + inbox[0] > 0) { return Signal(0u, 1); }', 'wesl'),
     ).toEqual([
       'if:keyword',
-      'getNeuronI32:function',
+      'getNodeI32:function',
       '0u:number',
       '0:number',
       '0:number',
@@ -133,7 +133,7 @@ describe('highlight', () => {
       'space:key',
       '64x64x16:number',
       'shards:key',
-      'neurons:key',
+      'nodes:key',
       '40000:number',
       "# this shard's size:comment",
       'inputs:key',

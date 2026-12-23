@@ -1,4 +1,4 @@
-//! A synapse a neuron asked to add with `connect`, and the part its destination is in.
+//! An edge a node asked to add with `connect`, and the part its destination is in.
 
 use std::ops::Range;
 
@@ -12,7 +12,7 @@ pub fn connect_record_words(dimensions: u64) -> u64 {
     dimensions + 1
 }
 
-/// A synapse seen from its target: `source` leads to `to`, both indices in the space. The field
+/// An edge seen from its target: `source` leads to `to`, both indices in the space. The field
 /// order makes `Ord` the order they are appended in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Connect {

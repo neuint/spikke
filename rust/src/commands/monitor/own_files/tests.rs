@@ -5,8 +5,8 @@ use super::*;
 use std::time::Instant;
 
 use crate::commands::monitor::testing;
+use crate::domain::edge_target::heads_bytes;
 use crate::domain::format::{Dimensions, Shape};
-use crate::domain::synapse_target::heads_bytes;
 
 #[test]
 fn lists_files_with_their_space() {
@@ -58,7 +58,7 @@ fn files_with_the_same_name_are_named_by_path() {
 
     // The web application sends such a name with its slashes escaped.
     let name = first.display().to_string().replace('/', "%2F");
-    let url = format!("/api/replicas/{name}/bytes?section=neurons&first=0&count=1");
+    let url = format!("/api/replicas/{name}/bytes?section=nodes&first=0&count=1");
     assert_eq!(monitor.respond(&testing::get(&url)).status, 200);
 }
 
@@ -67,19 +67,19 @@ fn reads_whole_records_of_both_sections() {
     let dir = tempfile::tempdir().expect("tempdir");
     let monitor = testing::monitor(&[testing::graph(dir.path(), "g.bin")]);
 
-    let neurons = monitor.respond(&testing::get(
-        "/api/replicas/g.bin/bytes?section=neurons&first=2&count=3",
+    let nodes = monitor.respond(&testing::get(
+        "/api/replicas/g.bin/bytes?section=nodes&first=2&count=3",
     ));
-    assert_eq!(neurons.status, 200);
-    assert_eq!(neurons.content_type, BYTES);
+    assert_eq!(nodes.status, 200);
+    assert_eq!(nodes.content_type, BYTES);
     let expected: Vec<u8> = (2 * 17..5 * 17).map(|k| k as u8).collect();
-    assert_eq!(neurons.body, expected);
+    assert_eq!(nodes.body, expected);
 
-    let synapses = monitor.respond(&testing::get(
-        "/api/replicas/g.bin/bytes?section=synapses&first=11&count=1",
+    let edges = monitor.respond(&testing::get(
+        "/api/replicas/g.bin/bytes?section=edges&first=11&count=1",
     ));
     let expected: Vec<u8> = (11 * 10..12 * 10).map(|k| (200 - k) as u8).collect();
-    assert_eq!(synapses.body, expected);
+    assert_eq!(edges.body, expected);
 }
 
 #[test]
@@ -87,16 +87,16 @@ fn leaves_out_records_past_the_end() {
     let dir = tempfile::tempdir().expect("tempdir");
     let monitor = testing::monitor(&[testing::graph(dir.path(), "g.bin")]);
     let tail = monitor.respond(&testing::get(
-        "/api/replicas/g.bin/bytes?section=neurons&first=4&count=100",
+        "/api/replicas/g.bin/bytes?section=nodes&first=4&count=100",
     ));
     assert_eq!(tail.status, 200);
     assert_eq!(tail.body.len(), 2 * 17);
     let past = monitor.respond(&testing::get(
-        "/api/replicas/g.bin/bytes?section=neurons&first=6&count=1",
+        "/api/replicas/g.bin/bytes?section=nodes&first=6&count=1",
     ));
     assert_eq!((past.status, past.body.len()), (200, 0));
     let far = monitor.respond(&testing::get(
-        "/api/replicas/g.bin/bytes?section=synapses&first=18446744073709551615&count=1",
+        "/api/replicas/g.bin/bytes?section=edges&first=18446744073709551615&count=1",
     ));
     assert_eq!((far.status, far.body.len()), (200, 0));
 }
@@ -107,19 +107,19 @@ fn refuses_bad_byte_requests() {
     let monitor = testing::monitor(&[testing::graph(dir.path(), "g.bin")]);
     let status = |url: &str| monitor.respond(&testing::get(url)).status;
     assert_eq!(
-        status("/api/replicas/g.bin/bytes?section=neurons&first=0&count=61681"),
+        status("/api/replicas/g.bin/bytes?section=nodes&first=0&count=61681"),
         400
     );
     assert_eq!(
-        status("/api/replicas/g.bin/bytes?section=neurons&first=0&count=61680"),
+        status("/api/replicas/g.bin/bytes?section=nodes&first=0&count=61680"),
         200
     );
     assert_eq!(
-        status("/api/replicas/g.bin/bytes?section=neurons&first=-1&count=1"),
+        status("/api/replicas/g.bin/bytes?section=nodes&first=-1&count=1"),
         400
     );
     assert_eq!(
-        status("/api/replicas/g.bin/bytes?section=neurons&count=1"),
+        status("/api/replicas/g.bin/bytes?section=nodes&count=1"),
         400
     );
     assert_eq!(
@@ -135,7 +135,7 @@ fn refuses_bad_byte_requests() {
         404
     );
     assert_eq!(
-        status("/api/replicas/other.bin/bytes?section=neurons&first=0&count=1"),
+        status("/api/replicas/other.bin/bytes?section=nodes&first=0&count=1"),
         404
     );
     assert_eq!(status("/api/replicas/g.bin/delete"), 404);
@@ -148,7 +148,7 @@ fn a_file_held_by_a_run_is_busy() {
     let path = testing::graph(dir.path(), "g.bin");
     let monitor = testing::monitor(std::slice::from_ref(&path));
     let run = GraphFile::open(&path).expect("the run's exclusive lock");
-    let url = "/api/replicas/g.bin/bytes?section=neurons&first=0&count=1";
+    let url = "/api/replicas/g.bin/bytes?section=nodes&first=0&count=1";
     let busy = monitor.respond(&testing::get(url));
     assert_eq!(busy.status, 409);
     assert!(String::from_utf8_lossy(&busy.body).contains("in use"));

@@ -1,11 +1,11 @@
 //! What the tests of this folder share.
 
+use crate::domain::edge_target::ListSizes;
 use crate::domain::format::{Dimensions, Shape};
 use crate::domain::plan::asks::Asks;
 use crate::domain::plan::barrier::Barrier;
 use crate::domain::plan::budgets::Budgets;
 use crate::domain::plan::tier::Plan;
-use crate::domain::synapse_target::ListSizes;
 use crate::platform::error;
 use crate::platform::gpu::GpuLimits;
 

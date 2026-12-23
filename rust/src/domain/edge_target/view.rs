@@ -1,14 +1,14 @@
 //! A chunk's view: the lists of its records alone, as the GPU reads them.
 
-use crate::domain::synapse_target::layout::{self, HEADS_START, LINK_BYTES};
-use crate::domain::synapse_target::targets::SynapseTargets;
+use crate::domain::edge_target::layout::{self, HEADS_START, LINK_BYTES};
+use crate::domain::edge_target::targets::EdgeTargets;
 use crate::platform::error;
 use crate::platform::progress;
 
 /// Largest view the shader can address: its links are `u32` offsets in the shader.
 const MAX_VIEW_BYTES: u64 = 1 << 32;
 
-/// The largest view of a chunk's lists ([`SynapseTargets::view`]) a GPU whose largest storage
+/// The largest view of a chunk's lists ([`EdgeTargets::view`]) a GPU whose largest storage
 /// binding is `binding_cap` bytes holds: that, or 4 GiB.
 #[must_use]
 pub fn view_cap(binding_cap: u64) -> u64 {
@@ -20,7 +20,7 @@ pub fn check_fits(bytes: u64, binding_cap: u64) -> error::Result<()> {
     let cap: u64 = view_cap(binding_cap);
     if bytes > cap {
         return Err(format!(
-            "the views of a chunk's incoming lists (synapseTarget) need {}, past the {} one \
+            "the views of a chunk's incoming lists (edgeTarget) need {}, past the {} one \
              binding can hold; use a smaller --gpu-budget",
             progress::human_bytes(bytes),
             progress::human_bytes(cap)
@@ -30,7 +30,7 @@ pub fn check_fits(bytes: u64, binding_cap: u64) -> error::Result<()> {
     Ok(())
 }
 
-impl SynapseTargets {
+impl EdgeTargets {
     /// The lists of the records `first_record..first_record + count` of the file, in the layout
     /// of the section made for them alone: what the GPU holds for a chunk of those nodes (binding
     /// 16). Bytes 0..8 hold its length, the head of record `first_record + j` is at `8 + 8j`, and
@@ -75,10 +75,10 @@ impl SynapseTargets {
 mod tests {
     use super::*;
 
+    use crate::domain::edge_target::layout::{Entry, INDEX_BYTES, NO_INDEX};
+    use crate::domain::edge_target::testing;
     use crate::domain::format::Dimensions;
     use crate::domain::format::decode_position;
-    use crate::domain::synapse_target::layout::{Entry, INDEX_BYTES, NO_INDEX};
-    use crate::domain::synapse_target::testing;
 
     #[test]
     fn check_fits_refuses_past_4_gib_and_the_binding_cap() {
@@ -87,7 +87,7 @@ mod tests {
         assert!(check_fits(1000, 1000).is_ok());
         let message = check_fits(1001, 1000).unwrap_err().to_string();
         assert!(
-            message.contains("(synapseTarget) need 1.0 KB, past the"),
+            message.contains("(edgeTarget) need 1.0 KB, past the"),
             "{message}"
         );
         assert!(message.ends_with("use a smaller --gpu-budget"), "{message}");

@@ -1,7 +1,7 @@
 # spikke
 
-Creates networks of neurons (node/edge graphs) larger than GPU memory and RAM and runs ticks of
-your neuron model over them: in Rust on [WebGPU](https://www.w3.org/TR/webgpu/) through the
+Creates node/edge graphs larger than GPU memory and RAM and runs ticks of your node model
+over them: in Rust on [WebGPU](https://www.w3.org/TR/webgpu/) through the
 [`wgpu`](https://crates.io/crates/wgpu) crate (Metal on macOS, Vulkan elsewhere), with a compute
 shader written in WESL. A network can be split into shards of any sizes that run in one process
 or in processes of their own on several machines, where replicas of a shard vote on every tick;
@@ -61,9 +61,9 @@ spikke monitor [PATH…] [--port NUMBER] [--dev-origin URL]
 | Create a network | `spikke 64x64x16 3 g.bin` | [The space](https://neuint.github.io/spikke/#space), [Records](https://neuint.github.io/spikke/#records), [The file](https://neuint.github.io/spikke/#file) |
 | Run ticks of it, in place | `spikke g.bin --ticks 100` | [A tick](https://neuint.github.io/spikke/#tick), [Planning: tiers and chunks](https://neuint.github.io/spikke/#plan), [The four run flows](https://neuint.github.io/spikke/#flow) |
 | Know what happens to your file, and on Ctrl-C | | [Safety and Ctrl-C](https://neuint.github.io/spikke/#safety), [Every refusal](https://neuint.github.io/spikke/#errors) |
-| Use your own neurons and synapses | `--model my.wesl` | [Writing a model](https://neuint.github.io/spikke/#model), [A model, step by step](https://neuint.github.io/spikke/#example) |
-| Have several kinds of neuron and synapse, or change the new records | `--setup kinds.wesl` | [Versions and set-up files](https://neuint.github.io/spikke/#setup) |
-| Feed signals in, record the neurons | `--input in.txt --record out.rec` | [Signals in, records out](https://neuint.github.io/spikke/#feeds) |
+| Use your own nodes and edges | `--model my.wesl` | [Writing a model](https://neuint.github.io/spikke/#model), [A model, step by step](https://neuint.github.io/spikke/#example) |
+| Have several kinds of node and edge, or change the new records | `--setup kinds.wesl` | [Versions and set-up files](https://neuint.github.io/spikke/#setup) |
+| Feed signals in, record the nodes | `--input in.txt --record out.rec` | [Signals in, records out](https://neuint.github.io/spikke/#feeds) |
 | Split a network into equal parts | `--shard 0/2`, `--network ID` | [Shards and networks](https://neuint.github.io/spikke/#shards) |
 | Describe a whole network in one file: shards of any sizes, the model, the replicas and their machines | `net.yaml`, `spikke create net.yaml` | [The network file](https://neuint.github.io/spikke/#netfile) |
 | Run the parts in one process | `spikke p0.bin p1.bin --ticks 100` | [Shards run together](https://neuint.github.io/spikke/#together) |

@@ -11,12 +11,12 @@ import {
 import { FieldKind, Section } from '../enums';
 import type { Field } from '../types';
 
-/** Bytes of a synapse's "to" in a space of `dimensions` dimensions: a u16 for each. */
+/** Bytes of an edge's "to" in a space of `dimensions` dimensions: a u16 for each. */
 export function edgeToBytes(dimensions: number): number {
   return COORDINATE_BYTES * dimensions;
 }
 
-/** Bytes of a synapse record in a space of `dimensions` dimensions: 8 in a line, 16 in 5. */
+/** Bytes of an edge record in a space of `dimensions` dimensions: 8 in a line, 16 in 5. */
 export function edgeBytes(dimensions: number): number {
   return EDGE_VERSION_BYTES + edgeToBytes(dimensions) + EDGE_INFO_BYTES;
 }
@@ -24,9 +24,9 @@ export function edgeBytes(dimensions: number): number {
 /** Size of one record of `section`, for `channels` inbox channels and `dimensions` dimensions. */
 export function recordBytes(section: Section, channels: number, dimensions: number): number {
   switch (section) {
-    case Section.Neurons:
+    case Section.Nodes:
       return NODE_BYTES;
-    case Section.Synapses:
+    case Section.Edges:
       return edgeBytes(dimensions);
     case Section.Inboxes:
       return INBOX_CHANNEL_BYTES * channels;
@@ -37,12 +37,12 @@ export function recordBytes(section: Section, channels: number, dimensions: numb
 
 export function recordFields(section: Section, channels: number, dimensions: number): Field[] {
   switch (section) {
-    case Section.Neurons:
+    case Section.Nodes:
       return [
         { kind: FieldKind.Version, from: 0, to: NODE_VERSION_BYTES },
         { kind: FieldKind.Info, from: NODE_VERSION_BYTES, to: NODE_BYTES },
       ];
-    case Section.Synapses: {
+    case Section.Edges: {
       const toEnd = EDGE_VERSION_BYTES + edgeToBytes(dimensions);
       return [
         { kind: FieldKind.Version, from: 0, to: EDGE_VERSION_BYTES },
@@ -63,18 +63,18 @@ export function recordFields(section: Section, channels: number, dimensions: num
   }
 }
 
-/** Offset of neuron `index` in a graph file. */
-export function neuronFileOffset(index: number): number {
+/** Offset of node `index` in a graph file. */
+export function nodeFileOffset(index: number): number {
   return HEADER_BYTES + index * NODE_BYTES;
 }
 
-/** Offset of synapse `index` in a graph file with `nodes` neurons in `dimensions` dimensions. */
-export function synapseFileOffset(nodes: number, index: number, dimensions: number): number {
+/** Offset of edge `index` in a graph file with `nodes` nodes in `dimensions` dimensions. */
+export function edgeFileOffset(nodes: number, index: number, dimensions: number): number {
   return HEADER_BYTES + nodes * NODE_BYTES + index * edgeBytes(dimensions);
 }
 
-/** The neuron a synapse leaves from: it follows from the synapse's index. */
-export function synapseFrom(index: number, edgesPerNode: number): number {
+/** The node an edge leaves from: it follows from the edge's index. */
+export function edgeFrom(index: number, edgesPerNode: number): number {
   return Math.floor(index / edgesPerNode);
 }
 

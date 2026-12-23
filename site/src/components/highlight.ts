@@ -78,7 +78,7 @@ const WESL: Rule[] = [
     (text, rest) => {
       if (WESL_KEYWORDS.has(text)) return 'keyword';
       if (WESL_TYPES.has(text)) return 'type';
-      // CHANNELS, WORKGROUP_SIZE: a constant; NeuronInfo, Signal: a type or its constructor.
+      // CHANNELS, WORKGROUP_SIZE: a constant; NodeInfo, Signal: a type or its constructor.
       if (/^[A-Z][A-Z0-9_]+$/.test(text)) return 'constant';
       if (/^[A-Z]/.test(text)) return 'type';
       return called(rest) ? 'function' : undefined;

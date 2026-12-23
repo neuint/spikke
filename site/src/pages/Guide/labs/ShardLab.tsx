@@ -26,7 +26,7 @@ function cut(total: bigint, count: number, sizes: (bigint | null)[] | null): Cut
 }
 
 /**
- * A network cut into shards, runs of consecutive neurons: the equal split of a count, or the
+ * A network cut into shards, runs of consecutive nodes: the equal split of a count, or the
  * sizes a network file gives.
  */
 export function ShardLab() {
@@ -44,11 +44,11 @@ export function ShardLab() {
   const yaml =
     sizes === null
       ? `shards: ${count}`
-      : `shards:\n${sizes.map(size => (size === null ? '  - {}' : `  - neurons: ${size}`)).join('\n')}`;
+      : `shards:\n${sizes.map(size => (size === null ? '  - {}' : `  - nodes: ${size}`)).join('\n')}`;
   return (
     <Lab title="Try it: cut a network">
       <Controls>
-        <Field label="Neurons in the space" value={totalText} onChange={setTotalText} />
+        <Field label="Nodes in the space" value={totalText} onChange={setTotalText} />
         <Slider
           size="small"
           className="w-l"
@@ -60,7 +60,7 @@ export function ShardLab() {
           disabled={sizes !== null}
         />
         <Field
-          label="Neurons of each shard, - for what is left (empty: equal)"
+          label="Nodes of each shard, - for what is left (empty: equal)"
           value={sizesText}
           onChange={setSizesText}
           width="l"
@@ -73,7 +73,7 @@ export function ShardLab() {
             key={shard.k}
             className={`t${(shard.k % 4) + 1}`}
             style={{ flexGrow: Number(shard.size) || 0.0001 }}
-            title={`shard ${shard.k}/${n}: neurons ${shard.first}..${shard.end}`}>
+            title={`shard ${shard.k}/${n}: nodes ${shard.first}..${shard.end}`}>
             {shard.size === 0n ? '∅' : shard.k}
           </div>
         ))}
@@ -84,7 +84,7 @@ export function ShardLab() {
           : shards
               .map(
                 shard =>
-                  `shard ${shard.k}/${n}: neurons ${num(shard.first)} .. ${num(shard.end)}   (${num(shard.size)})${shard.size === 0n ? '   ← empty: refused' : ''}`,
+                  `shard ${shard.k}/${n}: nodes ${num(shard.first)} .. ${num(shard.end)}   (${num(shard.size)})${shard.size === 0n ? '   ← empty: refused' : ''}`,
               )
               .join('\n')}
         {refusal === null ? `\n\nsizes differ by ${spread}` : ''}

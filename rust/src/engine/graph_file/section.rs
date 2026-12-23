@@ -9,7 +9,7 @@ pub enum Section {
     Edges,
     /// What the nodes were sent and haven't read yet: `channels` `i32` values per node.
     Inboxes,
-    /// The `synapseTarget` section: for each node, the list of the synapses that lead to it.
+    /// The `edgeTarget` section: for each node, the list of the edges that lead to it.
     Targets,
 }
 
@@ -19,7 +19,7 @@ impl Section {
             Section::Nodes => "node",
             Section::Edges => "edge",
             Section::Inboxes => "inbox",
-            Section::Targets => "synapseTarget",
+            Section::Targets => "edgeTarget",
         }
     }
 }

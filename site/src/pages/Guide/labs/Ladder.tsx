@@ -10,7 +10,7 @@ const RUNGS = [
   {
     to: 'tick',
     name: 'The model and its ticks',
-    about: 'Your neuron and synapse functions, and what one step of the network is.',
+    about: 'Your node and edge functions, and what one step of the network is.',
   },
   {
     to: 'plan',
@@ -26,7 +26,7 @@ const RUNGS = [
     to: 'file',
     name: 'The file',
     about:
-      'A 360-byte header, then neuron records, synapse records, inboxes and the lists of synapses that lead to each neuron. Nothing else.',
+      'A 360-byte header, then node records, edge records, inboxes and the lists of edges that lead to each node. Nothing else.',
   },
   {
     to: 'host',
@@ -36,7 +36,7 @@ const RUNGS = [
   {
     to: 'dispatch',
     name: 'Invocations',
-    about: 'Thousands of shader threads, each owning four neurons and their synapses.',
+    about: 'Thousands of shader threads, each owning four nodes and their edges.',
   },
   {
     to: 'words',

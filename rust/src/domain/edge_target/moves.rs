@@ -1,9 +1,9 @@
-//! The changes of destination a tick made, in the order rule: a synapse's own result first,
-//! then the edits of the neurons that asked.
+//! The changes of destination a tick made, in the order rule: an edge's own result first,
+//! then the edits of the nodes that asked.
 
-/// A change of where a synapse leads, asked for by an edit during a tick. Indices are in the
-/// space; `by` is the `(requester, k)` of the edit (`None` only in the order of [`Moves`]: a
-/// synapse's own result, which is an [`OwnMove`]). The field order makes `Ord` the order the
+/// A change of where an edge leads, asked for by an edit during a tick. Indices are in the
+/// space; `by` is the `(requester, k)` of the edit (`None` only in the order of [`Moves`]: an
+/// edge's own result, which is an [`OwnMove`]). The field order makes `Ord` the order the
 /// changes apply in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct DestinationChange {
@@ -13,40 +13,40 @@ pub struct DestinationChange {
     pub destination: u64,
 }
 
-/// A synapse whose own result in a tick leads elsewhere than it did: the synapse's index in the
+/// An edge whose own result in a tick leads elsewhere than it did: the edge's index in the
 /// space (its source's index · `EDGES` + its index among the source's edges, which a [`Shape`]
 /// keeps in a `u64`) and the node it leads to now. 16 bytes, where a [`DestinationChange`] takes
-/// 48: a tick may move every synapse of the network.
+/// 48: a tick may move every edge of the network.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct OwnMove {
-    pub synapse: u64,
+    pub edge: u64,
     pub destination: u64,
 }
 
 impl OwnMove {
-    /// The move of synapse `index` of `source`, both indices in the space, to `destination`, in a
-    /// network of `edges` synapses per node.
+    /// The move of edge `index` of `source`, both indices in the space, to `destination`, in a
+    /// network of `edges` edges per node.
     #[must_use]
     pub fn new(source: u64, index: u32, edges: u64, destination: u64) -> OwnMove {
         OwnMove {
-            synapse: source * edges + u64::from(index),
+            edge: source * edges + u64::from(index),
             destination,
         }
     }
 
-    /// The source and the index among its edges of the synapse, in a network of `edges` synapses
+    /// The edge's source and its index among the source's edges, in a network of `edges` edges
     /// per node.
     #[must_use]
     pub fn source_and_index(&self, edges: u64) -> (u64, u32) {
-        let index = u32::try_from(self.synapse % edges).expect("an index among EDGES is a u32");
-        (self.synapse / edges, index)
+        let index = u32::try_from(self.edge % edges).expect("an index among EDGES is a u32");
+        (self.edge / edges, index)
     }
 }
 
-/// The changes of destination of a tick: the synapses' own results ([`OwnMove`]), and the edits
+/// The changes of destination of a tick: the edges' own results ([`OwnMove`]), and the edits
 /// that set a destination ([`DestinationChange`], each with its `by`). Both sorted, in place:
-/// the own results by synapse, the edits by the edit rule's order (source, index, the node that
-/// asked). Together they apply in the order of the rule: of each synapse, its own result first,
+/// the own results by edge, the edits by the edit rule's order (source, index, the node that
+/// asked). Together they apply in the order of the rule: of each edge, its own result first,
 /// then its edits, and the last wins ([`final_destinations`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Moves {
@@ -68,7 +68,7 @@ impl Moves {
         Moves { own, edited }
     }
 
-    /// The synapses' own results, sorted by synapse.
+    /// The edges' own results, sorted by edge.
     #[cfg(test)]
     #[must_use]
     pub fn own(&self) -> &[OwnMove] {
@@ -90,7 +90,7 @@ impl Moves {
 
 impl Moves {
     /// Every change, as a [`DestinationChange`] (`by: None` for an own result), in the order they
-    /// apply in: by source, index and who asked, a synapse's own result before its edits. `edges`
+    /// apply in: by source, index and who asked, an edge's own result before its edits. `edges`
     /// is `EDGES` of the network. Holds nothing but the iterators.
     pub fn in_order(&self, edges: u64) -> impl Iterator<Item = DestinationChange> + '_ {
         let mut own = self.own.iter().peekable();
@@ -112,8 +112,8 @@ impl Moves {
     }
 }
 
-/// Where each synapse of `moves` ends: `(source, index, destination)`, by source and then index,
-/// taking the last change of each synapse in the edit rule's order ([`Moves::in_order`]).
+/// Where each edge of `moves` ends: `(source, index, destination)`, by source and then index,
+/// taking the last change of each edge in the edit rule's order ([`Moves::in_order`]).
 /// `edges` is `EDGES` of the network. Holds nothing but the iterators.
 pub fn final_destinations(moves: &Moves, edges: u64) -> impl Iterator<Item = (u64, u32, u64)> + '_ {
     let mut changes = moves.in_order(edges).peekable();
@@ -133,7 +133,7 @@ pub fn final_destinations(moves: &Moves, edges: u64) -> impl Iterator<Item = (u6
 mod tests {
     use super::*;
 
-    use crate::domain::synapse_target::testing;
+    use crate::domain::edge_target::testing;
 
     #[test]
     fn final_destinations_take_the_last_change() {
@@ -152,14 +152,14 @@ mod tests {
     fn own_moves_take_16_bytes() {
         assert_eq!(size_of::<OwnMove>(), 16);
         let one = OwnMove::new(7, 2, 3, 9);
-        assert_eq!(one.synapse, 23);
+        assert_eq!(one.edge, 23);
         assert_eq!(one.source_and_index(3), (7, 2));
     }
 
     #[test]
     fn the_merge_keeps_the_order_of_the_rule() {
         // The rule, as all the changes in one list: by source, index and who asked, own first,
-        // and the last of each synapse wins.
+        // and the last of each edge wins.
         let reference = |changes: &[DestinationChange]| -> Vec<(u64, u32, u64)> {
             let mut sorted: Vec<DestinationChange> = changes.to_vec();
             sorted.sort();
@@ -182,7 +182,7 @@ mod tests {
             for _ in 0..next(30) {
                 let (source, index) = (next(6), next(edges) as u32);
                 let by = match next(3) {
-                    // One own result a synapse.
+                    // One own result an edge.
                     0 if !owned.contains(&(source, index)) => {
                         owned.push((source, index));
                         None
@@ -212,7 +212,7 @@ mod tests {
             let merged: Vec<(u64, u32, u64)> = final_destinations(&moves, edges).collect();
             assert_eq!(merged, reference(&changes), "round {round}: {changes:?}");
         }
-        // An edit wins over the synapse's own result, and the later edit over the earlier.
+        // An edit wins over the edge's own result, and the later edit over the earlier.
         let changes = [
             testing::change(2, 1, Some((0, 1)), 4),
             testing::change(2, 1, None, 3),

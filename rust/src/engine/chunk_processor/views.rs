@@ -1,13 +1,13 @@
 //! The view buffer: the lists of the chunk that runs, and growing it once when they outgrow it.
 
-use crate::domain::synapse_target;
+use crate::domain::edge_target;
 use crate::engine::chunk_processor::construct;
 use crate::engine::chunk_processor::processor::ChunkProcessor;
 use crate::platform::error::Result;
 
 impl<'gpu> ChunkProcessor<'gpu> {
     /// Puts `view`, the view of the lists of the chunk the next ticks run
-    /// (`SynapseTargets::view`), on the GPU. A file of one chunk that stays there gives it once,
+    /// (`EdgeTargets::view`), on the GPU. A file of one chunk that stays there gives it once,
     /// and again whenever a barrier changed a list; a streamed chunk gives its own with its records
     /// ([`ChunkProcessor::tick_chunk`]). Fails if it is past the room the plan made for a chunk's
     /// view (see [`ChunkProcessor::has_room_for`]).
@@ -30,7 +30,7 @@ impl<'gpu> ChunkProcessor<'gpu> {
     /// the plan made for them and that the ticks up to a common stop of replicas read
     /// (`barrier::fit_lists`): an error, not a panic, when one binding or the GPU can't hold it.
     pub fn grow_view(&mut self, view_capacity: u64) -> Result<()> {
-        synapse_target::check_fits(view_capacity, construct::binding_cap(self.gpu))?;
+        edge_target::check_fits(view_capacity, construct::binding_cap(self.gpu))?;
         self.view = self.gpu.storage(view_capacity)?;
         self.view_capacity = view_capacity;
         Ok(())
@@ -41,7 +41,7 @@ impl<'gpu> ChunkProcessor<'gpu> {
 mod tests {
     use super::*;
 
-    use crate::domain::synapse_target::SynapseTargets;
+    use crate::domain::edge_target::EdgeTargets;
     use crate::engine::chunk_processor::testing;
     use crate::platform::gpu::Gpu;
 
@@ -66,7 +66,7 @@ mod tests {
         let mut processor = ChunkProcessor::try_new(&gpu, shape, 4, capacity, &testing::model(), 0)
             .expect("processor");
         assert_eq!(processor.view_capacity(), capacity);
-        let mut targets = SynapseTargets::new(shape);
+        let mut targets = EdgeTargets::new(shape);
         let position = |index: u64| shape.dimensions.position(index);
         for (to, source, index) in [(0, 5, 0), (3, 7, 2), (1, 9, 1), (6, 2, 0)] {
             targets.append(to, &position(source), index);

@@ -1,58 +1,58 @@
-// A model for tests that the edits of synapses (`change`) reach the copy of the synapses a tick
-// reads, also where the synapses stay on the GPU from one tick to the next. Wired and edited like
-// `nudge.wesl`: neuron `n` leads to neuron `n + 1` (wrapping around the space), one synapse each,
-// and in tick `t` neuron `n` sets byte 0 of the info of synapse 0 of neuron `n - 1` to `10 + t`
-// (k = 0) and of neuron `n - 2` to `20 + t` (k = 1); neuron 3's second change names synapse 5 of
-// neuron 1 instead, which doesn't exist.
+// A model for tests that the edits of edges (`change`) reach the copy of the edges a tick
+// reads, also where the edges stay on the GPU from one tick to the next. Wired and edited like
+// `nudge.wesl`: node `n` leads to node `n + 1` (wrapping around the space), one edge each,
+// and in tick `t` node `n` sets byte 0 of the info of edge 0 of node `n - 1` to `10 + t`
+// (k = 0) and of node `n - 2` to `20 + t` (k = 1); node 3's second change names edge 5 of
+// node 1 instead, which doesn't exist.
 //
-// Unlike `nudge.wesl`, a synapse sends byte 0 of its info on channel 0 in every tick, and a
-// neuron adds what it reads to the `i32` of its info bytes 0..4. So the node records say which
-// info each synapse had when a tick read it: a tick that read a synapse from before the last
+// Unlike `nudge.wesl`, an edge sends byte 0 of its info on channel 0 in every tick, and a
+// node adds what it reads to the `i32` of its info bytes 0..4. So the node records say which
+// info each edge had when a tick read it: a tick that read an edge from before the last
 // edits gives other node bytes.
 
-import package::core::structs::{NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseChange, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
+import package::core::structs::{NodeContext, NodeInfo, NodeResult, Signal, EdgeChange, EdgeContext, EdgeInfo, EdgeInit, EdgeResult};
 import package::core::constants::DIMENSIONS_COUNT;
-import package::core::api::{getDimensionSize, getNeuronI32, getSynapseU8, setNeuronI32, setSynapseU8};
-import package::core::navigate::{getNeuronIndex, positionAfter};
+import package::core::api::{getDimensionSize, getNodeI32, getEdgeU8, setNodeI32, setEdgeU8};
+import package::core::navigate::{getNodeIndex, positionAfter};
 
 const CHANNELS: u32 = 1u;
 const CHANGES: u32 = 2u;
 
-fn initNeuron(context: NeuronContext) -> NeuronInfo {
-    var info: NeuronInfo;
+fn initNode(context: NodeContext) -> NodeInfo {
+    var info: NodeInfo;
     return info;
 }
 
-fn initSynapse(context: SynapseContext) -> SynapseInit {
-    var info: SynapseInfo;
-    return SynapseInit(positionAfter(context.source, 1u), info);
+fn initEdge(context: EdgeContext) -> EdgeInit {
+    var info: EdgeInfo;
+    return EdgeInit(positionAfter(context.source, 1u), info);
 }
 
-fn neuron(info: NeuronInfo, inbox: array<i32, CHANNELS>, context: NeuronContext) -> NeuronResult {
+fn node(info: NodeInfo, inbox: array<i32, CHANNELS>, context: NodeContext) -> NodeResult {
     var next = info;
     var received = inbox;
-    setNeuronI32(&next, 0u, getNeuronI32(info, 0u) + received[0]);
-    return NeuronResult(next, 0u);
+    setNodeI32(&next, 0u, getNodeI32(info, 0u) + received[0]);
+    return NodeResult(next, 0u);
 }
 
-fn synapse(info: SynapseInfo, neuron: NeuronInfo, output: u32, context: SynapseContext) -> SynapseResult {
-    return SynapseResult(Signal(0u, i32(getSynapseU8(info, 0u))), info, context.destination);
+fn edge(info: EdgeInfo, node: NodeInfo, output: u32, context: EdgeContext) -> EdgeResult {
+    return EdgeResult(Signal(0u, i32(getEdgeU8(info, 0u))), info, context.destination);
 }
 
-fn change(info: NeuronInfo, output: u32, context: NeuronContext, k: u32) -> SynapseChange {
-    var neurons = 1u;
+fn change(info: NodeInfo, output: u32, context: NodeContext, k: u32) -> EdgeChange {
+    var nodes = 1u;
     for (var d = 0u; d < DIMENSIONS_COUNT; d++) {
-        neurons *= getDimensionSize(d);
+        nodes *= getDimensionSize(d);
     }
-    var edit: SynapseChange;
+    var edit: EdgeChange;
     edit.wanted = true;
-    // `k + 1` neurons back is a round of the space less that, forward.
-    edit.source = positionAfter(context.position, neurons - 1u - k);
+    // `k + 1` nodes back is a round of the space less that, forward.
+    edit.source = positionAfter(context.position, nodes - 1u - k);
     edit.index = 0u;
-    if (getNeuronIndex(context.position) == 3u && k == 1u) {
+    if (getNodeIndex(context.position) == 3u && k == 1u) {
         edit.index = 5u;
     }
     edit.setInfo = true;
-    setSynapseU8(&edit.info, 0u, 10u + 10u * k + context.tick);
+    setEdgeU8(&edit.info, 0u, 10u + 10u * k + context.tick);
     return edit;
 }

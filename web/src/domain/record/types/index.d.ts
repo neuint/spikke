@@ -1,12 +1,12 @@
 import type { Position } from '@domain/space';
 import type { FieldKind } from '../enums';
 
-export type Neuron = {
+export type Node = {
   version: number;
   info: number[];
 };
 
-export type Synapse = {
+export type Edge = {
   version: number;
   to: Position;
   info: number[];

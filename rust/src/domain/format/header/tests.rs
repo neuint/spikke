@@ -23,11 +23,7 @@ fn encode_lays_out_fields_little_endian() {
     // The space uses 3 dimensions; the header holds the size of every one it has room for.
     assert_eq!(&bytes[40..44], &3u32.to_le_bytes());
     assert_eq!(&bytes[44..52], &[0u8; 8], "no set-up");
-    assert_eq!(
-        &bytes[52..60],
-        &8_016u64.to_le_bytes(),
-        "synapseTarget length"
-    );
+    assert_eq!(&bytes[52..60], &8_016u64.to_le_bytes(), "edgeTarget length");
     assert_eq!(bytes.len(), 360);
     assert!(
         bytes[104 + 4 * 3..]

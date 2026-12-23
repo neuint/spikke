@@ -36,7 +36,7 @@ fn decode_refuses_a_targets_length_that_is_not_whole_entries() {
                 bytes: bytes_of_section
             }
         );
-        assert!(err.to_string().contains("synapseTarget"), "{err}");
+        assert!(err.to_string().contains("edgeTarget"), "{err}");
     }
     // Whole entries are accepted, with the length to match.
     let mut bytes = valid;

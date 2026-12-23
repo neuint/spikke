@@ -1,7 +1,7 @@
 # spikke
 
-Creates networks of neurons (node/edge graphs) larger than GPU memory and RAM and runs ticks of
-your neuron model over them on WebGPU, in one process or spread over several machines whose
+Creates node/edge graphs larger than GPU memory and RAM and runs ticks of your node model
+over them on WebGPU, in one process or spread over several machines whose
 replicas vote on every tick. A network is split into shards of any sizes, one YAML file
 describes it and its run for every machine, and a run says when the sizes don't fit the machines.
 

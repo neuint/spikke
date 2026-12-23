@@ -15,10 +15,10 @@ use crate::commands::replica::shared::Shared;
 use crate::commands::replica::timing::{self, WAIT};
 use crate::commands::replica::words;
 use crate::domain::digest;
+use crate::domain::edge_target::EdgeTargets;
 use crate::domain::edit::Edit;
 use crate::domain::format::Status;
 use crate::domain::plan;
-use crate::domain::synapse_target::SynapseTargets;
 use crate::domain::vote::Batch;
 use crate::engine::barrier;
 use crate::engine::graph_file::{GraphFile, Section};
@@ -76,7 +76,7 @@ pub fn sync(replica: &ReplicaOptions) -> error::Result<()> {
 
 /// The lists of `file`, when they are whole: those of the result taken needn't come if they are
 /// the same. Damaged ones are taken whole: `None`.
-fn own_lists(file: &GraphFile, interrupt: &Interrupt) -> error::Result<Option<SynapseTargets>> {
+fn own_lists(file: &GraphFile, interrupt: &Interrupt) -> error::Result<Option<EdgeTargets>> {
     match sections::read_targets(file, 0, interrupt) {
         Ok(Some(targets)) => Ok(Some(targets)),
         Ok(None) => Err(format!("interrupted: {} unchanged", file.path().display()).into()),
@@ -119,10 +119,10 @@ fn await_a_result(
 fn take_result(
     client: &mut Client,
     file: &mut GraphFile,
-    mut lists: Option<SynapseTargets>,
+    mut lists: Option<EdgeTargets>,
     started: Instant,
     interrupt: &Interrupt,
-) -> error::Result<(u64, Vec<u8>, SynapseTargets)> {
+) -> error::Result<(u64, Vec<u8>, EdgeTargets)> {
     let shown = file.path().display().to_string();
     let left = |what: &str| left_being_written(&shown, what);
     let shape = file.shape();
@@ -171,7 +171,7 @@ type Batches = Vec<(u32, Arc<Vec<u8>>)>;
 
 /// What every shard sent this one in tick `tick`, each batch checked against its shard's commit
 /// and with the shard that sent it: the signals of the others, and the edits of this shard's
-/// synapses. All of them are taken before the file changes again, so that a try that lacks one
+/// edges. All of them are taken before the file changes again, so that a try that lacks one
 /// leaves the result whole: `None` then.
 fn committed_batches(client: &mut Client, tick: u64) -> error::Result<Option<Batches>> {
     let own = client.shared.own.shard;
@@ -200,7 +200,7 @@ fn complete(
     file: &mut GraphFile,
     tick: u64,
     inboxes: &[u8],
-    targets: &mut SynapseTargets,
+    targets: &mut EdgeTargets,
     interrupt: &Interrupt,
 ) -> error::Result<()> {
     let shown = file.path().display().to_string();
@@ -236,7 +236,7 @@ fn left_being_written(shown: &str, what: &str) -> Box<dyn Error> {
 
 /// Adds the signals of `batches`, the committed batches to the shard of `file` of the tick whose
 /// result a sync took (each with the shard that sent it), to `inboxes`, applies their edits of
-/// the shard's synapses to `file`, shown as `shown`, which the sync is writing, and makes
+/// the shard's edges to `file`, shown as `shown`, which the sync is writing, and makes
 /// `targets`, the lists of that result, follow them: the barrier of the tick. An error says what
 /// to do about the file.
 fn take_batches_in_file(
@@ -245,7 +245,7 @@ fn take_batches_in_file(
     batches: &[(u32, Arc<Vec<u8>>)],
     ranges: &[Range<u64>],
     inboxes: &mut [u8],
-    targets: &mut SynapseTargets,
+    targets: &mut EdgeTargets,
 ) -> error::Result<()> {
     let shape = file.shape();
     let mut edits: Vec<Edit> = Vec::new();

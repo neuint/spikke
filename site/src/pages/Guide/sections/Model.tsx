@@ -10,13 +10,7 @@ import {
   Signature,
 } from '../../../components';
 import { Example } from './Example';
-import {
-  API_INCOMING,
-  API_NEURON_INFO,
-  API_RANDOM,
-  API_SPACE,
-  API_SYNAPSE_INFO,
-} from './functions/api';
+import { API_EDGE_INFO, API_INCOMING, API_NODE_INFO, API_RANDOM, API_SPACE } from './functions/api';
 import { MODEL } from './functions/model';
 import { title } from './nav';
 import { Ref } from './Ref';
@@ -33,37 +27,37 @@ export function Model() {
         </P>
         <ol>
           <li>
-            <b>Read.</b> Every neuron reads its <b>inbox</b>: one <Code>i32</Code> for each of the
+            <b>Read.</b> Every node reads its <b>inbox</b>: one <Code>i32</Code> for each of the
             model's channels, holding the sum of what it was sent in the tick before.
           </li>
           <li>
-            <b>Compute.</b> The model's <Code>neuron</Code> function turns the neuron's 16 info
-            bytes and its inbox into new info bytes and an <b>output</b>, a <Code>u32</Code>.
+            <b>Compute.</b> The model's <Code>node</Code> function turns the node's 16 info bytes
+            and its inbox into new info bytes and an <b>output</b>, a <Code>u32</Code>.
           </li>
           <li>
-            <b>Ask for edits.</b> Only if the model has a <Code>change</Code> function: the neuron
-            may ask for up to <Code>CHANGES</Code> edits of any synapse of the network. They wait
-            for the end of the tick (<Ref to="change" />
+            <b>Ask for edits.</b> Only if the model has a <Code>change</Code> function: the node may
+            ask for up to <Code>CHANGES</Code> edits of any edge of the network. They wait for the
+            end of the tick (<Ref to="change" />
             ).
           </li>
           <li>
-            <b>Ask for a synapse.</b> Only if the model has a <Code>connect</Code> function: the
-            neuron may ask for one new synapse of its own, to any neuron. It too waits for the end
-            of the tick (<Ref to="targets" />
+            <b>Ask for an edge.</b> Only if the model has a <Code>connect</Code> function: the node
+            may ask for one new edge of its own, to any node. It too waits for the end of the tick (
+            <Ref to="targets" />
             ).
           </li>
           <li>
-            <b>Send.</b> The model's <Code>synapse</Code> function runs for <i>every</i> synapse of
-            the neuron, whatever its output, with the synapse as it was when the tick began. It
-            returns what the synapse sends (a channel and an amount, added to that channel of the{' '}
-            <i>next</i> inbox of the neuron the synapse led to when the tick began) and what the
-            synapse is from the next tick on: its info bytes and where it leads.
+            <b>Send.</b> The model's <Code>edge</Code> function runs for <i>every</i> edge of the
+            node, whatever its output, with the edge as it was when the tick began. It returns what
+            the edge sends (a channel and an amount, added to that channel of the <i>next</i> inbox
+            of the node the edge led to when the tick began) and what the edge is from the next tick
+            on: its info bytes and where it leads.
           </li>
           <li>
-            <b>Edit.</b> When every neuron of every shard has run, the edits the neurons asked for
-            are applied, in a fixed order, after what <Code>synapse</Code> made of each synapse.
-            Then the lists of the synapses that lead to each neuron follow the synapses that moved,
-            and get those the neurons asked for (<Ref to="targets" />
+            <b>Edit.</b> When every node of every shard has run, the edits the nodes asked for are
+            applied, in a fixed order, after what <Code>edge</Code> made of each edge. Then the
+            lists of the edges that lead to each node follow the edges that moved, and get those the
+            nodes asked for (<Ref to="targets" />
             ).
           </li>
           <li>
@@ -75,22 +69,22 @@ export function Model() {
           head={[<>Part of the network</>, <>What a tick does to it</>]}
           rows={[
             [
-              <>A neuron's info bytes</>,
+              <>A node's info bytes</>,
               <>
-                Replaced by what <Code>neuron</Code> returns.
+                Replaced by what <Code>node</Code> returns.
               </>,
             ],
             [
-              <>Version bytes, of neurons and of synapses</>,
+              <>Version bytes, of nodes and of edges</>,
               <>
                 Nothing: a tick reads them and hands them to the model (<Ref to="setup" />
                 ).
               </>,
             ],
             [
-              <>Synapses</>,
+              <>Edges</>,
               <>
-                Their info bytes and where they lead become what <Code>synapse</Code> returns, then
+                Their info bytes and where they lead become what <Code>edge</Code> returns, then
                 what the edits of <Code>change</Code> set. Only the records that changed are written
                 (
                 <Ref to="change" />
@@ -99,10 +93,10 @@ export function Model() {
             ],
             [<>Inboxes</>, <>Replaced by the sums of what was sent in this tick.</>],
             [
-              <>The lists of who leads to each neuron</>,
+              <>The lists of who leads to each node</>,
               <>
-                Read in the tick. At its end a synapse that moved leaves one list and joins another,
-                and a synapse added with <Code>connect</Code> joins one (
+                Read in the tick. At its end an edge that moved leaves one list and joins another,
+                and an edge added with <Code>connect</Code> joins one (
                 <Ref to="targets" />
                 ).
               </>,
@@ -113,18 +107,18 @@ export function Model() {
         <H3>Why there are two inboxes</H3>
         <P>
           A signal sent in tick <i>t</i> is read in tick <i>t</i> + 1, never in the tick it was sent
-          in, and the same holds for what a tick makes of a synapse. So within a tick nobody reads
-          what anybody writes, and it doesn't matter in which order the neurons run. That is what
-          lets spikke run them thousands at a time on the GPU, in chunks of any size, from RAM or
-          from the file, in one file or split over machines, and always get the <b>same bytes</b>.
+          in, and the same holds for what a tick makes of an edge. So within a tick nobody reads
+          what anybody writes, and it doesn't matter in which order the nodes run. That is what lets
+          spikke run them thousands at a time on the GPU, in chunks of any size, from RAM or from
+          the file, in one file or split over machines, and always get the <b>same bytes</b>.
         </P>
         <Pre>{`tick count 0 → 1   A reads its inbox (zeros in a new file) and fires;
-                   its synapse to B adds 5 to B's next inbox
+                   its edge to B adds 5 to B's next inbox
                    swap: B's inbox is now 5
 tick count 1 → 2   B reads 5`}</Pre>
         <ul>
           <li>
-            Amounts that reach the same neuron on the same channel are <b>added</b>, as 32-bit
+            Amounts that reach the same node on the same channel are <b>added</b>, as 32-bit
             integers that wrap around. A sum doesn't depend on the order of its parts.
           </li>
           <li>A signal with amount 0, or on a channel the model doesn't have, sends nothing.</li>
@@ -149,20 +143,20 @@ tick count 1 → 2   B reads 5`}</Pre>
         </P>
         <H3>Where the inboxes are</H3>
         <P>
-          In the file they are the section before the last: for every neuron, <Code>CHANNELS</Code>{' '}
+          In the file they are the section before the last: for every node, <Code>CHANNELS</Code>{' '}
           values of 4 bytes. During a run both inboxes of the <i>whole file</i> stay on the GPU
-          while neurons and synapses stream through in chunks, because a synapse of any chunk may
-          lead to any neuron (<Ref to="host" />
-          ). Each must fit one GPU buffer: <Code>4 · CHANNELS · neurons</Code> bytes. A network
-          whose inboxes don't fit is split into shards (<Ref to="shards" />
+          while nodes and edges stream through in chunks, because an edge of any chunk may lead to
+          any node (<Ref to="host" />
+          ). Each must fit one GPU buffer: <Code>4 · CHANNELS · nodes</Code> bytes. A network whose
+          inboxes don't fit is split into shards (<Ref to="shards" />
           ).
         </P>
         <H3>Checking that two runs agree</H3>
         <P>
           <Code>spikke digest PATH…</Code> prints the tick a network is at and a SHA-256 of its
-          state: the space, the synapses per neuron, the network id, the model and the tick, then
-          every neuron record, synapse record and inbox in neuron order, and last the lists of who
-          leads to each neuron, not their bytes (<Ref to="targets" />
+          state: the space, the edges per node, the network id, the model and the tick, then every
+          node record, edge record and inbox in node order, and last the lists of who leads to each
+          node, not their bytes (<Ref to="targets" />
           ). Given all the parts of a network it prints what the whole network in one file gives. It
           is the way to check that two runs, two tiers or two machines agree, and it only reads.
         </P>
@@ -171,25 +165,25 @@ network 0000000000000abc at tick 200: 5d0c…e1        (64 hex digits)`}</Pre>
       </Section>
       <Section id="model" title={title('model')} tags={['model']}>
         <P>
-          A <b>model</b> says what a neuron and a synapse are. It is one WESL file (WGSL plus{' '}
-          <Code>import</Code>) with a constant and four functions; if its neurons edit synapses, a
-          second constant and a fifth function; and if they add synapses, a sixth. spikke has one
-          built in; <Code>--model FILE</Code> uses yours. A whole small one, with the commands that
-          run it, is in the <Ref to="quick" named />.
+          A <b>model</b> says what a node and an edge are. It is one WESL file (WGSL plus{' '}
+          <Code>import</Code>) with a constant and four functions; if its nodes edit edges, a second
+          constant and a fifth function; and if they add edges, a sixth. spikke has one built in;{' '}
+          <Code>--model FILE</Code> uses yours. A whole small one, with the commands that run it, is
+          in the <Ref to="quick" named />.
         </P>
-        <Pre lang="wesl">{`const CHANNELS: u32 = 1u;                 // inbox values per neuron, 1 to 16
+        <Pre lang="wesl">{`const CHANNELS: u32 = 1u;                 // inbox values per node, 1 to 16
 
-fn initNeuron(context: NeuronContext) -> NeuronInfo
-fn initSynapse(context: SynapseContext) -> SynapseInit
-fn neuron(info: NeuronInfo, inbox: array<i32, CHANNELS>, context: NeuronContext) -> NeuronResult
-fn synapse(info: SynapseInfo, neuron: NeuronInfo, output: u32, context: SynapseContext) -> SynapseResult
+fn initNode(context: NodeContext) -> NodeInfo
+fn initEdge(context: EdgeContext) -> EdgeInit
+fn node(info: NodeInfo, inbox: array<i32, CHANNELS>, context: NodeContext) -> NodeResult
+fn edge(info: EdgeInfo, node: NodeInfo, output: u32, context: EdgeContext) -> EdgeResult
 
-// optional: neurons that edit synapses, any of the network
-const CHANGES: u32 = 2u;                  // edits a neuron may ask for in a tick, 1 to 16
-fn change(info: NeuronInfo, output: u32, context: NeuronContext, k: u32) -> SynapseChange
+// optional: nodes that edit edges, any of the network
+const CHANGES: u32 = 2u;                  // edits a node may ask for in a tick, 1 to 16
+fn change(info: NodeInfo, output: u32, context: NodeContext, k: u32) -> EdgeChange
 
-// optional: neurons that add synapses of their own
-fn connect(info: NeuronInfo, output: u32, context: NeuronContext) -> Connection`}</Pre>
+// optional: nodes that add edges of their own
+fn connect(info: NodeInfo, output: u32, context: NodeContext) -> Connection`}</Pre>
         <P>
           Each function has a row of its own below, here and in every table of functions of this
           guide. A parameter's name is a button: <b>click it to read what the parameter is</b>, and
@@ -201,42 +195,42 @@ fn connect(info: NeuronInfo, output: u32, context: NeuronContext) -> Connection`
             head={[<>Function</>, <>Called</>, <>Returns</>]}
             rows={[
               [
-                <Signature of={MODEL.initNeuron} />,
-                <>Once for every neuron, when the file is created.</>,
-                <>The neuron's 16 info bytes.</>,
+                <Signature of={MODEL.initNode} />,
+                <>Once for every node, when the file is created.</>,
+                <>The node's 16 info bytes.</>,
               ],
               [
-                <Signature of={MODEL.initSynapse} />,
-                <>Once for every synapse, when the file is created.</>,
-                <>The position of the neuron it leads to, and its 5 info bytes.</>,
+                <Signature of={MODEL.initEdge} />,
+                <>Once for every edge, when the file is created.</>,
+                <>The position of the node it leads to, and its 5 info bytes.</>,
               ],
               [
-                <Signature of={MODEL.neuron} />,
-                <>In every tick, for every neuron, with its info and its inbox.</>,
+                <Signature of={MODEL.node} />,
+                <>In every tick, for every node, with its info and its inbox.</>,
                 <>The new info bytes and the output; 0 means "send nothing".</>,
               ],
               [
-                <Signature of={MODEL.synapse} />,
+                <Signature of={MODEL.edge} />,
                 <>
-                  In every tick, for every synapse, also of a neuron whose output is 0. It is given
-                  the synapse's info and context as they were when the tick began, its own neuron's{' '}
-                  <i>new</i> info and that neuron's output.
+                  In every tick, for every edge, also of a node whose output is 0. It is given the
+                  edge's info and context as they were when the tick began, its own node's{' '}
+                  <i>new</i> info and that node's output.
                 </>,
                 <>
-                  A <Code>SynapseResult</Code>: the signal it sends now (a channel and an amount
-                  added to the next inbox of the neuron it led to), and its info bytes and the
-                  neuron it leads to from the next tick on.
+                  An <Code>EdgeResult</Code>: the signal it sends now (a channel and an amount added
+                  to the next inbox of the node it led to), and its info bytes and the node it leads
+                  to from the next tick on.
                 </>,
               ],
               [
                 <Signature of={MODEL.change} />,
                 <>
-                  Only in a model that declares it: in every tick, right after <Code>neuron</Code>,
-                  for every neuron, <Code>CHANGES</Code> times (<Code>k</Code> = 0, 1, …), with the
-                  neuron's new info and its output.
+                  Only in a model that declares it: in every tick, right after <Code>node</Code>,
+                  for every node, <Code>CHANGES</Code> times (<Code>k</Code> = 0, 1, …), with the
+                  node's new info and its output.
                 </>,
                 <>
-                  A <Code>SynapseChange</Code>: an edit of any synapse of the network, or none (
+                  An <Code>EdgeChange</Code>: an edit of any edge of the network, or none (
                   <Ref to="change" />
                   ).
                 </>,
@@ -245,10 +239,10 @@ fn connect(info: NeuronInfo, output: u32, context: NeuronContext) -> Connection`
                 <Signature of={MODEL.connect} />,
                 <>
                   Only in a model that declares it: in every tick, right after <Code>change</Code>,
-                  once for every neuron, with the neuron's new info and its output.
+                  once for every node, with the node's new info and its output.
                 </>,
                 <>
-                  A <Code>Connection</Code>: a new synapse from the neuron to any neuron, or none (
+                  A <Code>Connection</Code>: a new edge from the node to any node, or none (
                   <Ref to="targets" />
                   ).
                 </>,
@@ -261,86 +255,86 @@ fn connect(info: NeuronInfo, output: u32, context: NeuronContext) -> Connection`
           head={[<>Context field</>, <>Type</>, <>Holds</>]}
           rows={[
             [
-              <Code>NeuronContext.position</Code>,
+              <Code>NodeContext.position</Code>,
               <Code>Position</Code>,
               <>
-                Where the neuron is: an array of <Code>D</Code> coordinates, one for each dimension
-                of the space, dimension 0 first.
+                Where the node is: an array of <Code>D</Code> coordinates, one for each dimension of
+                the space, dimension 0 first.
               </>,
             ],
             [
-              <Code>NeuronContext.seed</Code>,
+              <Code>NodeContext.seed</Code>,
               <Code>u32</Code>,
               <>
-                A number of this neuron's own, derived from the network id and its position. The
-                same in every tick and on every machine.
+                A number of this node's own, derived from the network id and its position. The same
+                in every tick and on every machine.
               </>,
             ],
             [
-              <Code>NeuronContext.tick</Code>,
+              <Code>NodeContext.tick</Code>,
               <Code>u32</Code>,
               <>
-                The tick being run, counted from 0 (its low 32 bits); 0 in <Code>initNeuron</Code>.
+                The tick being run, counted from 0 (its low 32 bits); 0 in <Code>initNode</Code>.
               </>,
             ],
             [
-              <Code>NeuronContext.version</Code>,
+              <Code>NodeContext.version</Code>,
               <Code>u32</Code>,
               <>
-                The neuron's version byte (<Ref to="setup" />
-                ); 0 in <Code>initNeuron</Code>.
+                The node's version byte (<Ref to="setup" />
+                ); 0 in <Code>initNode</Code>.
               </>,
             ],
             [
-              <Code>NeuronContext.firstIncoming</Code>,
+              <Code>NodeContext.firstIncoming</Code>,
               <Code>u32</Code>,
               <>
-                Where the list of the synapses that lead to the neuron starts, as the tick began; 0
-                when none does, and in <Code>initNeuron</Code>. A cursor for this tick only (
+                Where the list of the edges that lead to the node starts, as the tick began; 0 when
+                none does, and in <Code>initNode</Code>. A cursor for this tick only (
                 <Ref to="targets" />
                 ).
               </>,
             ],
             [
-              <Code>SynapseContext.source</Code>,
+              <Code>EdgeContext.source</Code>,
               <Code>Position</Code>,
-              <>The neuron the synapse comes from.</>,
+              <>The node the edge comes from.</>,
             ],
             [
-              <Code>SynapseContext.destination</Code>,
+              <Code>EdgeContext.destination</Code>,
               <Code>Position</Code>,
               <>
-                The neuron it leads to; all zeros in <Code>initSynapse</Code>, which chooses it.
+                The node it leads to; all zeros in <Code>initEdge</Code>, which chooses it.
               </>,
             ],
             [
-              <Code>SynapseContext.index</Code>,
+              <Code>EdgeContext.index</Code>,
               <Code>u32</Code>,
-              <>Which of its neuron's synapses it is, from 0.</>,
+              <>Which of its node's edges it is, from 0.</>,
             ],
             [
-              <Code>SynapseContext.seed</Code>,
+              <Code>EdgeContext.seed</Code>,
               <Code>u32</Code>,
-              <>A number of this synapse's own, like a neuron's.</>,
+              <>A number of this edge's own, like a node's.</>,
             ],
             [
-              <Code>SynapseContext.tick</Code>,
+              <Code>EdgeContext.tick</Code>,
               <Code>u32</Code>,
               <>
-                The tick being run; 0 in <Code>initSynapse</Code>.
+                The tick being run; 0 in <Code>initEdge</Code>.
               </>,
             ],
             [
-              <Code>SynapseContext.version</Code>,
+              <Code>EdgeContext.version</Code>,
               <Code>u32</Code>,
               <>
-                The synapse's version byte; 0 in <Code>initSynapse</Code>.
+                The edge's version byte; 0 in <Code>initEdge</Code>.
               </>,
             ],
             [
-              <Code>SynapseContext.neuronVersion</Code>,
+              <Code>EdgeContext.nodeVersion</Code>,
               <Code>u32</Code>,
-              <>The version byte of the neuron the synapse comes from.</>,
+              <>The version byte of the node the edge comes from.</>,
             ],
           ]}
         />
@@ -349,18 +343,18 @@ fn connect(info: NeuronInfo, output: u32, context: NeuronContext) -> Connection`
           head={[<>Type</>, <>Is</>]}
           rows={[
             [
-              <Code>NeuronInfo</Code>,
+              <Code>NodeInfo</Code>,
               <>
-                <Code>array&lt;u32, 4&gt;</Code>: the 16 info bytes of a neuron, four to a word.
-                Byte <Code>b</Code> is bits <Code>8 · (b % 4)</Code> on of word <Code>b / 4</Code>,
+                <Code>array&lt;u32, 4&gt;</Code>: the 16 info bytes of a node, four to a word. Byte{' '}
+                <Code>b</Code> is bits <Code>8 · (b % 4)</Code> on of word <Code>b / 4</Code>,
                 little-endian as in the file, so <Code>info[1]</Code> is the 32-bit number in bytes
                 4..8.
               </>,
             ],
             [
-              <Code>SynapseInfo</Code>,
+              <Code>EdgeInfo</Code>,
               <>
-                <Code>array&lt;u32, 2&gt;</Code>: the 5 info bytes of a synapse, laid out the same
+                <Code>array&lt;u32, 2&gt;</Code>: the 5 info bytes of an edge, laid out the same
                 way: <Code>info[0]</Code> is bytes 0..4 and the low 8 bits of <Code>info[1]</Code>{' '}
                 are byte 4. The other 24 bits of <Code>info[1]</Code> aren't kept: they read as 0.
               </>,
@@ -372,9 +366,9 @@ fn connect(info: NeuronInfo, output: u32, context: NeuronContext) -> Connection`
               </>,
             ],
             [
-              <Code>NeuronResult</Code>,
+              <Code>NodeResult</Code>,
               <>
-                <Code>info: NeuronInfo</Code>, <Code>output: u32</Code>.
+                <Code>info: NodeInfo</Code>, <Code>output: u32</Code>.
               </>,
             ],
             [
@@ -385,47 +379,47 @@ fn connect(info: NeuronInfo, output: u32, context: NeuronContext) -> Connection`
               </>,
             ],
             [
-              <Code>SynapseResult</Code>,
+              <Code>EdgeResult</Code>,
               <>
-                <Code>signal: Signal</Code>, <Code>info: SynapseInfo</Code>,{' '}
-                <Code>destination: Position</Code>. A synapse that stays as it is returns its{' '}
+                <Code>signal: Signal</Code>, <Code>info: EdgeInfo</Code>,{' '}
+                <Code>destination: Position</Code>. An edge that stays as it is returns its{' '}
                 <Code>info</Code> and <Code>context.destination</Code>.
               </>,
             ],
             [
-              <Code>SynapseChange</Code>,
+              <Code>EdgeChange</Code>,
               <>
                 <Code>wanted: bool</Code>, <Code>source: Position</Code>, <Code>index: u32</Code>,{' '}
-                <Code>setInfo: bool</Code>, <Code>info: SynapseInfo</Code>,{' '}
-                <Code>setDestination: bool</Code>, <Code>destination: Position</Code>: synapse{' '}
-                <Code>index</Code> of the neuron at <Code>source</Code>, and what to set of it.
+                <Code>setInfo: bool</Code>, <Code>info: EdgeInfo</Code>,{' '}
+                <Code>setDestination: bool</Code>, <Code>destination: Position</Code>: edge{' '}
+                <Code>index</Code> of the node at <Code>source</Code>, and what to set of it.
               </>,
             ],
             [
               <Code>Connection</Code>,
               <>
-                <Code>wanted: bool</Code>, <Code>destination: Position</Code>: the neuron the new
-                synapse leads to.
+                <Code>wanted: bool</Code>, <Code>destination: Position</Code>: the node the new edge
+                leads to.
               </>,
             ],
             [
-              <Code>SynapseInit</Code>,
+              <Code>EdgeInit</Code>,
               <>
-                <Code>destination: Position</Code>, <Code>info: SynapseInfo</Code>.
+                <Code>destination: Position</Code>, <Code>info: EdgeInfo</Code>.
               </>,
             ],
             [
-              <Code>Neuron</Code>,
+              <Code>Node</Code>,
               <>
-                <Code>version: u32</Code>, <Code>info: NeuronInfo</Code>: a neuron record, in a
-                set-up file.
+                <Code>version: u32</Code>, <Code>info: NodeInfo</Code>: a node record, in a set-up
+                file.
               </>,
             ],
             [
-              <Code>Synapse</Code>,
+              <Code>Edge</Code>,
               <>
-                <Code>version: u32</Code>, <Code>info: SynapseInfo</Code>: a synapse record without
-                where it leads, in a set-up file.
+                <Code>version: u32</Code>, <Code>info: EdgeInfo</Code>: an edge record without where
+                it leads, in a set-up file.
               </>,
             ],
           ]}
@@ -447,15 +441,15 @@ fn connect(info: NeuronInfo, output: u32, context: NeuronContext) -> Connection`
           ). <Code>positionAfter</Code> is in <Code>shaders/core/navigate.wesl</Code>: import it
           from <Code>package::core::navigate</Code>.
         </FunctionTable>
-        <FunctionTable title="A neuron's info bytes" functions={API_NEURON_INFO}>
-          A <Code>NeuronInfo</Code> is four words; these read and write a number at any of its 16
+        <FunctionTable title="A node's info bytes" functions={API_NODE_INFO}>
+          A <Code>NodeInfo</Code> is four words; these read and write a number at any of its 16
           bytes. A word can be used as it is too: <Code>info[1]</Code> is the number in bytes 4..8.
         </FunctionTable>
-        <FunctionTable title="A synapse's info bytes" functions={API_SYNAPSE_INFO}>
-          The same for the 5 bytes of a <Code>SynapseInfo</Code>.
+        <FunctionTable title="An edge's info bytes" functions={API_EDGE_INFO}>
+          The same for the 5 bytes of an <Code>EdgeInfo</Code>.
         </FunctionTable>
-        <FunctionTable title="The synapses that lead to a neuron" functions={API_INCOMING}>
-          In <Code>neuron</Code>, <Code>change</Code> and <Code>connect</Code>: a walk of the list
+        <FunctionTable title="The edges that lead to a node" functions={API_INCOMING}>
+          In <Code>node</Code>, <Code>change</Code> and <Code>connect</Code>: a walk of the list
           that starts at <Code>context.firstIncoming</Code> (<Ref to="targets" />
           ).
         </FunctionTable>
@@ -495,21 +489,21 @@ fn connect(info: NeuronInfo, output: u32, context: NeuronContext) -> Connection`
               <Code>connect</Code>
             </b>{' '}
             needs no constant: a model that declares the function gets a connect outbox with room
-            for one synapse per neuron. A model without one compiles{' '}
+            for one edge per node. A model without one compiles{' '}
             <Code>shaders/core/connecting.wesl</Code> in its place (<Ref to="targets" />
             ).
           </li>
           <li>
-            <b>A synapse changes in two ways only</b>: through what its own <Code>synapse</Code>{' '}
-            returns, and through the edits neurons ask for with <Code>change</Code>. Neither touches
-            its version byte.
+            <b>An edge changes in two ways only</b>: through what its own <Code>edge</Code> returns,
+            and through the edits nodes ask for with <Code>change</Code>. Neither touches its
+            version byte.
           </li>
         </ul>
         <Pre lang="shell">{`spikke 64x64x16 8 net.bin --model my.wesl      # create with your model
 spikke net.bin --ticks 1000 --model my.wesl    # run it; another model is refused`}</Pre>
         <H3>The built-in model</H3>
         <P>
-          <Code>shaders/model.wesl</Code> is a complete example: leaky integrate-and-fire neurons
+          <Code>shaders/model.wesl</Code> is a complete example: leaky integrate-and-fire nodes
           wired at random, with one channel. <Ref to="example" named /> writes it from an empty
           file: what its records hold, and every line of its four functions with what the line does
           and why it is there.
@@ -518,33 +512,33 @@ spikke net.bin --ticks 1000 --model my.wesl    # run it; another model is refuse
       <Example />
       <Section id="change" title={title('change')} tags={['model']}>
         <P>
-          A synapse holds 5 info bytes and the position of the neuron it leads to. Both can change
-          in a tick, in two ways: the synapse's own <Code>synapse</Code> call returns them, and a
-          neuron's <Code>change</Code> asks to edit any synapse of the network. Its version byte
-          never changes (<Ref to="setup" />
+          An edge holds 5 info bytes and the position of the node it leads to. Both can change in a
+          tick, in two ways: the edge's own <Code>edge</Code> call returns them, and a node's{' '}
+          <Code>change</Code> asks to edit any edge of the network. Its version byte never changes (
+          <Ref to="setup" />
           ).
         </P>
-        <H3>A synapse that changes itself</H3>
-        <Pre lang="wesl">{`// A synapse whose neuron fired sends its weight and gets one heavier, up to 255.
-fn synapse(info: SynapseInfo, neuron: NeuronInfo, output: u32, context: SynapseContext) -> SynapseResult {
+        <H3>An edge that changes itself</H3>
+        <Pre lang="wesl">{`// An edge whose node fired sends its weight and gets one heavier, up to 255.
+fn edge(info: EdgeInfo, node: NodeInfo, output: u32, context: EdgeContext) -> EdgeResult {
     var next = info;
     var amount = 0;
     if (output != 0u) {
-        amount = i32(getSynapseU8(info, 0u));
-        setSynapseU8(&next, 0u, min(getSynapseU8(info, 0u) + 1u, 255u));
+        amount = i32(getEdgeU8(info, 0u));
+        setEdgeU8(&next, 0u, min(getEdgeU8(info, 0u) + 1u, 255u));
     }
-    return SynapseResult(Signal(0u, amount), next, context.destination);
+    return EdgeResult(Signal(0u, amount), next, context.destination);
 }`}</Pre>
         <ul>
           <li>
-            <b>Every synapse, every tick.</b> <Code>synapse</Code> runs whether its neuron fired or
-            not, so a synapse can change in a tick in which it sends nothing.
+            <b>Every edge, every tick.</b> <Code>edge</Code> runs whether its node fired or not, so
+            an edge can change in a tick in which it sends nothing.
           </li>
           <li>
             <b>What it sees.</b> Its own info and context (source, destination, index, seed, tick,
-            versions) as they were when the tick began, the info its neuron has after this tick's{' '}
-            <Code>neuron</Code> call, and the neuron's output. It doesn't see the receiving neuron:
-            that one may be in another chunk, another file or on another machine. A rule that needs
+            versions) as they were when the tick began, the info its node has after this tick's{' '}
+            <Code>node</Code> call, and the node's output. It doesn't see the receiving node: that
+            one may be in another chunk, another file or on another machine. A rule that needs
             something from the receiver has the receiver send it back as a signal.
           </li>
           <li>
@@ -554,16 +548,16 @@ fn synapse(info: SynapseInfo, neuron: NeuronInfo, output: u32, context: SynapseC
             <Code>create</Code>.
           </li>
           <li>
-            <b>What it sends</b> goes with the info, and to the neuron, it had when the tick began:
-            a tick's signals never depend on what the same tick made of a synapse.
+            <b>What it sends</b> goes with the info, and to the node, it had when the tick began: a
+            tick's signals never depend on what the same tick made of an edge.
           </li>
         </ul>
-        <H3>Neurons that edit synapses</H3>
+        <H3>Nodes that edit edges</H3>
         <Pre lang="wesl">{`const CHANGES: u32 = 1u;
 
-// A neuron that fires turns synapse 0 of its neighbour along dimension 0 towards itself.
-fn change(info: NeuronInfo, output: u32, context: NeuronContext, k: u32) -> SynapseChange {
-    var edit: SynapseChange;                     // wanted: false, so nothing
+// A node that fires turns edge 0 of its neighbour along dimension 0 towards itself.
+fn change(info: NodeInfo, output: u32, context: NodeContext, k: u32) -> EdgeChange {
+    var edit: EdgeChange;                     // wanted: false, so nothing
     if (output != 0u) {
         edit.wanted = true;
         edit.source = context.position;
@@ -576,19 +570,19 @@ fn change(info: NeuronInfo, output: u32, context: NeuronContext, k: u32) -> Syna
     return edit;
 }`}</Pre>
         <DataTable
-          head={[<>Field of SynapseChange</>, <>Says</>]}
+          head={[<>Field of EdgeChange</>, <>Says</>]}
           rows={[
             [
               <Code>wanted</Code>,
-              <>Whether the neuron asks for this edit at all; nothing else counts without it.</>,
+              <>Whether the node asks for this edit at all; nothing else counts without it.</>,
             ],
             [
               <>
                 <Code>source</Code>, <Code>index</Code>
               </>,
               <>
-                Which synapse: synapse <Code>index</Code> (from 0) of the neuron at{' '}
-                <Code>source</Code>, anywhere in the network.
+                Which edge: edge <Code>index</Code> (from 0) of the node at <Code>source</Code>,
+                anywhere in the network.
               </>,
             ],
             [
@@ -610,9 +604,9 @@ fn change(info: NeuronInfo, output: u32, context: NeuronContext, k: u32) -> Syna
         />
         <ul>
           <li>
-            <b>When.</b> Right after <Code>neuron</Code>, <Code>CHANGES</Code> times for every
-            neuron, <Code>k</Code> = 0 to <Code>CHANGES − 1</Code>, whatever its output, with the
-            neuron's new info, its output and its context.
+            <b>When.</b> Right after <Code>node</Code>, <Code>CHANGES</Code> times for every node,{' '}
+            <Code>k</Code> = 0 to <Code>CHANGES − 1</Code>, whatever its output, with the node's new
+            info, its output and its context.
           </li>
           <li>
             <b>
@@ -624,36 +618,34 @@ fn change(info: NeuronInfo, output: u32, context: NeuronContext, k: u32) -> Syna
             <Code>shaders/core/changing.wesl</Code>, whose <Code>change</Code> is never called.
           </li>
           <li>
-            <b>An edit to a synapse that doesn't exist</b> (an index of <Code>EDGES</Code> or more,
-            or a source outside the space) is dropped and counted: the run's summary ends with{' '}
-            <Code>dropped 3 edits to synapses that don't exist</Code>. A shard run alone drops the
-            edits of synapses in the other shards, as it drops its signals to them, without counting
+            <b>An edit to an edge that doesn't exist</b> (an index of <Code>EDGES</Code> or more, or
+            a source outside the space) is dropped and counted: the run's summary ends with{' '}
+            <Code>dropped 3 edits to edges that don't exist</Code>. A shard run alone drops the
+            edits of edges in the other shards, as it drops its signals to them, without counting
             them.
           </li>
         </ul>
         <H3>The order rule</H3>
         <P>
-          A synapse can be changed in one tick by its own <Code>synapse</Code> and by any number of
+          An edge can be changed in one tick by its own <Code>edge</Code> and by any number of
           edits. What it ends up as is fixed, in every tier and however the network is split:
         </P>
         <ol>
+          <li>An edge sends with the info, and to the destination, it had when the tick began.</li>
           <li>
-            A synapse sends with the info, and to the destination, it had when the tick began.
-          </li>
-          <li>
-            Its own <Code>synapse</Code> result is written first, in the tick, into the words its
+            Its own <Code>edge</Code> result is written first, in the tick, into the words its
             invocation owns. A destination outside the space is brought back into it (
             <Code>% dimensions</Code>), as in <Code>create</Code>.
           </li>
           <li>
-            Then come the edits from neurons, sorted by synapse (its source's index in the space,
-            then its index), then by the neuron that asked (its index in the space, then{' '}
-            <Code>k</Code>). Each edit sets only the fields it marks, and later ones win.
+            Then come the edits from nodes, sorted by edge (its source's index in the space, then
+            its index), then by the node that asked (its index in the space, then <Code>k</Code>).
+            Each edit sets only the fields it marks, and later ones win.
           </li>
           <li>
-            A synapse whose destination changed makes one move: from where it led when the tick
-            began to where it ends up. It leaves the old target's list of incoming synapses and goes
-            onto the end of the new one's (<Ref to="targets" />
+            An edge whose destination changed makes one move: from where it led when the tick began
+            to where it ends up. It leaves the old target's list of incoming edges and goes onto the
+            end of the new one's (<Ref to="targets" />
             ).
           </li>
           <li>
@@ -663,24 +655,24 @@ fn change(info: NeuronInfo, output: u32, context: NeuronContext, k: u32) -> Syna
         <H3>Where the edits go</H3>
         <ol>
           <li>
-            <b>The edit outbox.</b> The GPU never writes an edit into a synapse record: the record
-            may be in words another invocation owns (<Ref to="words" />
+            <b>The edit outbox.</b> The GPU never writes an edit into an edge record: the record may
+            be in words another invocation owns (<Ref to="words" />
             ), in another chunk or in another shard. <Code>tick</Code> writes it to the edit outbox
             instead, a record of <Code>2·D + 6</Code> words (the source's position, the index, the
-            flags, two info words, the destination's position, the neuron that asked and{' '}
+            flags, two info words, the destination's position, the node that asked and{' '}
             <Code>k</Code>), and the host empties the outbox after every dispatch.
           </li>
           <li>
             <b>The barrier.</b> When every chunk, and every shard, has run the tick and the signals
-            between shards are delivered, the host drops the edits to synapses that don't exist,
-            routes each of the others to the shard that holds its synapse, sorts them by the order
-            rule and applies them: to the synapses in RAM (and, in the <Code>gpu</Code> tier, to
-            their words on the GPU), or, in the <Code>file</Code> tier, to the records in the file,
-            each read, changed and written back.
+            between shards are delivered, the host drops the edits to edges that don't exist, routes
+            each of the others to the shard that holds its edge, sorts them by the order rule and
+            applies them: to the edges in RAM (and, in the <Code>gpu</Code> tier, to their words on
+            the GPU), or, in the <Code>file</Code> tier, to the records in the file, each read,
+            changed and written back.
           </li>
           <li>
-            <b>The lists follow.</b> Each file's lists of incoming synapses take the moves of the
-            tick and the synapses asked for with <Code>connect</Code> (<Ref to="targets" />
+            <b>The lists follow.</b> Each file's lists of incoming edges take the moves of the tick
+            and the edges asked for with <Code>connect</Code> (<Ref to="targets" />
             ).
           </li>
           <li>
@@ -696,7 +688,7 @@ fn change(info: NeuronInfo, output: u32, context: NeuronContext, k: u32) -> Syna
         <H3>Only what changed is written</H3>
         <ul>
           <li>
-            A synapse whose new info and destination equal the old ones writes nothing. One that
+            An edge whose new info and destination equal the old ones writes nothing. One that
             changed writes its record and adds its number in the chunk to the <Code>changed</Code>{' '}
             list, through an atomic counter. The list's order isn't defined and doesn't matter: each
             entry names a different record.
@@ -705,22 +697,22 @@ fn change(info: NeuronInfo, output: u32, context: NeuronContext, k: u32) -> Syna
             <Code>gather</Code> copies the records the list names into a staging buffer of at most
             16 MiB, a batch at a time, and the host reads each batch back and puts its records into
             its copy of the chunk. So only what changed comes back from the GPU, and a tick that
-            changes nothing reads back no synapse.
+            changes nothing reads back no edge.
           </li>
           <li>
-            The host keeps a bitmap of the synapses changed since the file was last written, one bit
-            per synapse (<Code>EdgeChanges</Code>); an edit applied at the barrier marks its synapse
-            the same way.
+            The host keeps a bitmap of the edges changed since the file was last written, one bit
+            per edge (<Code>EdgeChanges</Code>); an edit applied at the barrier marks its edge the
+            same way.
           </li>
           <li>
             A write of the file (the end of a run, a checkpoint, a replica's barrier, every tick in
             the <Code>file</Code> tier) writes only the records the bitmap marks, adjacent ones
-            together. A tick that changes nothing writes no synapse. The last line of a run counts
-            them: <Code>… 1200 synapse record(s) written</Code>.
+            together. A tick that changes nothing writes no edge. The last line of a run counts
+            them: <Code>… 1200 edge record(s) written</Code>.
           </li>
           <li>
             Uploads are as before: in the <Code>ram</Code> and <Code>file</Code> tiers every chunk's
-            synapses go to the GPU in every tick; in the <Code>gpu</Code> tier they stay there.
+            edges go to the GPU in every tick; in the <Code>gpu</Code> tier they stay there.
           </li>
           <li>
             The list, the staging buffer and the edit outbox take GPU memory, which the plan counts
@@ -733,9 +725,9 @@ fn change(info: NeuronInfo, output: u32, context: NeuronContext, k: u32) -> Syna
       <Section id="setup" title={title('setup')} tags={['model']}>
         <P>
           Every record starts with a <b>version byte</b> (<Ref to="records" />
-          ). spikke gives it no meaning: it says which kind of neuron or synapse the record is, in
-          whatever sense your model needs. One model can hold several kinds of neuron (excitatory
-          and inhibitory, an input layer and the rest) and branch on the version it is handed.
+          ). spikke gives it no meaning: it says which kind of node or edge the record is, in
+          whatever sense your model needs. One model can hold several kinds of node (excitatory and
+          inhibitory, an input layer and the rest) and branch on the version it is handed.
         </P>
         <DataTable
           head={[<>When</>, <>What happens to a version byte</>]}
@@ -750,57 +742,57 @@ fn change(info: NeuronInfo, output: u32, context: NeuronContext, k: u32) -> Syna
             [
               <>A tick</>,
               <>
-                Read and handed to the model: <Code>context.version</Code> in <Code>neuron</Code>{' '}
-                and <Code>change</Code>, <Code>context.version</Code> (the synapse's) and{' '}
-                <Code>context.neuronVersion</Code> (its neuron's) in <Code>synapse</Code>. Never
-                written: not by what <Code>synapse</Code> returns, nor by an edit.
+                Read and handed to the model: <Code>context.version</Code> in <Code>node</Code> and{' '}
+                <Code>change</Code>, <Code>context.version</Code> (the edge's) and{' '}
+                <Code>context.nodeVersion</Code> (its node's) in <Code>edge</Code>. Never written:
+                not by what <Code>edge</Code> returns, nor by an edit.
               </>,
             ],
           ]}
         />
         <H3>A set-up file</H3>
         <P>
-          A <b>set-up file</b> is a step between the model's <Code>initNeuron</Code> and{' '}
-          <Code>initSynapse</Code> and the file: it is given every new record and returns the record
+          A <b>set-up file</b> is a step between the model's <Code>initNode</Code> and{' '}
+          <Code>initEdge</Code> and the file: it is given every new record and returns the record
           the file gets. It is a WESL file with one or both of these functions:
         </P>
-        <Pre lang="wesl">{`fn setupNeuron(neuron: Neuron, context: NeuronContext) -> Neuron
-fn setupSynapse(synapse: Synapse, context: SynapseContext) -> Synapse`}</Pre>
+        <Pre lang="wesl">{`fn setupNode(node: Node, context: NodeContext) -> Node
+fn setupEdge(edge: Edge, context: EdgeContext) -> Edge`}</Pre>
         <P>
-          <Code>Neuron</Code> and <Code>Synapse</Code> hold a <Code>version</Code> and the{' '}
+          <Code>Node</Code> and <Code>Edge</Code> hold a <Code>version</Code> and the{' '}
           <Code>info</Code> bytes, so a set-up can change both. Pass it when the file is created,
           with <Code>--setup FILE</Code>; several are applied in the order given, each to what the
           one before returned:
         </P>
         <Pre lang="shell">{`spikke 64x64x16 8 net.bin --model my.wesl --setup kinds.wesl --setup inputs.wesl
 spikke net.bin --ticks 1000 --model my.wesl      # a run needs the model only`}</Pre>
-        <Pre lang="wesl">{`// kinds.wesl: every fifth neuron along dimension 0 is of kind 2, the others of kind 1,
-// and the synapses of a kind-2 neuron start with a negative weight.
-import package::core::structs::{Neuron, NeuronContext, Synapse, SynapseContext};
-import package::core::api::{getCoordinate, getSynapseI16, setSynapseI16};
+        <Pre lang="wesl">{`// kinds.wesl: every fifth node along dimension 0 is of kind 2, the others of kind 1,
+// and the edges of a kind-2 node start with a negative weight.
+import package::core::structs::{Node, NodeContext, Edge, EdgeContext};
+import package::core::api::{getCoordinate, getEdgeI16, setEdgeI16};
 
-fn setupNeuron(neuron: Neuron, context: NeuronContext) -> Neuron {
+fn setupNode(node: Node, context: NodeContext) -> Node {
     let kind = select(1u, 2u, getCoordinate(context.position, 0u) % 5u == 0u);
-    return Neuron(kind, neuron.info);
+    return Node(kind, node.info);
 }
 
-fn setupSynapse(synapse: Synapse, context: SynapseContext) -> Synapse {
-    var info = synapse.info;
-    if (context.neuronVersion == 2u) {
-        setSynapseI16(&info, 0u, -abs(getSynapseI16(info, 0u)));
+fn setupEdge(edge: Edge, context: EdgeContext) -> Edge {
+    var info = edge.info;
+    if (context.nodeVersion == 2u) {
+        setEdgeI16(&info, 0u, -abs(getEdgeI16(info, 0u)));
     }
-    return Synapse(context.neuronVersion, info);
+    return Edge(context.nodeVersion, info);
 }`}</Pre>
         <ul>
           <li>
             <b>What it is told.</b> The same contexts as a model's functions. <Code>version</Code>{' '}
-            is 0 in them (the record's own version is in the record); in <Code>setupSynapse</Code>,{' '}
-            <Code>context.neuronVersion</Code> is the version of the synapse's neuron as every
-            set-up file left it, and <Code>context.destination</Code> is where the synapse leads.
+            is 0 in them (the record's own version is in the record); in <Code>setupEdge</Code>,{' '}
+            <Code>context.nodeVersion</Code> is the version of the edge's node as every set-up file
+            left it, and <Code>context.destination</Code> is where the edge leads.
           </li>
           <li>
-            <b>What it can't change.</b> Where a synapse leads: that is the model's{' '}
-            <Code>initSynapse</Code>. A version is one byte: the low 8 bits of what is returned.
+            <b>What it can't change.</b> Where an edge leads: that is the model's{' '}
+            <Code>initEdge</Code>. A version is one byte: the low 8 bits of what is returned.
           </li>
           <li>
             <b>The same rules as a model</b>: pure, with integers, so every tier, every split into

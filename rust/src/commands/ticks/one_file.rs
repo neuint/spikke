@@ -6,10 +6,10 @@ use std::time::{Duration, Instant};
 use crate::commands::ticks::in_file;
 use crate::commands::ticks::overwrite;
 use crate::commands::ticks::tick_run::{Feeds, TickRun};
+use crate::domain::edge_target::{EdgeTargets, ListSizes};
 use crate::domain::format::{Shape, Shard};
 use crate::domain::model::Model;
 use crate::domain::plan::{self, Asks, KeptLists, Plan, Tier};
-use crate::domain::synapse_target::{ListSizes, SynapseTargets};
 use crate::engine::barrier::{self, Outgrown};
 use crate::engine::chunk_processor::ChunkProcessor;
 use crate::engine::graph_file::{GraphFile, Section};
@@ -103,7 +103,7 @@ fn warn_if_part_alone(path: &Path, shape: Shape) {
     if shape.shard != Shard::WHOLE {
         eprintln!(
             "WARNING: {} is part {} of a network and runs alone: what it sends to the other \
-             parts is lost, and the other parts' incoming lists stop matching its synapses that \
+             parts is lost, and the other parts' incoming lists stop matching its edges that \
              move. Name every part to run them together.",
             path.display(),
             shape.shard
@@ -121,7 +121,7 @@ fn plan_from_lists(
     model: Model,
     options: &Options,
     interrupt: &Interrupt,
-) -> error::Result<(Setup, KeptLists, SynapseTargets)> {
+) -> error::Result<(Setup, KeptLists, EdgeTargets)> {
     let shape = file.shape();
     let kept = KeptLists {
         section: file.targets_len(),
@@ -228,7 +228,7 @@ impl Ended {
         }
         println!(
             "done: {} overwritten in {}: {ticks} ticks, now at tick {last_tick}, all {} nodes \
-             processed, {} synapse record(s) written (GPU time {})",
+             processed, {} edge record(s) written (GPU time {})",
             path.display(),
             progress::human_duration(took),
             shape.nodes,

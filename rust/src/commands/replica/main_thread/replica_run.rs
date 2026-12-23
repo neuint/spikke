@@ -10,9 +10,9 @@ use crate::commands::replica::client::Client;
 use crate::commands::replica::main_thread::balance::Balance;
 use crate::commands::replica::shared::Shared;
 use crate::domain::edge_changes::EdgeChanges;
+use crate::domain::edge_target::EdgeTargets;
 use crate::domain::format::Status;
 use crate::domain::plan::Plan;
-use crate::domain::synapse_target::SynapseTargets;
 use crate::engine::barrier;
 use crate::engine::chunk_processor::ChunkProcessor;
 use crate::engine::graph_file::GraphFile;
@@ -31,9 +31,9 @@ pub struct ReplicaRun<'a> {
     pub file: GraphFile,
     pub plan: Plan,
     pub processor: ChunkProcessor<'a>,
-    /// The shard's lists (`synapseTarget`), as the last barrier left them, in every tier; the
+    /// The shard's lists (`edgeTarget`), as the last barrier left them, in every tier; the
     /// GPU holds the view of a chunk's (`barrier::upload_lists`, `ChunkProcessor::tick_chunk`).
-    pub targets: SynapseTargets,
+    pub targets: EdgeTargets,
     /// The most bytes `targets` may take in the run (`planning::section_cap`).
     pub section_cap: u64,
     /// The hash of the digest words of `targets` (`digest::target_words`), once computed: what a
@@ -88,7 +88,7 @@ pub struct ReplicaRun<'a> {
     pub voted: Option<u64>,
     /// The digest of the result this replica last computed.
     pub own_digest: Option<hash::Hash>,
-    /// The edits that named a synapse that doesn't exist in the result in place, if this
+    /// The edits that named an edge that doesn't exist in the result in place, if this
     /// replica computed it: counted at the barrier.
     pub dropped_edits: u64,
     /// The tick count the replicas of the run had reached when this one started.

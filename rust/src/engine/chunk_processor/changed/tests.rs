@@ -9,7 +9,7 @@ use crate::platform::gpu::Gpu;
 
 #[test]
 fn a_tick_copies_back_only_the_edges_it_changed() {
-    // Records of 12 bytes, three words each: 3456 synapses change in every tick, 34 batches
+    // Records of 12 bytes, three words each: 3456 edges change in every tick, 34 batches
     // of 100 and a last one that isn't full.
     copies_back_only_the_edges_it_changed(&[16, 16, 9]);
     // Records of 10 bytes share words with their neighbours, and are gathered from where they
@@ -17,7 +17,7 @@ fn a_tick_copies_back_only_the_edges_it_changed() {
     copies_back_only_the_edges_it_changed(&[16, 24]);
 }
 
-/// Runs three ticks of `hebb.wesl` in a space of `sizes`, 3 synapses per neuron, with a
+/// Runs three ticks of `hebb.wesl` in a space of `sizes`, 3 edges per node, with a
 /// staging buffer of 100 records: the host's copy of the edges gets exactly the records each
 /// tick changed.
 fn copies_back_only_the_edges_it_changed(sizes: &[u32]) {
@@ -51,8 +51,8 @@ fn copies_back_only_the_edges_it_changed(sizes: &[u32]) {
         let changed = processor.run_tick(&mut held).expect("tick");
         let mut on_gpu = vec![0u8; edges.len()];
         processor.read_edges(&mut on_gpu).expect("edges");
-        // Neurons of an even coordinate 0 fire in even ticks, the others in odd ones, and
-        // the synapses of a neuron that fires change.
+        // Nodes of an even coordinate 0 fire in even ticks, the others in odd ones, and
+        // the edges of a node that fires change.
         let fired =
             |edge: usize| (dimensions.position((edge / 3) as u64)[0] + tick).is_multiple_of(2);
         let expected: Vec<u64> = (0..count * 3)

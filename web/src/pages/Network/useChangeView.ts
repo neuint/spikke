@@ -2,20 +2,20 @@ import { useAppDispatch, useAppSelector } from '@core';
 import type { Network } from '@domain/network';
 import {
   selectChangeGlow,
-  setNeuronBytes,
-  setSynapseBytes,
+  setEdgeBytes,
+  setNodeBytes,
   setTo,
-  toggleNeuronByte,
-  toggleSynapseByte,
+  toggleEdgeByte,
+  toggleNodeByte,
   useChangeGlow,
 } from '@features/changeGlow';
-import type { NeuronRange } from '@features/spaceView';
+import type { NodeRange } from '@features/spaceView';
 import { useCallback, useState } from 'react';
 import { useChangeReads } from './useChangeReads';
 
 /**
- * The change glow of the space: which bytes the user watches, the moments neurons and synapses
- * changed, read from the parts that run, and the neurons in view that the canvas reports.
+ * The change glow of the space: which bytes the user watches, the moments nodes and edges
+ * changed, read from the parts that run, and the nodes in view that the canvas reports.
  */
 export function useChangeView(
   network: Network | undefined,
@@ -24,7 +24,7 @@ export function useChangeView(
 ) {
   const dispatch = useAppDispatch();
   const state = useAppSelector(selectChangeGlow);
-  const [inView, setInView] = useState<NeuronRange[] | null>(null);
+  const [inView, setInView] = useState<NodeRange[] | null>(null);
   const { nodeReads, edgeReads, status } = useChangeReads(network, showsSpace, state, inView);
   const moments = useChangeGlow({
     network: networkKey,
@@ -34,16 +34,16 @@ export function useChangeView(
     edgesPerNode: network?.edgesPerNode ?? 0,
     state,
   });
-  const onNeuronsInView = useCallback((runs: NeuronRange[]) => setInView(runs), []);
+  const onNodesInView = useCallback((runs: NodeRange[]) => setInView(runs), []);
   return {
     changeGlow: state,
     changeStatus: status,
     moments,
-    onNeuronsInView,
-    onNeuronByte: (byte: number) => dispatch(toggleNeuronByte(byte)),
-    onSynapseByte: (byte: number) => dispatch(toggleSynapseByte(byte)),
-    onNeuronBytes: (bytes: number[]) => dispatch(setNeuronBytes(bytes)),
-    onSynapseBytes: (bytes: number[]) => dispatch(setSynapseBytes(bytes)),
+    onNodesInView,
+    onNodeByte: (byte: number) => dispatch(toggleNodeByte(byte)),
+    onEdgeByte: (byte: number) => dispatch(toggleEdgeByte(byte)),
+    onNodeBytes: (bytes: number[]) => dispatch(setNodeBytes(bytes)),
+    onEdgeBytes: (bytes: number[]) => dispatch(setEdgeBytes(bytes)),
     onTo: (on: boolean) => dispatch(setTo(on)),
   };
 }

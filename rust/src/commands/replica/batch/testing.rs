@@ -3,8 +3,8 @@
 use std::ops::Range;
 
 use crate::commands::replica::batch::encode;
+use crate::domain::edge_target::{Connect, DestinationChange, Moves, OwnMove};
 use crate::domain::edit::Edit;
-use crate::domain::synapse_target::{Connect, DestinationChange, Moves, OwnMove};
 use crate::engine::chunk_processor::Sent;
 use crate::platform::error;
 
@@ -12,7 +12,7 @@ use crate::platform::error;
 pub(super) const EDGES: u64 = 2;
 
 /// [`batches_of`] with the changes of destination `changes` as a tick takes them: those with
-/// no `by` as the synapses' own results.
+/// no `by` as the edges' own results.
 pub fn batches_of_changes(
     sent: &[Sent],
     edits: Vec<Edit>,

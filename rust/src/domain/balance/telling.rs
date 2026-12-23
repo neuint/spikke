@@ -66,7 +66,7 @@ pub fn describe(finding: &Finding, place: &Place, name: &str, window: usize) -> 
             };
             format!(
                 "shard {shard} holds the network back: its ticks take {}, the other shards' {} \
-                 on average (last {window} ticks){own}. It should hold fewer neurons. {}",
+                 on average (last {window} ticks){own}. It should hold fewer nodes. {}",
                 time(*shard_time),
                 time(*others_time),
                 even(sizes, place)
@@ -74,7 +74,7 @@ pub fn describe(finding: &Finding, place: &Place, name: &str, window: usize) -> 
         }
         Finding::Waits { percent, sizes } => format!(
             "shard {shard} waited for the other shards {percent}% of the time (last {window} \
-             ticks): it could hold more neurons. {}",
+             ticks): it could hold more nodes. {}",
             even(sizes, place)
         ),
         Finding::Slower {
@@ -110,8 +110,8 @@ fn even(sizes: &[u64], place: &Place) -> String {
 
     let own = place.shard as usize;
     let mut text = String::from("Sizes that would even the ticks: ");
-    if sizes.len() > SHARDS_LISTED || sizes.len() != place.neurons.len() {
-        let (size, now) = (sizes.get(own).copied().unwrap_or(0), place.neurons.get(own));
+    if sizes.len() > SHARDS_LISTED || sizes.len() != place.nodes.len() {
+        let (size, now) = (sizes.get(own).copied().unwrap_or(0), place.nodes.get(own));
         let _ = write!(
             text,
             "shard {own} {size} (now {}), ",
@@ -129,7 +129,7 @@ fn even(sizes: &[u64], place: &Place) -> String {
         .enumerate()
         .map(|(shard, size)| format!("shard {shard} {size}"))
         .collect();
-    let now: Vec<String> = place.neurons.iter().map(u64::to_string).collect();
+    let now: Vec<String> = place.nodes.iter().map(u64::to_string).collect();
     let _ = write!(text, "{} (now {}).", suggested.join(", "), now.join(", "));
     text
 }

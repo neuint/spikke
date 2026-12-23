@@ -11,12 +11,12 @@ use std::sync::OnceLock;
 const STILL_MODEL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/models/still.wesl");
 /// A model whose results have a closed form; the file says what it does.
 const RING_MODEL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/models/ring.wesl");
-/// A model whose synapses change their info, with a closed form: see the file.
+/// A model whose edges change their info, with a closed form: see the file.
 const HEBB_MODEL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/models/hebb.wesl");
-/// A model in which one synapse moves to another neuron: see the file.
+/// A model in which one edge moves to another node: see the file.
 const HOP_MODEL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/models/hop.wesl");
 /// A model whose outputs say where and when: `1 + coordinate 0 + 1000 · tick`.
-/// A model whose neurons and synapses do what their version bytes say, and two set-up files that
+/// A model whose nodes and edges do what their version bytes say, and two set-up files that
 /// set those; the files say what they do.
 const KINDS_MODEL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/models/kinds.wesl");
 const KINDS_SETUP: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/models/kinds_setup.wesl");
@@ -27,25 +27,25 @@ const KINDS_TENFOLD: &str = concat!(
 const ECHO_MODEL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/models/echo.wesl");
 /// The model of the guide's quick start, a pulse that travels around a ring: see the file.
 const PULSE_MODEL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/models/pulse.wesl");
-/// A model whose neurons edit other neurons' synapses (`change`): see the file.
+/// A model whose nodes edit other nodes' edges (`change`): see the file.
 const NUDGE_MODEL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/models/nudge.wesl");
-/// [`NUDGE_MODEL`] whose synapses send their info, so the nodes show what a tick read of them.
+/// [`NUDGE_MODEL`] whose edges send their info, so the nodes show what a tick read of them.
 const NUDGE_ECHO_MODEL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/models/nudge_echo.wesl");
-/// A model whose synapses change their own info in every tick while neurons move synapses of the
+/// A model whose edges change their own info in every tick while nodes move edges of the
 /// other half of the network and edit their neighbours' (`change`), with a closed form: see the
 /// file.
 const NUDGE_MOVE_MODEL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/models/nudge_move.wesl");
-/// A model whose synapses all move in every tick, so the lists grow by an entry for each synapse
+/// A model whose edges all move in every tick, so the lists grow by an entry for each edge
 /// every tick: see the file.
 const DRIFT_MODEL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/models/drift.wesl");
-/// A model whose neurons count the synapses of their list and sum their sources' coordinate 0:
+/// A model whose nodes count the edges of their list and sum their sources' coordinate 0:
 /// see the file.
 const INCOMING_MODEL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/models/incoming.wesl");
-/// A model whose neurons' output is the sum of everything they ever received, so a signal sent
+/// A model whose nodes' output is the sum of everything they ever received, so a signal sent
 /// over the socket shows in every later output: see the file.
 const TALLY_MODEL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/models/tally.wesl");
 
-/// How many copies of a `synapseTarget` section a run keeps in RAM: two on a GPU that shares the
+/// How many copies of an `edgeTarget` section a run keeps in RAM: two on a GPU that shares the
 /// host's memory (an integrated GPU or a CPU), where its GPU copy is RAM too, and one otherwise.
 /// Learned once, from the `Using …` line of a run on the adapter the tests run on: the same pick
 /// as every run of theirs, which names no adapter.
@@ -68,8 +68,8 @@ fn section_copies_in_ram() -> u64 {
     })
 }
 
-/// How many times the size of its `synapseTarget` section a run keeps for it: the section, and
-/// room for it to double as synapses move (`plan::SECTION_RESERVE`).
+/// How many times the size of its `edgeTarget` section a run keeps for it: the section, and
+/// room for it to double as edges move (`plan::SECTION_RESERVE`).
 const SECTION_RESERVE: u64 = 2;
 
 /// What a barrier holds of the lists in a run (`plan::Barrier`): of a run of one process
@@ -81,13 +81,13 @@ enum Barriers {
     Replica { shards: u64, log: u64 },
 }
 
-/// Host bytes a run keeps for the lists of the graph file `file`, run by a model whose neurons
-/// ask for `changes` edits each (its `CHANGES`) and a synapse to add when `connects`
+/// Host bytes a run keeps for the lists of the graph file `file`, run by a model whose nodes
+/// ask for `changes` edits each (its `CHANGES`) and an edge to add when `connects`
 /// (`plan::list_reserve`, from the header): the section with room for it to double and an entry
-/// for every synapse that moves or is added in the barriers past the room (one, two for a
-/// replica), twice on memory the GPU shares; where each synapse is, 4 bytes a synapse of a whole
-/// network or 88 an entry of a part; what a barrier holds for each synapse that moves (208), each
-/// edit's destination (96) and each synapse to add (144); and the changes of destination of a
+/// for every edge that moves or is added in the barriers past the room (one, two for a
+/// replica), twice on memory the GPU shares; where each edge is, 4 bytes an edge of a whole
+/// network or 88 an entry of a part; what a barrier holds for each edge that moves (208), each
+/// edit's destination (96) and each edge to add (144); and the changes of destination of a
 /// replica's batches, 33 bytes each, of `log` ticks and the one computed.
 fn list_reserve(file: &[u8], changes: u64, connects: bool, barriers: Barriers) -> u64 {
     let section = targets_len(file) as u64;
@@ -119,7 +119,7 @@ fn list_reserve(file: &[u8], changes: u64, connects: bool, barriers: Barriers) -
 /// The test-only hook that makes the budgets a run is given those of its chunks
 /// (`SPIKKE_TEST_CHUNK_BUDGETS` in `src/engine/planning/`): the run adds on top of each budget
 /// given what it keeps for the lists, to the RAM budget their reserve ([`list_reserve`]: the
-/// `synapseTarget` sections as they may grow, twice on memory the GPU shares, and what a barrier
+/// `edgeTarget` sections as they may grow, twice on memory the GPU shares, and what a barrier
 /// holds), and to the GPU budget the view buffers of the chunks those budgets give (the largest
 /// view of a chunk's lists, doubled: [`largest_view`]), and fails when its chunks aren't those. So
 /// a table of budgets (`TIERS`, …) forces its tier whatever the lists of the files it is used with.
@@ -199,17 +199,17 @@ const EDGE_OFFSET: usize = HEADER + NODE_BYTES * SPACE_NODES;
 /// Offset of the inbox section of a `SPACE` graph file with 3 edges per node.
 const INBOX_OFFSET: usize = EDGE_OFFSET + SPACE_NODES * 3 * EDGE_BYTES;
 /// End of the inbox sections of a `SPACE` graph file with 3 edges per node and one inbox value
-/// per node: the `synapseTarget` section follows.
+/// per node: the `edgeTarget` section follows.
 const INBOX_END: usize = INBOX_OFFSET + SPACE_NODES * 4;
-/// Length of the `synapseTarget` section of a whole `SPACE` file with 3 edges per node: the free
-/// pointer, a head per node and an 18-byte entry for every synapse (3 coordinates, the index
+/// Length of the `edgeTarget` section of a whole `SPACE` file with 3 edges per node: the free
+/// pointer, a head per node and an 18-byte entry for every edge (3 coordinates, the index
 /// and the link).
 const SPACE_TARGETS_BYTES: usize = 8 + 8 * SPACE_NODES + 3 * SPACE_NODES * 18;
 /// Length of a `SPACE` graph file with 3 edges per node and one inbox value per node.
 const SPACE_FILE_LEN: usize = INBOX_END + SPACE_TARGETS_BYTES;
 
-/// Asserts that the `synapseTarget` section of a graph file of [`STILL_MODEL`] is, byte for byte,
-/// the one `create` writes for [`still_lists`]: a run whose synapses don't move must leave it so.
+/// Asserts that the `edgeTarget` section of a graph file of [`STILL_MODEL`] is, byte for byte,
+/// the one `create` writes for [`still_lists`]: a run whose edges don't move must leave it so.
 fn assert_still_lists(file: &[u8], label: &str) {
     assert_created_section(file, &still_lists(file), label);
 }
@@ -298,7 +298,7 @@ const FILE_TIER: [&str; 4] = ["--gpu-budget", "6060", "--ram-budget", "16K"];
 
 /// A tier a run is planned into: its name as the plan line prints it (`tier: gpu (RAM budget …`),
 /// and the options that put the graphs of a test into it. Their budgets are those of the chunks:
-/// [`spikke`] adds the `synapseTarget` sections a run keeps whole.
+/// [`spikke`] adds the `edgeTarget` sections a run keeps whole.
 struct Tier {
     name: &'static str,
     options: &'static [&'static str],
@@ -459,7 +459,7 @@ fn create_in_tiers(dir: &Path, space: &str, tiers: &[Tier]) -> Vec<Vec<u8>> {
     files
 }
 
-/// Asserts that every list of a whole new file is the synapses that lead to its node, by source
+/// Asserts that every list of a whole new file is the edges that lead to its node, by source
 /// and then by index, that some node has several and some none, and that the files of every tier
 /// are the same.
 fn assert_lists_are_the_inverted_edges(files: &[Vec<u8>], entry_bytes: usize) {
@@ -467,7 +467,7 @@ fn assert_lists_are_the_inverted_edges(files: &[Vec<u8>], entry_bytes: usize) {
         let lists = lists_of(file);
         assert!(
             lists == inverted_edges(&[file]),
-            "the lists aren't the synapses by destination"
+            "the lists aren't the edges by destination"
         );
         assert!(
             lists.iter().any(|list| list.len() > 1) && lists.iter().any(Vec::is_empty),
@@ -480,10 +480,10 @@ fn assert_lists_are_the_inverted_edges(files: &[Vec<u8>], entry_bytes: usize) {
     assert!(files[2] == files[0], "the file tier's file differs");
 }
 
-/// `create` puts every synapse of a new file in the list of the node it leads to, by its
+/// `create` puts every edge of a new file in the list of the node it leads to, by its
 /// source's index and then its own, in every tier: the same section in each.
 #[test]
-fn create_lists_every_synapse_at_its_target_in_every_tier() {
+fn create_lists_every_edge_at_its_target_in_every_tier() {
     let dir = tempfile::tempdir().expect("tempdir");
     let files = create_in_tiers(dir.path(), SPACE, &TIERS);
     assert_lists_are_the_inverted_edges(&files, 18);
@@ -498,7 +498,7 @@ fn a_one_dimension_space_links_unaligned_entries_in_every_tier() {
     assert_lists_are_the_inverted_edges(&files, 14);
 }
 
-/// Each part of a network lists the synapses of the whole network that lead to its nodes, those
+/// Each part of a network lists the edges of the whole network that lead to its nodes, those
 /// of the other parts too: the lists of the three parts of `SPACE`, put together, are those of
 /// the whole network in one file, in every tier, and so is `spikke digest`, which covers them.
 #[test]
@@ -537,10 +537,10 @@ fn parts_have_the_lists_of_the_whole_network_in_every_tier() {
         let refs: Vec<&[u8]> = parts.iter().map(Vec::as_slice).collect();
         assert!(
             joined == inverted_edges(&refs),
-            "{}: the lists aren't the synapses by destination",
+            "{}: the lists aren't the edges by destination",
             tier.name
         );
-        // Synapses of other parts lead into each part.
+        // Edges of other parts lead into each part.
         for (k, part) in parts.iter().enumerate() {
             let first = [0u64, 333, 667][k];
             let held = first..first + lists_of(part).len() as u64;
@@ -549,7 +549,7 @@ fn parts_have_the_lists_of_the_whole_network_in_every_tier() {
                     .iter()
                     .flatten()
                     .any(|(source, _)| !held.contains(source)),
-                "{}: no synapse of another part leads into part {k}",
+                "{}: no edge of another part leads into part {k}",
                 tier.name
             );
         }
@@ -589,7 +589,7 @@ fn parts_have_the_lists_of_the_whole_network_in_every_tier() {
     }
 }
 
-/// One tick of [`INCOMING_MODEL`] in each tier: every neuron walks its list as `create` left it,
+/// One tick of [`INCOMING_MODEL`] in each tier: every node walks its list as `create` left it,
 /// so word 0 of its info is the length of its list and word 1 the sum of its sources' coordinate
 /// 0. The run leaves the lists as they were, and the files of the three tiers are the same.
 #[test]
@@ -610,7 +610,7 @@ fn a_model_reads_its_incoming_lists_in_every_tier() {
     let lists = lists_of(file);
     assert!(
         lists == inverted_edges(&[file]),
-        "the lists aren't the synapses by destination"
+        "the lists aren't the edges by destination"
     );
     assert!(
         lists.iter().any(|list| list.len() > 1) && lists.iter().any(Vec::is_empty),
@@ -638,10 +638,10 @@ fn a_model_reads_its_incoming_lists_in_every_tier() {
     assert!(files[2] == files[0], "the file tier's file differs");
 }
 
-/// A run refuses a file whose `synapseTarget` section is damaged, in every tier: the head of node
+/// A run refuses a file whose `edgeTarget` section is damaged, in every tier: the head of node
 /// 0's list leads to the byte just past the section's end, or the first entry of that list has a
 /// source at coordinate 7 of a dimension of size 7, a section whole in its links that no barrier
-/// could look a synapse up in. The error names the section and the damage, and the file is
+/// could look an edge up in. The error names the section and the damage, and the file is
 /// unchanged byte for byte. The lists are read before the run is planned (the plan follows from
 /// them), so the run is refused before it prints a tier: the tiers' budgets only check that they
 /// don't change the refusal.
@@ -678,7 +678,7 @@ fn refuses_a_file_whose_lists_are_damaged() {
                 "{}: a damaged file was planned",
                 tier.name
             );
-            assert_failure_with(&output, "its synapseTarget section is damaged");
+            assert_failure_with(&output, "its edgeTarget section is damaged");
             assert_failure_with(&output, &error);
             assert!(
                 fs::read(&g).expect("read") == damaged,
@@ -689,13 +689,13 @@ fn refuses_a_file_whose_lists_are_damaged() {
     }
 }
 
-/// A run keeps its `synapseTarget` section whole in RAM, with room for it to double as synapses
+/// A run keeps its `edgeTarget` section whole in RAM, with room for it to double as edges
 /// move, and on the GPU only the lists of the chunk it runs (a view), with room for them to
 /// double too: the RAM budget holds the lists' reserve before the chunks (the section as it may
 /// grow, and what a barrier holds of it: [`list_reserve`]), and the GPU budget twice the largest
 /// view of a chunk's lists ([`largest_view`]) with the chunks. The budgets of each tier of
 /// [`TIERS`] with those added for the lists of the `SPACE` file (the views of chunks of 60 nodes,
-/// which 6060 bytes hold) put the run in that tier, in 17 chunks in the `ram` and `file` tiers. Every synapse of
+/// which 6060 bytes hold) put the run in that tier, in 17 chunks in the `ram` and `file` tiers. Every edge of
 /// [`STILL_MODEL`] leads to node 0, so the view of every chunk holds the list of all of them: the
 /// `ram` tier's GPU budget alone is refused, naming the doubled view of one node's lists and the
 /// 101 GPU bytes of the node, and so is the RAM budget of the `file` tier alone. Parts run
@@ -741,7 +741,7 @@ fn a_run_plans_its_chunks_in_the_budgets_less_its_lists() {
             assert_success_with(&output, "lists: the GPU holds a chunk's");
         }
     }
-    // Every synapse of [`STILL_MODEL`] leads to node 0, whose list is all of them: the view of
+    // Every edge of [`STILL_MODEL`] leads to node 0, whose list is all of them: the view of
     // any chunk holds it.
     assert_eq!(views(&bytes, 1), 2 * (8 + 8 + 3 * SPACE_NODES * 18));
     let before = fs::read(&g).expect("read");
@@ -768,7 +768,7 @@ fn a_run_plans_its_chunks_in_the_budgets_less_its_lists() {
     assert_failure_with(
         &output,
         &format!(
-            "the synapseTarget section, room for it to double and what a barrier holds of it, \
+            "the edgeTarget section, room for it to double and what a barrier holds of it, \
              kept in RAM for the run, need {reserve} bytes of host memory{copy}, more than the RAM \
              budget of 16384"
         ),
@@ -789,7 +789,7 @@ fn a_run_plans_its_chunks_in_the_budgets_less_its_lists() {
     assert_failure_with(
         &output,
         &format!(
-            "the synapseTarget sections of the parts, room for them to double and what a barrier \
+            "the edgeTarget sections of the parts, room for them to double and what a barrier \
              holds of them, kept in RAM for the run, need {reserves} bytes, more than the budget \
              of {short} (pass --ram-budget)"
         ),
@@ -813,7 +813,7 @@ fn a_run_plans_its_chunks_in_the_budgets_less_its_lists() {
     }
 }
 
-/// Makes the `synapseTarget` section of the graph file at `path` `bytes` long, as its header
+/// Makes the `edgeTarget` section of the graph file at `path` `bytes` long, as its header
 /// says, by lengthening the file: a hole the file system keeps sparse, so a section of any length
 /// costs nothing to make. Only the header and the length change: the free pointer still says
 /// the old length, so a run that read the section would refuse it as damaged. `bytes` must be
@@ -839,10 +839,10 @@ fn with_section_of(path: &str, bytes: u64) {
 /// that file one of them, with the parts' message and their reserves together, and the file as a
 /// replica of a run, with a replica's reserve (its log's batches too). That
 /// the refusal comes before the section is read is shown by the section itself: its free pointer
-/// doesn't match its length, so a run that read it would fail with "its synapseTarget section is
+/// doesn't match its length, so a run that read it would fail with "its edgeTarget section is
 /// damaged" (as a run did before the check), and none of the three does. Every file is left as it
 /// was.
-/// `create` builds the `synapseTarget` section in RAM, and a whole network's is known before any
+/// `create` builds the `edgeTarget` section in RAM, and a whole network's is known before any
 /// GPU work: a RAM budget below it is refused with the run's advice, before a plan is printed,
 /// and no file is written. A budget that holds the section and the chunks creates the file, and
 /// warns that a run of it keeps more for its lists than that budget, which a run then refuses.
@@ -851,8 +851,8 @@ fn create_refuses_lists_past_the_ram_budget_before_any_gpu_work() {
     let dir = tempfile::tempdir().expect("tempdir");
     let out = dir.path().join("g.bin");
     let out_str = path_str(&out);
-    // Every synapse of a whole network leads into the file: the heads of its 1001 nodes and an
-    // entry of 2·3 + 12 bytes for each of its 3003 synapses.
+    // Every edge of a whole network leads into the file: the heads of its 1001 nodes and an
+    // entry of 2·3 + 12 bytes for each of its 3003 edges.
     let section: u64 = 8 + 8 * 1001 + 3003 * 18;
     assert_eq!(section, 62_070);
 
@@ -861,7 +861,7 @@ fn create_refuses_lists_past_the_ram_budget_before_any_gpu_work() {
     assert_failure_with(
         &output,
         &format!(
-            "the synapseTarget section of the new file, built in RAM, needs {section} bytes of \
+            "the edgeTarget section of the new file, built in RAM, needs {section} bytes of \
              host memory, more than the RAM budget of {below} (pass --ram-budget, or split the \
              network into shards with --shard)"
         ),
@@ -928,7 +928,7 @@ fn lists_past_the_ram_budget_are_refused_before_they_are_read() {
     refused(
         &output,
         &format!(
-            "the synapseTarget section, room for it to double and what a barrier holds of it, \
+            "the edgeTarget section, room for it to double and what a barrier holds of it, \
              kept in RAM for the run, need {reserve} bytes of host memory{copy}, more than the \
              RAM budget of 16777216 (pass --ram-budget, or split the network into shards with \
              --shard)"
@@ -947,7 +947,7 @@ fn lists_past_the_ram_budget_are_refused_before_they_are_read() {
     refused(
         &output,
         &format!(
-            "the synapseTarget sections of the parts, room for them to double and what a barrier \
+            "the edgeTarget sections of the parts, room for them to double and what a barrier \
              holds of them, kept in RAM for the run, need {reserves} bytes, more than the budget \
              of 16777216 (pass --ram-budget)"
         ),
@@ -985,13 +985,13 @@ fn lists_past_the_ram_budget_are_refused_before_they_are_read() {
     }
 }
 
-/// The GPU holds only the lists of the chunk it runs (a view), not the whole `synapseTarget`
-/// section: a `SPACE` network of [`INCOMING_MODEL`], whose neurons read their lists in every tick
-/// and whose synapses lead anywhere (lists of uneven lengths), runs 3 ticks with a GPU budget of
+/// The GPU holds only the lists of the chunk it runs (a view), not the whole `edgeTarget`
+/// section: a `SPACE` network of [`INCOMING_MODEL`], whose nodes read their lists in every tick
+/// and whose edges lead anywhere (lists of uneven lengths), runs 3 ticks with a GPU budget of
 /// 16 KiB, less than its 62 070-byte section and room for it to double, which a run had to hold
 /// on the GPU before: in the `ram` tier, and in the `file` tier with a RAM budget of 16 KiB besides
 /// the lists' reserve in RAM ([`list_reserve`]). Both give the bytes of the run of
-/// the same file in the `gpu` tier, whose one chunk is the whole network, and every neuron read
+/// the same file in the `gpu` tier, whose one chunk is the whole network, and every node read
 /// its whole list.
 #[test]
 fn the_gpu_holds_only_the_lists_of_a_chunk() {
@@ -1321,7 +1321,7 @@ fn refuses_damaged_files() {
             bytes
         }),
         // The section's length is off by one: not the heads and whole entries.
-        ("the synapseTarget section is 62071 bytes", {
+        ("the edgeTarget section is 62071 bytes", {
             let mut bytes = good.clone();
             bytes[52..60].copy_from_slice(&(SPACE_TARGETS_BYTES as u64 + 1).to_le_bytes());
             bytes
@@ -1337,9 +1337,9 @@ fn refuses_damaged_files() {
     }
 }
 
-/// A run in place needs the file's length free, and what its `synapseTarget` section may grow by
+/// A run in place needs the file's length free, and what its `edgeTarget` section may grow by
 /// in the run: its room (the section again) and the entries one barrier past it may append (one
-/// for every synapse). A disk with less is refused unless `--allow-low-disk`, and one with
+/// for every edge). A disk with less is refused unless `--allow-low-disk`, and one with
 /// exactly that much runs; the parts of a network run together are refused on their lengths
 /// alone too.
 #[test]
@@ -1361,7 +1361,7 @@ fn refuses_low_disk_unless_allowed() {
         &[path_str(&g)],
         &[("SPIKKE_TEST_FREE_DISK_BYTES", &before.len().to_string())],
     );
-    assert_failure_with(&output, "its incoming lists (synapseTarget) grown");
+    assert_failure_with(&output, "its incoming lists (edgeTarget) grown");
     let output = spikke(&[path_str(&g)], &[("SPIKKE_TEST_FREE_DISK_BYTES", &short)]);
     assert_failure_with(&output, "free to be overwritten safely");
     assert!(fs::read(&g).expect("read") == before, "file changed");
@@ -1395,7 +1395,7 @@ fn refuses_low_disk_unless_allowed() {
         &together(&parts, &["--ticks", "1"]),
         &[("SPIKKE_TEST_FREE_DISK_BYTES", &longest.to_string())],
     );
-    assert_failure_with(&output, "its incoming lists (synapseTarget) grown");
+    assert_failure_with(&output, "its incoming lists (edgeTarget) grown");
 
     let output = spikke(&[path_str(&g), "--allow-low-disk"], &low_disk);
     assert_overwrote(&output);
@@ -1850,24 +1850,24 @@ fn monitor_serves_the_page_and_the_bytes_of_a_file() {
     assert!(list.contains("\"sizes\":[7,11,13]"), "list: {list}");
     assert!(list.contains("\"edgesPerNode\":3"), "list: {list}");
 
-    let (status, neurons) = monitor.get(
-        "/api/replicas/g.bin/bytes?section=neurons&first=1000&count=5",
+    let (status, nodes) = monitor.get(
+        "/api/replicas/g.bin/bytes?section=nodes&first=1000&count=5",
         token,
     );
     assert_eq!(status, 200);
     assert_eq!(
-        neurons,
+        nodes,
         file[HEADER + 1000 * NODE_BYTES..EDGE_OFFSET],
-        "last neuron"
+        "last node"
     );
 
-    let (status, synapses) = monitor.get(
-        "/api/replicas/g.bin/bytes?section=synapses&first=7&count=2",
+    let (status, edges) = monitor.get(
+        "/api/replicas/g.bin/bytes?section=edges&first=7&count=2",
         token,
     );
     assert_eq!(status, 200);
     let from = EDGE_OFFSET + 7 * EDGE_BYTES;
-    assert_eq!(synapses, file[from..from + 2 * EDGE_BYTES]);
+    assert_eq!(edges, file[from..from + 2 * EDGE_BYTES]);
 
     assert_eq!(monitor.get("/api/replicas", None).0, 401);
     assert_eq!(monitor.get("/api/replicas", Some("wrong")).0, 401);
@@ -1890,12 +1890,12 @@ fn monitor_does_not_keep_a_run_off_the_file() {
 
     // The monitor holds no lock between requests, so a run can take the file.
     assert_success_with(&spikke(&[path_str(&graph)], &[]), "nodes processed");
-    let (status, neuron) = monitor.get(
-        "/api/replicas/g.bin/bytes?section=neurons&first=0&count=1",
+    let (status, node) = monitor.get(
+        "/api/replicas/g.bin/bytes?section=nodes&first=0&count=1",
         token,
     );
     assert_eq!(status, 200);
-    assert_eq!(neuron[..2], [0, 1], "the monitor reads what the run wrote");
+    assert_eq!(node[..2], [0, 1], "the monitor reads what the run wrote");
 }
 
 #[test]
@@ -2108,25 +2108,25 @@ fn two_monitors_show_each_other_the_parts_of_a_network() {
         );
     }
 
-    // Monitor a serves the bytes of the part on machine b: the last neuron of the network.
+    // Monitor a serves the bytes of the part on machine b: the last node of the network.
     let file = fs::read(&part1).expect("read part");
-    let (status, neuron) = a.get(
-        "/api/replicas/part1.bin/bytes?machine=b&section=neurons&first=500&count=1",
+    let (status, node) = a.get(
+        "/api/replicas/part1.bin/bytes?machine=b&section=nodes&first=500&count=1",
         Some(&a.token),
     );
     assert_eq!(status, 200);
     assert_eq!(
-        neuron,
+        node,
         file[HEADER + 500 * NODE_BYTES..HEADER + 501 * NODE_BYTES]
     );
     // Its own part needs no machine, and a part it doesn't hold is not found locally.
     let (status, _) = a.get(
-        "/api/replicas/part0.bin/bytes?machine=a&section=neurons&first=0&count=1",
+        "/api/replicas/part0.bin/bytes?machine=a&section=nodes&first=0&count=1",
         Some(&a.token),
     );
     assert_eq!(status, 200);
     let (status, _) = a.get(
-        "/api/replicas/part1.bin/bytes?section=neurons&first=0&count=1",
+        "/api/replicas/part1.bin/bytes?section=nodes&first=0&count=1",
         Some(&a.token),
     );
     assert_eq!(status, 404);
@@ -2147,7 +2147,7 @@ fn two_monitors_show_each_other_the_parts_of_a_network() {
         text(&machines)
     );
     let (status, _) = a.get(
-        "/api/replicas/part1.bin/bytes?machine=b&section=neurons&first=0&count=1",
+        "/api/replicas/part1.bin/bytes?machine=b&section=nodes&first=0&count=1",
         Some(&a.token),
     );
     assert_eq!(status, 502);
@@ -2365,18 +2365,18 @@ fn ticks_of_a_model_give_its_closed_form_in_every_tier() {
 }
 
 /// The frames a recording of outputs holds of `ticks` ticks of [`PULSE_MODEL`] on a ring of 8
-/// neurons, from tick `first` on (the first tick of a new file is 1): tick `t` fires neuron
+/// nodes, from tick `first` on (the first tick of a new file is 1): tick `t` fires node
 /// `(t - 1) mod 8` and no other.
 fn pulse_frames(first: u32, ticks: u32) -> Vec<u8> {
     (first..first + ticks)
-        .flat_map(|tick| (0..8u32).map(move |neuron| u32::from(neuron == (tick - 1) % 8)))
+        .flat_map(|tick| (0..8u32).map(move |node| u32::from(node == (tick - 1) % 8)))
         .flat_map(u32::to_le_bytes)
         .collect()
 }
 
-/// The guide's quick start, typed as it says: a line of 8 neurons of [`PULSE_MODEL`] with 1
-/// synapse each, run in one process in the default plan with its outputs recorded. The pulse goes
-/// one neuron further in every tick, a second run goes on where the first ended, every neuron
+/// The guide's quick start, typed as it says: a line of 8 nodes of [`PULSE_MODEL`] with 1
+/// edge each, run in one process in the default plan with its outputs recorded. The pulse goes
+/// one node further in every tick, a second run goes on where the first ended, every node
 /// counts the times it fired, and the same network created and run from a network file that
 /// lists no replicas gives the same recording.
 #[test]
@@ -2399,21 +2399,17 @@ fn the_quick_start_pulse_travels_around_its_ring() {
     let output = spikke(&[&run[..], &["--record-outputs", &more]].concat(), &[]);
     assert_success_with(&output, "now at tick 16");
     assert!(frames(&more) == pulse_frames(13, 4), "ticks 13 to 16");
-    // After two rounds every neuron fired twice and holds no charge, and what neuron 7 sent in
-    // tick 16 waits in the inbox of neuron 0. A synapse record of a line is 8 bytes: a version
+    // After two rounds every node fired twice and holds no charge, and what node 7 sent in
+    // tick 16 waits in the inbox of node 0. An edge record of a line is 8 bytes: a version
     // byte, a `u16` for the one dimension and 5 info bytes.
     let file = fs::read(&ring).expect("read the ring");
     let edges = HEADER + NODE_BYTES * 8;
     let inboxes = edges + 8 * 8;
-    for (neuron, record) in file[HEADER..edges].chunks_exact(NODE_BYTES).enumerate() {
+    for (node, record) in file[HEADER..edges].chunks_exact(NODE_BYTES).enumerate() {
         let info = &record[1..];
-        assert_eq!(
-            (i32_at(info, 0), i32_at(info, 4)),
-            (0, 2),
-            "neuron {neuron}"
-        );
-        let waiting = i32_at(&file[inboxes..], 4 * neuron);
-        assert_eq!(waiting, i32::from(neuron == 0), "inbox of neuron {neuron}");
+        assert_eq!((i32_at(info, 0), i32_at(info, 4)), (0, 2), "node {node}");
+        let waiting = i32_at(&file[inboxes..], 4 * node);
+        assert_eq!(waiting, i32::from(node == 0), "inbox of node {node}");
     }
 
     // The same from a network file that lists no replicas: one process still.
@@ -2490,8 +2486,8 @@ fn set_up_files_set_versions_that_the_model_reads_and_ticks_keep() {
         record[1 + 8] = 7;
         record[1 + 9] = version / 10;
         assert_eq!(node(new, n), record, "new node {n}");
-        // Every tick but the first read what the three neurons before sent: synapse `i` of
-        // neuron `n - i - 1` sends that neuron's version × (i + 2), plus its version.
+        // Every tick but the first read what the three nodes before sent: edge `i` of
+        // node `n - i - 1` sends that node's version × (i + 2), plus its version.
         let mut read = 0;
         for i in 0..3 {
             read += kind((n + SPACE_NODES - i - 1) % SPACE_NODES) * (i as i32 + 3);
@@ -2501,23 +2497,15 @@ fn set_up_files_set_versions_that_the_model_reads_and_ticks_keep() {
         record[1 + 5] = 4;
         assert_eq!(node(after, n), record, "node {n} after 4 ticks");
         for i in 0..3 {
-            let synapse = edge(new, n, i);
-            assert_eq!(
-                synapse[0],
-                i as u8 + 2,
-                "version of synapse {i} of node {n}"
-            );
-            // After the position: info byte 1 is the neuron's version after every set-up file.
-            assert_eq!(
-                synapse[7..9],
-                [0, version],
-                "info of synapse {i} of node {n}"
-            );
+            let made = edge(new, n, i);
+            assert_eq!(made[0], i as u8 + 2, "version of edge {i} of node {n}");
+            // After the position: info byte 1 is the node's version after every set-up file.
+            assert_eq!(made[7..9], [0, version], "info of edge {i} of node {n}");
         }
     }
     assert!(
         after[EDGE_OFFSET..INBOX_OFFSET] == new[EDGE_OFFSET..INBOX_OFFSET],
-        "ticks changed the synapses"
+        "ticks changed the edges"
     );
 }
 
@@ -2629,7 +2617,7 @@ fn refuses_set_up_files_that_set_nothing_up_and_set_up_of_an_existing_file() {
         "a set-up file declares",
     );
     let broken = dir.path().join("broken.wesl");
-    fs::write(&broken, "fn setupNeuron() -> u32 { return 1u; }\n").expect("write");
+    fs::write(&broken, "fn setupNode() -> u32 { return 1u; }\n").expect("write");
     assert_failure_with(&create_kinds(&g, &[path_str(&broken)], &[]), "broken.wesl");
     let missing = dir.path().join("missing.wesl");
     assert_failure_with(
@@ -2649,7 +2637,7 @@ fn refuses_set_up_files_that_set_nothing_up_and_set_up_of_an_existing_file() {
 }
 
 /// The built-in model, which wires at random from the network id, creates and runs 20 ticks the
-/// same in every tier, and neurons fire; another network id wires another network.
+/// same in every tier, and nodes fire; another network id wires another network.
 #[test]
 fn the_built_in_model_runs_the_same_in_every_tier() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -2673,7 +2661,7 @@ fn the_built_in_model_runs_the_same_in_every_tier() {
     assert!(files[2] == files[0], "file tier differs from gpu tier");
     assert!(
         files[0][INBOX_OFFSET..].iter().any(|&b| b != 0),
-        "no neuron fired in the last tick"
+        "no node fired in the last tick"
     );
 
     // Another network id wires another network.
@@ -2712,7 +2700,7 @@ fn refuses_models_that_cannot_run() {
     assert_failure_with(&output, "reading model");
 
     let broken = dir.path().join("broken.wesl");
-    fs::write(&broken, "const CHANNELS: u32 = 1u;\nfn neuron() {}\n").expect("write");
+    fs::write(&broken, "const CHANNELS: u32 = 1u;\nfn node() {}\n").expect("write");
     let output = spikke(
         &["10", "2", path_str(&out), "--model", path_str(&broken)],
         &[],
@@ -2758,13 +2746,13 @@ fn sections_of(file: &[u8]) -> Vec<u8> {
     sections_with(file, Lists::AsCreated)
 }
 
-/// What a test knows of the `synapseTarget` section of a file a run changed.
+/// What a test knows of the `edgeTarget` section of a file a run changed.
 #[derive(Clone, Copy)]
 enum Lists {
-    /// No synapse moved: the section is, byte for byte, what `create` writes for its lists.
+    /// No edge moved: the section is, byte for byte, what `create` writes for its lists.
     AsCreated,
-    /// Synapses moved, or were added: the section holds the lists and holes of zeros
-    /// ([`holes_of`]), and a whole network's lists are its synapses by destination and those
+    /// Edges moved, or were added: the section holds the lists and holes of zeros
+    /// ([`holes_of`]), and a whole network's lists are its edges by destination and those
     /// `connect` added ([`NO_INDEX`]).
     Moved,
 }
@@ -2784,7 +2772,7 @@ fn sections_with(file: &[u8], known: Lists) -> Vec<u8> {
                 .collect();
             assert!(
                 by_source(&edges) == inverted_edges(&[file]),
-                "whole file: the lists aren't the synapses by destination"
+                "whole file: the lists aren't the edges by destination"
             );
             holes_of(file, "whole file");
         }
@@ -2792,20 +2780,20 @@ fn sections_with(file: &[u8], known: Lists) -> Vec<u8> {
     [&file[HEADER..sections_end(file)], &list_bytes(&lists)].concat()
 }
 
-/// Where the inbox section of a graph file ends and its `synapseTarget` section, whose length
+/// Where the inbox section of a graph file ends and its `edgeTarget` section, whose length
 /// the header gives (bytes 52..60), begins.
 fn sections_end(file: &[u8]) -> usize {
     file.len() - targets_len(file)
 }
 
-/// The length of the `synapseTarget` section of a graph file, from its header.
+/// The length of the `edgeTarget` section of a graph file, from its header.
 fn targets_len(file: &[u8]) -> usize {
     u64::from_le_bytes(file[52..60].try_into().expect("8 bytes")) as usize
 }
 
-/// The `synapseTarget` section of a whole new file of `nodes` nodes with `edges` edge records of
+/// The `edgeTarget` section of a whole new file of `nodes` nodes with `edges` edge records of
 /// `edge_bytes` bytes each: the free pointer, a head for each node, and an entry for every
-/// synapse, all of which lead into the file. An entry is the source's coordinates, as in an
+/// edge, all of which lead into the file. An entry is the source's coordinates, as in an
 /// edge's "to", a `u32` index and a `u64` link: 6 bytes more than an edge record.
 fn whole_targets_bytes(nodes: usize, edges: usize, edge_bytes: usize) -> usize {
     8 + 8 * nodes + nodes * edges * (edge_bytes + 6)
@@ -2835,8 +2823,8 @@ fn index_in(sizes: &[u64], coordinates: &[u8]) -> u64 {
     index
 }
 
-/// The lists of the `synapseTarget` section of a graph file, one for each of its records: the
-/// synapses that lead to it as (the source's index in the space, the synapse's index), in the
+/// The lists of the `edgeTarget` section of a graph file, one for each of its records: the
+/// edges that lead to it as (the source's index in the space, the edge's index), in the
 /// order the links give.
 fn lists_of(file: &[u8]) -> Vec<Vec<(u64, u32)>> {
     let nodes = u64::from_le_bytes(file[16..24].try_into().expect("8 bytes")) as usize;
@@ -2869,7 +2857,7 @@ fn lists_of(file: &[u8]) -> Vec<Vec<(u64, u32)>> {
 }
 
 /// The length of the largest view of the lists of `chunk_nodes` consecutive records of a graph file
-/// (`ListSizes::largest_view` in `src/domain/synapse_target/`): what the GPU holds of the lists for
+/// (`ListSizes::largest_view` in `src/domain/edge_target/`): what the GPU holds of the lists for
 /// a chunk, its length, a head for each record and the entries of their lists, of the records whose
 /// lists take the most bytes together; a run keeps twice that on the GPU ([`SECTION_RESERVE`]).
 fn largest_view(file: &[u8], chunk_nodes: usize) -> usize {
@@ -2887,10 +2875,10 @@ fn largest_view(file: &[u8], chunk_nodes: usize) -> usize {
     8 + 8 * count + most
 }
 
-/// Asserts that every entry of the `synapseTarget` heap of a graph file that no list reaches is a
-/// hole of zeros, as an entry a synapse took out of a list when it moved leaves it, and that the
+/// Asserts that every entry of the `edgeTarget` heap of a graph file that no list reaches is a
+/// hole of zeros, as an entry an edge took out of a list when it moved leaves it, and that the
 /// heap is whole entries; returns how many holes there are. With [`lists_of`], which checks the
-/// free pointer, it is what a run whose synapses moved may leave in the section: the lists, and
+/// free pointer, it is what a run whose edges moved may leave in the section: the lists, and
 /// nothing else.
 fn holes_of(file: &[u8], label: &str) -> usize {
     let nodes = u64::from_le_bytes(file[16..24].try_into().expect("8 bytes")) as usize;
@@ -2933,8 +2921,8 @@ fn holes_of(file: &[u8], label: &str) -> usize {
 }
 
 /// The edge records of `files`, the parts of one network in order (or the whole network in one
-/// file), grouped by the node they lead to: for every node of the space, the synapses that lead
-/// to it as (the source's index in the space, the synapse's index), in record order.
+/// file), grouped by the node they lead to: for every node of the space, the edges that lead
+/// to it as (the source's index in the space, the edge's index), in record order.
 fn inverted_edges(files: &[&[u8]]) -> Vec<Vec<(u64, u32)>> {
     let sizes = sizes_of(files[0]);
     let space: u64 = sizes.iter().product();
@@ -2956,8 +2944,8 @@ fn inverted_edges(files: &[&[u8]]) -> Vec<Vec<(u64, u32)>> {
     lists
 }
 
-/// `lists` with each list in the order of [`inverted_edges`]: by source, then by index. A synapse
-/// that moved is at the end of the list it joined, so the lists of a network whose synapses
+/// `lists` with each list in the order of [`inverted_edges`]: by source, then by index. An edge
+/// that moved is at the end of the list it joined, so the lists of a network whose edges
 /// moved are its inverted edges in this order.
 fn by_source(lists: &[Vec<(u64, u32)>]) -> Vec<Vec<(u64, u32)>> {
     let mut sorted = lists.to_vec();
@@ -2981,7 +2969,7 @@ fn list_bytes(lists: &[Vec<(u64, u32)>]) -> Vec<u8> {
     bytes
 }
 
-/// The `synapseTarget` section `create` writes for a file of a space of `sizes` whose records
+/// The `edgeTarget` section `create` writes for a file of a space of `sizes` whose records
 /// have the lists `lists`: the free pointer, a head per record, then the entries in the order
 /// they were appended, by source and then by index, each linked to the next of its list. Only
 /// while no tick has moved an entry: a move leaves a hole and appends at the end.
@@ -3014,17 +3002,17 @@ fn created_section(lists: &[Vec<(u64, u32)>], sizes: &[u64]) -> Vec<u8> {
     section
 }
 
-/// Asserts that the `synapseTarget` section of a graph file no tick has moved an entry of is,
+/// Asserts that the `edgeTarget` section of a graph file no tick has moved an entry of is,
 /// byte for byte, what `create` writes for `lists`: nothing but those entries, in that order.
 fn assert_created_section(file: &[u8], lists: &[Vec<(u64, u32)>], label: &str) {
     assert!(
         file[sections_end(file)..] == created_section(lists, &sizes_of(file))[..],
-        "{label}: the bytes of the synapseTarget section"
+        "{label}: the bytes of the edgeTarget section"
     );
 }
 
-/// The lists of a graph file of [`STILL_MODEL`], whose synapses all lead to node 0 of the space:
-/// node 0, when the file holds it, lists every synapse of the network by source and then by
+/// The lists of a graph file of [`STILL_MODEL`], whose edges all lead to node 0 of the space:
+/// node 0, when the file holds it, lists every edge of the network by source and then by
 /// index, and every other list is empty.
 fn still_lists(file: &[u8]) -> Vec<Vec<(u64, u32)>> {
     let nodes = u64::from_le_bytes(file[16..24].try_into().expect("8 bytes")) as usize;
@@ -3204,35 +3192,35 @@ fn a_space_of_seven_dimensions_gives_the_same_bytes_in_every_tier_and_in_parts()
 /// helpers read a dimension the space doesn't have as 0; reading it directly doesn't compile.
 #[test]
 fn a_model_written_for_more_dimensions_runs_in_a_space_of_fewer() {
-    // Neuron info 0..4: coordinate 0 + 100 · coordinate 2, through the helpers that read a
-    // dimension the space doesn't have as 0. Synapses lead one step along dimension 2, where
+    // Node info 0..4: coordinate 0 + 100 · coordinate 2, through the helpers that read a
+    // dimension the space doesn't have as 0. Edges lead one step along dimension 2, where
     // there is one.
     const MODEL: &str = r#"
-import package::core::structs::{NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
-import package::core::api::{getCoordinate, getDimensionSize, setCoordinate, setNeuronI32};
+import package::core::structs::{NodeContext, NodeInfo, NodeResult, Signal, EdgeContext, EdgeInfo, EdgeInit, EdgeResult};
+import package::core::api::{getCoordinate, getDimensionSize, setCoordinate, setNodeI32};
 
 const CHANNELS: u32 = 1u;
 
-fn initNeuron(context: NeuronContext) -> NeuronInfo {
-    var info: NeuronInfo;
+fn initNode(context: NodeContext) -> NodeInfo {
+    var info: NodeInfo;
     let value = getCoordinate(context.position, 0u) + 100u * getCoordinate(context.position, 2u);
-    setNeuronI32(&info, 0u, i32(value));
+    setNodeI32(&info, 0u, i32(value));
     return info;
 }
 
-fn initSynapse(context: SynapseContext) -> SynapseInit {
-    var info: SynapseInfo;
+fn initEdge(context: EdgeContext) -> EdgeInit {
+    var info: EdgeInfo;
     var to = context.source;
     setCoordinate(&to, 2u, (getCoordinate(to, 2u) + 1u) % getDimensionSize(2u));
-    return SynapseInit(to, info);
+    return EdgeInit(to, info);
 }
 
-fn neuron(info: NeuronInfo, inbox: array<i32, CHANNELS>, context: NeuronContext) -> NeuronResult {
-    return NeuronResult(info, 0u);
+fn node(info: NodeInfo, inbox: array<i32, CHANNELS>, context: NodeContext) -> NodeResult {
+    return NodeResult(info, 0u);
 }
 
-fn synapse(info: SynapseInfo, neuron: NeuronInfo, output: u32, context: SynapseContext) -> SynapseResult {
-    return SynapseResult(Signal(0u, 0), info, context.destination);
+fn edge(info: EdgeInfo, node: NodeInfo, output: u32, context: EdgeContext) -> EdgeResult {
+    return EdgeResult(Signal(0u, 0), info, context.destination);
 }
 "#;
     let dir = tempfile::tempdir().expect("tempdir");
@@ -3253,7 +3241,7 @@ fn synapse(info: SynapseInfo, neuron: NeuronInfo, output: u32, context: SynapseC
             options: &["--gpu-budget", "100", "--ram-budget", "300"],
         },
     ];
-    // (space, nodes, bytes of an edge, the "to" of neuron 5's edge)
+    // (space, nodes, bytes of an edge, the "to" of node 5's edge)
     for (space, nodes, edge_bytes, to) in [
         ("4x3", 12usize, 10usize, vec![1u16, 1]),
         ("4x3x2", 24, 12, vec![1, 1, 1]),
@@ -3269,14 +3257,14 @@ fn synapse(info: SynapseInfo, neuron: NeuronInfo, output: u32, context: SynapseC
             for node in 0..nodes {
                 let expected = (node % 4 + 100 * (node / 12)) as i32;
                 let at = HEADER + node * NODE_BYTES + 1;
-                assert_eq!(i32_at(&file, at), expected, "{case}: neuron {node}");
+                assert_eq!(i32_at(&file, at), expected, "{case}: node {node}");
             }
             let edge = &file[HEADER + nodes * NODE_BYTES + 5 * edge_bytes..][..edge_bytes];
             let stored: Vec<u16> = edge[1..edge_bytes - 5]
                 .chunks_exact(2)
                 .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
                 .collect();
-            assert_eq!(stored, to, "{case}: where neuron 5 leads");
+            assert_eq!(stored, to, "{case}: where node 5 leads");
         }
     }
     // Reading the coordinate directly doesn't compile where the space has no such dimension.
@@ -3403,7 +3391,7 @@ fn net_parts(dir: &Path) -> Vec<String> {
         .collect()
 }
 
-/// A network file gives its shards sizes of their own: 600, 300 and 101 neurons of a 7x11x13
+/// A network file gives its shards sizes of their own: 600, 300 and 101 nodes of a 7x11x13
 /// network of [`RING_MODEL`]. `spikke create NETWORK` makes the three beside the file, each
 /// saying where it starts; put together they are the whole network created with flags, with its
 /// digest, and they stay it over 5 ticks run together in each tier.
@@ -3415,7 +3403,7 @@ fn unequal_shards_from_a_network_file_give_the_whole_network() {
     let network = dir.path().join("net.yaml");
     let described = format!(
         "network: a7\nspace: {SPACE}\nedges: 3\nmodel: ring.wesl\n\
-         shards: [{{neurons: 600}}, {{neurons: 300}}, {{}}]\n"
+         shards: [{{nodes: 600}}, {{nodes: 300}}, {{}}]\n"
     );
     fs::write(&network, described).expect("write the network file");
     let whole = path_str(&dir.path().join("whole.bin")).to_string();
@@ -3428,16 +3416,16 @@ fn unequal_shards_from_a_network_file_give_the_whole_network() {
     let word = |bytes: &[u8], at: usize| {
         u64::from_le_bytes(bytes[at..at + 8].try_into().expect("8 bytes"))
     };
-    for (shard, (first, neurons)) in [(0, 600), (600, 300), (900, 101)].into_iter().enumerate() {
+    for (shard, (first, nodes)) in [(0, 600), (600, 300), (900, 101)].into_iter().enumerate() {
         let bytes = fs::read(&parts[shard]).expect("read part");
         assert_eq!(
             (word(&bytes, 88), word(&bytes, 16)),
-            (first, neurons),
-            "shard {shard}: its first neuron and how many it holds"
+            (first, nodes),
+            "shard {shard}: its first node and how many it holds"
         );
         let line = format!(
             "network 00000000000000a7, shard {shard}/3: nodes {first}..{} of 1001",
-            first + neurons
+            first + nodes
         );
         assert_success_with(&output, &line);
     }
@@ -3548,21 +3536,17 @@ fn create_from_a_network_file_finds_a_shard_by_its_number() {
 fn a_network_file_whose_sizes_do_not_add_up_is_refused() {
     let dir = tempfile::tempdir().expect("tempdir");
     let network = dir.path().join("net.yaml");
-    let described =
-        format!("space: {SPACE}\nedges: 3\nshards: [{{neurons: 600}}, {{neurons: 300}}]\n");
+    let described = format!("space: {SPACE}\nedges: 3\nshards: [{{nodes: 600}}, {{nodes: 300}}]\n");
     fs::write(&network, described).expect("write the network file");
     let output = spikke(&["create", path_str(&network)], &[]);
-    assert_failure_with(
-        &output,
-        "the shards hold 900 neurons and the space has 1001",
-    );
+    assert_failure_with(&output, "the shards hold 900 nodes and the space has 1001");
     assert_failure_with(&output, "net.yaml: line 3");
     let made = fs::read_dir(dir.path()).expect("read the folder").count();
     assert_eq!(made, 1, "only the network file is in the folder");
 }
 
 /// Parts of one network cut two ways aren't a network: shard 0 of three equal shards (333
-/// neurons) with shards 1 and 2 of the 600, 300 and 101 split, same id, model and space, are
+/// nodes) with shards 1 and 2 of the 600, 300 and 101 split, same id, model and space, are
 /// refused together with the place where they stop following each other.
 #[test]
 fn parts_of_different_splits_are_not_one_network() {
@@ -3570,7 +3554,7 @@ fn parts_of_different_splits_are_not_one_network() {
     let network = dir.path().join("net.yaml");
     let described = format!(
         "network: a8\nspace: {SPACE}\nedges: 3\nmodel: {STILL_MODEL}\n\
-         shards: [{{neurons: 600}}, {{neurons: 300}}, {{}}]\n"
+         shards: [{{nodes: 600}}, {{nodes: 300}}, {{}}]\n"
     );
     fs::write(&network, described).expect("write the network file");
     assert_success_with(&spikke(&["create", path_str(&network)], &[]), "done:");
@@ -3616,7 +3600,7 @@ fn a_part_run_alone_loses_what_it_sends_and_falls_out_of_step() {
         assert!(
             text(&output.stderr).contains(
                 "runs alone: what it sends to the other parts is lost, and the other parts' \
-                 incoming lists stop matching its synapses that move"
+                 incoming lists stop matching its edges that move"
             ),
             "{}: no warning in:\n{}",
             tier.name,
@@ -3728,7 +3712,7 @@ const SHARD_TIERS: &[Tier; 3] = &TIERS;
 
 /// The tiers for the replicas of a [`TestRun`] of a [`NUDGE_MODEL`] network: those of
 /// [`SHARD_TIERS`], with room in the `file` tier's RAM budget for a tick's edits on top (333
-/// neurons ask for 2 edits of 48 bytes each), which the file tier holds whole.
+/// nodes ask for 2 edits of 48 bytes each), which the file tier holds whole.
 const EDIT_SHARD_TIERS: [Tier; 3] = [
     Tier {
         name: "gpu",
@@ -3902,7 +3886,7 @@ impl TestRun {
     }
 
     /// [`TestRun::assert_equal_to_whole`] for a network of one inbox value per node whose
-    /// synapses moved, or were added: each replica's lists are those of the whole network's
+    /// edges moved, or were added: each replica's lists are those of the whole network's
     /// nodes it holds, and its section holds them and holes of zeros ([`Lists::Moved`]).
     fn assert_moved_equal_to_whole(&self, tick: u64) {
         let whole = fs::read(&self.whole).expect("read whole");
@@ -4043,7 +4027,7 @@ fn shards_in_processes_of_their_own_give_the_same_bytes_as_the_whole_network() {
     }
 }
 
-/// The tiers for replicas of shards of 600, 300 and 101 neurons of `SPACE`: the budgets of
+/// The tiers for replicas of shards of 600, 300 and 101 nodes of `SPACE`: the budgets of
 /// [`SHARD_TIERS`], with a RAM budget for the `file` tier that the smallest shard (about 6 KB of
 /// records and inboxes) doesn't fit in either.
 const UNEQUAL_SHARD_TIERS: [Tier; 3] = [
@@ -4090,7 +4074,7 @@ fn network_folder(
     path_str(&network).to_string()
 }
 
-/// Replicas of shards of sizes of their own: 600, 300 and 101 neurons of a [`RING_MODEL`]
+/// Replicas of shards of sizes of their own: 600, 300 and 101 nodes of a [`RING_MODEL`]
 /// network, created from its network file, each run for 10 ticks by a replica found by its
 /// shard's number. Every replica of a run is in the same tier, in each tier in turn; the files
 /// are those of the whole network after 10 ticks, with its digest.
@@ -4099,7 +4083,7 @@ fn replicas_of_unequal_shards_agree_with_the_whole_network() {
     let dir = tempfile::tempdir().expect("tempdir");
     for tier in &UNEQUAL_SHARD_TIERS {
         let id = id_in("fb", tier);
-        let sizes = "[{neurons: 600}, {neurons: 300}, {}]";
+        let sizes = "[{nodes: 600}, {nodes: 300}, {}]";
         let network = network_folder(dir.path(), tier.name, &id, RING_MODEL, sizes, |_| {
             String::new()
         });
@@ -4204,12 +4188,12 @@ fn a_replica_without_its_file_is_told_to_create_it() {
 }
 
 /// A shard file made for another split of the network is refused by the replica it is given
-/// to: shard 0 of three equal shards (333 neurons) against a network file that gives shard 0
+/// to: shard 0 of three equal shards (333 nodes) against a network file that gives shard 0
 /// 600.
 #[test]
 fn a_shard_file_of_another_split_is_refused_by_its_replica() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let sizes = "[{neurons: 600}, {neurons: 300}, {}]";
+    let sizes = "[{nodes: 600}, {nodes: 300}, {}]";
     let network = network_folder(dir.path(), "run", "fe", STILL_MODEL, sizes, |_| {
         String::new()
     });
@@ -4681,7 +4665,7 @@ fn a_tick_without_a_quorum_is_computed_again() {
         }
         if tier.name == "file" {
             for output in &outputs {
-                // The budget printed holds the shard's synapseTarget section too.
+                // The budget printed holds the shard's edgeTarget section too.
                 assert_failure_with(output, "doesn't fit the RAM budget (");
                 assert_failure_with(
                     output,
@@ -4908,13 +4892,13 @@ fn sync_repairs_a_file_and_a_late_replica_joins_the_run() {
     }
 }
 
-/// A [`HEBB_MODEL`] network, whose synapses change in every tick, voted on by its replicas:
+/// A [`HEBB_MODEL`] network, whose edges change in every tick, voted on by its replicas:
 /// `0a`, `1a` and `2a` run 30 ticks, `0b`'s file lost everything after its header, and `spikke
-/// sync` brings it back from the running replicas, synapses too; `0b` then joins late and takes
-/// results, synapses with them, until it has caught up. Every replica of the run is in the same
+/// sync` brings it back from the running replicas, edges too; `0b` then joins late and takes
+/// results, edges with them, until it has caught up. Every replica of the run is in the same
 /// tier, in each tier in turn; the files are those of the whole network after 30 ticks.
 #[test]
-fn replicas_vote_on_synapses_that_change_themselves() {
+fn replicas_vote_on_edges_that_change_themselves() {
     let dir = tempfile::tempdir().expect("tempdir");
     for tier in SHARD_TIERS {
         let run = TestRun::new_in(dir.path(), tier, HEBB_MODEL, "e8", [2, 1, 1], "");
@@ -4928,7 +4912,7 @@ fn replicas_vote_on_synapses_that_change_themselves() {
             .map(|name| run.start_in(tier, name, "30", &[], &slow))
             .collect();
         // Everything after the header of the late replica's file is lost: the sync must bring
-        // the synapses too, as the run has changed them since.
+        // the edges too, as the run has changed them since.
         let mut broken = fs::read(&late.file).expect("read");
         broken[12..16].copy_from_slice(&1u32.to_le_bytes());
         let end = sections_end(&broken);
@@ -4939,7 +4923,7 @@ fn replicas_vote_on_synapses_that_change_themselves() {
         let at = tick_of(&late.file);
         assert!((1..30).contains(&at), "{}: synced at tick {at}", run.label);
 
-        // It joins late and takes results, synapses with them, until it has caught up.
+        // It joins late and takes results, edges with them, until it has caught up.
         children.push(run.start_in(tier, "0b", "30", &[], &slow));
         for output in &finish(children) {
             assert_success_with(output, "now at tick 30");
@@ -5008,9 +4992,9 @@ fn a_replica_that_was_away_computes_the_ticks_it_missed_from_the_log() {
     }
 }
 
-/// Neurons of a [`NUDGE_MODEL`] network edit synapses of other shards: the edits go in the
+/// Nodes of a [`NUDGE_MODEL`] network edit edges of other shards: the edits go in the
 /// batches, and every barrier applies them. Two replicas join late and take results of ticks in
-/// which other shards edited their synapses (shard 1's of shard 0, shard 2's of shard 1): `0b`
+/// which other shards edited their edges (shard 1's of shard 0, shard 2's of shard 1): `0b`
 /// in the `file` tier and `1b` in the tier of the run: each must end with the whole network's
 /// records. Every other replica of the run is in the same tier, in each tier of
 /// [`EDIT_SHARD_TIERS`] in turn (`0b` is in `file` in all three).
@@ -5039,7 +5023,7 @@ fn replicas_of_a_model_that_edits_agree() {
             .map(|name| run.start_in(tier, name, "40", &[], &slow))
             .collect();
         // Everything after the header of the late replica's file is lost: the sync must bring
-        // the synapses the edits changed, and apply the edits of the tick it takes.
+        // the edges the edits changed, and apply the edits of the tick it takes.
         let mut broken = fs::read(&late.file).expect("read");
         broken[12..16].copy_from_slice(&1u32.to_le_bytes());
         let end = sections_end(&broken);
@@ -5050,7 +5034,7 @@ fn replicas_of_a_model_that_edits_agree() {
         let at = tick_of(&late.file);
         assert!((1..20).contains(&at), "{label}: synced at tick {at}");
         // It holds shard 0 of the whole network at that tick: the edits of the tick it took,
-        // which shard 1 asked for of its synapses, too.
+        // which shard 1 asked for of its edges, too.
         let whole_at = path_str(&dir.path().join(format!("{id}.at.bin"))).to_string();
         fs::copy(&run.whole, &whole_at).expect("copy the whole network");
         let ticks = at.to_string();
@@ -5107,8 +5091,8 @@ fn replicas_of_a_model_that_edits_agree() {
         for output in [&outputs[0], &outputs[1], &outputs[2], &outputs[4]] {
             tier.assert_in(output);
         }
-        // Neuron 3, of shard 0, names a synapse that doesn't exist in every tick.
-        assert_success_with(&outputs[0], "edits to synapses that don't exist");
+        // Node 3, of shard 0, names an edge that doesn't exist in every tick.
+        assert_success_with(&outputs[0], "edits to edges that don't exist");
         assert_success_with(&outputs[3], "tier: file");
         for output in &outputs[3..] {
             let late = text(&output.stdout);
@@ -5122,8 +5106,8 @@ fn replicas_of_a_model_that_edits_agree() {
     }
 }
 
-/// [`a_replica_that_was_away_computes_the_ticks_it_missed_from_the_log`] with neurons that edit
-/// synapses of other shards: the edits of the ticks it computes come from the logged batches.
+/// [`a_replica_that_was_away_computes_the_ticks_it_missed_from_the_log`] with nodes that edit
+/// edges of other shards: the edits of the ticks it computes come from the logged batches.
 /// Every replica of the run is in the same tier, in each tier of [`EDIT_SHARD_TIERS`] in turn.
 #[test]
 fn a_replica_that_was_away_applies_the_edits_from_the_log() {
@@ -5188,7 +5172,7 @@ fn replicas_in_the_file_tier_give_and_take_results() {
         run.start("2a", "30", &slow),
     ];
     // The run is ten ticks in, further than the log reaches back: the late replica takes the
-    // whole result, synapses too, from the one in the file tier.
+    // whole result, edges too, from the one in the file tier.
     let first = &run.replica("0a").file;
     let started = std::time::Instant::now();
     while tick_of(first) < 10 {
@@ -5279,7 +5263,7 @@ fn a_replica_in_the_file_tier_that_is_outvoted_checks_its_file_against_the_votes
 }
 
 /// The digest words a replica votes on don't depend on its tier: the three replicas of shard 0
-/// of a [`HEBB_MODEL`] network (whose synapses change in every tick, so the edge records are
+/// of a [`HEBB_MODEL`] network (whose edges change in every tick, so the edge records are
 /// voted on too) run in different tiers, `0a` in `gpu`, `0b` in `ram` and `0c` in `file`, with a
 /// quorum of 3, and shards 1 and 2 have a replica each, in `gpu`. Every one of the 6 ticks is
 /// committed, so every vote of the three agreed: no replica takes a result, the three files of
@@ -5428,7 +5412,7 @@ fn suggested_sizes(stderr: &str, finding: &str) -> (Vec<u64>, Vec<u64>) {
 
 /// A run diagnoses itself: of three replicas, one per shard, run for 30 ticks, `1a` is a slow
 /// machine. It says that its shard holds the network back, with sizes for every shard that add
-/// up to the space and give its own shard fewer neurons than it has; the other two say that
+/// up to the space and give its own shard fewer nodes than it has; the other two say that
 /// their shards wait, with sizes of their own estimate that shrink shard 1 too. Each judges
 /// from its own clock, from a window of 10 ticks, and the diagnosis only reads the clock: the
 /// files are those of the whole network.
@@ -5462,11 +5446,11 @@ fn a_slow_shard_is_told_to_shrink_and_the_others_that_they_wait() {
     );
     assert!(
         suggested[1] < now[1] && suggested[1] >= 1,
-        "the slow shard is to hold fewer neurons: {}",
+        "the slow shard is to hold fewer nodes: {}",
         said[1]
     );
     assert!(
-        said[1].contains("(last 10 ticks). It should hold fewer neurons."),
+        said[1].contains("(last 10 ticks). It should hold fewer nodes."),
         "{}",
         said[1]
     );
@@ -5482,11 +5466,11 @@ fn a_slow_shard_is_told_to_shrink_and_the_others_that_they_wait() {
         );
         assert!(
             suggested[1] < now[1],
-            "the shard it waits for is to hold fewer neurons: {}",
+            "the shard it waits for is to hold fewer nodes: {}",
             said[shard]
         );
         assert!(
-            said[shard].contains("(last 10 ticks): it could hold more neurons."),
+            said[shard].contains("(last 10 ticks): it could hold more nodes."),
             "{}",
             said[shard]
         );
@@ -5605,7 +5589,7 @@ fn a_replica_is_refused_what_is_not_its_shard_or_its_run() {
 #[test]
 fn the_monitor_shows_a_replica_while_it_runs() {
     let dir = tempfile::tempdir().expect("tempdir");
-    // The still model counts a neuron's ticks in its first info byte.
+    // The still model counts a node's ticks in its first info byte.
     let run = TestRun::new(dir.path(), STILL_MODEL, "f7", [1, 1, 1], "");
     let file = run.replica("0a").file.clone();
     let before = fs::read(&file).expect("read the shard");
@@ -5668,17 +5652,16 @@ fn the_monitor_shows_a_replica_while_it_runs() {
 
     // Records between two ticks: every node has been through the same number of ticks.
     let bytes = format!("/api/replicas/{name}/bytes");
-    let (status, neurons) = monitor.get(&format!("{bytes}?section=neurons&first=0&count=3"), token);
-    assert_eq!(status, 200, "neurons: {}", text(&neurons));
-    assert_eq!(neurons.len(), 3 * NODE_BYTES);
-    assert!(neurons[1] > 0, "no tick in the node records");
-    assert_eq!(neurons[1], neurons[NODE_BYTES + 1]);
-    assert_eq!(neurons[1], neurons[2 * NODE_BYTES + 1]);
-    let (status, synapses) =
-        monitor.get(&format!("{bytes}?section=synapses&first=7&count=2"), token);
+    let (status, records) = monitor.get(&format!("{bytes}?section=nodes&first=0&count=3"), token);
+    assert_eq!(status, 200, "nodes: {}", text(&records));
+    assert_eq!(records.len(), 3 * NODE_BYTES);
+    assert!(records[1] > 0, "no tick in the node records");
+    assert_eq!(records[1], records[NODE_BYTES + 1]);
+    assert_eq!(records[1], records[2 * NODE_BYTES + 1]);
+    let (status, edges) = monitor.get(&format!("{bytes}?section=edges&first=7&count=2"), token);
     assert_eq!(status, 200);
     let from = HEADER + nodes * NODE_BYTES + 7 * EDGE_BYTES;
-    assert_eq!(synapses, before[from..from + 2 * EDGE_BYTES]);
+    assert_eq!(edges, before[from..from + 2 * EDGE_BYTES]);
     let last = nodes - 1;
     let (status, inboxes) = monitor.get(
         &format!("{bytes}?section=inboxes&first={last}&count=5"),
@@ -5686,7 +5669,7 @@ fn the_monitor_shows_a_replica_while_it_runs() {
     );
     assert_eq!(status, 200);
     assert_eq!(inboxes.len(), 4, "one inbox value of the last node");
-    // What the neurons returned in the tick before: a u32 each, of the replica's own tick.
+    // What the nodes returned in the tick before: a u32 each, of the replica's own tick.
     let (status, outputs) = monitor.get(
         &format!("{bytes}?section=outputs&first={}&count=5", last - 1),
         token,
@@ -5694,7 +5677,7 @@ fn the_monitor_shows_a_replica_while_it_runs() {
     assert_eq!(status, 200, "outputs: {}", text(&outputs));
     assert_eq!(outputs.len(), 8, "the outputs of the last two nodes");
     let (status, _) = monitor.get(
-        &format!("{bytes}?section=neurons&first=0&count=99999999"),
+        &format!("{bytes}?section=nodes&first=0&count=99999999"),
         token,
     );
     assert_eq!(status, 400);
@@ -5915,10 +5898,10 @@ fn a_recording_holds_the_nodes_after_every_tick() {
     );
 }
 
-/// The outputs of a tick are what the model's `neuron` returned, whatever the tier and however
+/// The outputs of a tick are what the model's `node` returned, whatever the tier and however
 /// the network is split: the whole network and its three parts run together, in every tier.
 #[test]
-fn a_recording_of_outputs_holds_what_the_neurons_returned() {
+fn a_recording_of_outputs_holds_what_the_nodes_returned() {
     let dir = tempfile::tempdir().expect("tempdir");
     let (whole, parts) = create_whole_and_parts(dir.path(), ECHO_MODEL, "a9");
     let name = |name: &str| path_str(&dir.path().join(name)).to_string();
@@ -5962,7 +5945,7 @@ fn a_recording_of_outputs_holds_what_the_neurons_returned() {
 /// checkpoint is written with the next tick's input already on the GPU), and replicas that
 /// read other signals don't start. `1a`, the one replica of shard 1, records nodes and outputs
 /// of 6 ticks: the same node records as the whole network's recording, and an output of 1 per
-/// neuron and tick ([`RING_MODEL`]); 4 more ticks read every signal once. Every replica of the
+/// node and tick ([`RING_MODEL`]); 4 more ticks read every signal once. Every replica of the
 /// run is in the same tier, in each tier in turn.
 #[test]
 fn replicas_take_inputs_and_record() {
@@ -6037,7 +6020,7 @@ fn replicas_take_inputs_and_record() {
             "{}: first frame",
             run.label
         );
-        // In the ring model every neuron's output is 1 in every tick.
+        // In the ring model every node's output is 1 in every tick.
         let ones: Vec<u8> = [1u32; 36]
             .iter()
             .flat_map(|one| one.to_le_bytes())
@@ -6182,15 +6165,14 @@ fn the_monitor_shows_a_run_of_one_process() {
     assert!(list.contains("\"tier\":\"gpu\""), "list: {list}");
     assert!(list.contains("\"end\":8000"), "list: {list}");
     let bytes = "/api/replicas/b7.whole.bin/bytes";
-    let (status, neurons) = monitor.get(&format!("{bytes}?section=neurons&first=0&count=3"), token);
-    assert_eq!(status, 200, "neurons: {}", text(&neurons));
-    assert_eq!(neurons[0], neurons[NODE_BYTES], "records of two ticks");
-    assert_eq!(neurons[0], neurons[2 * NODE_BYTES], "records of two ticks");
-    let (status, synapses) =
-        monitor.get(&format!("{bytes}?section=synapses&first=7&count=2"), token);
+    let (status, nodes) = monitor.get(&format!("{bytes}?section=nodes&first=0&count=3"), token);
+    assert_eq!(status, 200, "nodes: {}", text(&nodes));
+    assert_eq!(nodes[0], nodes[NODE_BYTES], "records of two ticks");
+    assert_eq!(nodes[0], nodes[2 * NODE_BYTES], "records of two ticks");
+    let (status, edges) = monitor.get(&format!("{bytes}?section=edges&first=7&count=2"), token);
     assert_eq!(status, 200);
     let from = EDGE_OFFSET + 7 * EDGE_BYTES;
-    assert_eq!(synapses, before[from..from + 2 * EDGE_BYTES]);
+    assert_eq!(edges, before[from..from + 2 * EDGE_BYTES]);
     // An output of the echo model is 1 + coordinate 0 + 1000 · tick: nodes 0, 1 and 2 of one
     // tick.
     let started = std::time::Instant::now();
@@ -6243,16 +6225,16 @@ fn the_monitor_shows_a_run_of_one_process() {
     let list = wait_for(3);
     assert!(list.contains("\"shardCount\":3"), "list: {list}");
     let bytes = "/api/replicas/b7.part1.bin/bytes";
-    let (status, neurons) = monitor.get(&format!("{bytes}?section=neurons&first=0&count=2"), token);
-    assert_eq!(status, 200, "neurons: {}", text(&neurons));
-    assert_eq!(neurons[0], neurons[NODE_BYTES], "records of two ticks");
+    let (status, nodes) = monitor.get(&format!("{bytes}?section=nodes&first=0&count=2"), token);
+    assert_eq!(status, 200, "nodes: {}", text(&nodes));
+    assert_eq!(nodes[0], nodes[NODE_BYTES], "records of two ticks");
     assert_success_with(&finish(vec![run]).remove(0), "now at tick 4000");
 }
 
-/// A model whose `synapse` returns new info changes its synapses in every tick, and every tier
-/// and the parts of a network run together give the same bytes, synapses included.
+/// A model whose `edge` returns new info changes its edges in every tick, and every tier
+/// and the parts of a network run together give the same bytes, edges included.
 #[test]
-fn synapses_change_themselves_the_same_in_every_tier() {
+fn edges_change_themselves_the_same_in_every_tier() {
     let dir = tempfile::tempdir().expect("tempdir");
     let (whole, parts) = create_whole_and_parts(dir.path(), HEBB_MODEL, "c4");
     let copy = |name: &str| {
@@ -6273,26 +6255,26 @@ fn synapses_change_themselves_the_same_in_every_tier() {
         "the header's shape changed"
     );
 
-    // Synapse `i` of a neuron starts with weight `i + 1` and gains one in every tick its neuron
+    // Edge `i` of a node starts with weight `i + 1` and gains one in every tick its node
     // fires in: node 0 (coordinate 0) in ticks 0, 2 and 4, node 1 in ticks 1 and 3.
-    let synapse = |bytes: &[u8], node: usize, i: usize| -> [u8; 3] {
+    let edge = |bytes: &[u8], node: usize, i: usize| -> [u8; 3] {
         let at = EDGE_OFFSET + (node * 3 + i) * EDGE_BYTES;
         // The version byte, then after the 3 coordinates the weight and the tick it last
         // changed in.
         [bytes[at], bytes[at + 7], bytes[at + 8]]
     };
-    assert_eq!(synapse(&before, 0, 0), [0, 1, 0]);
-    assert_eq!(synapse(&after, 0, 0), [0, 4, 4]);
-    assert_eq!(synapse(&after, 0, 2), [0, 6, 4]);
-    assert_eq!(synapse(&after, 1, 1), [0, 4, 3]);
-    // Neuron 3 reads what neurons 2, 1 and 0 sent it through their synapses 0, 1 and 2, with
+    assert_eq!(edge(&before, 0, 0), [0, 1, 0]);
+    assert_eq!(edge(&after, 0, 0), [0, 4, 4]);
+    assert_eq!(edge(&after, 0, 2), [0, 6, 4]);
+    assert_eq!(edge(&after, 1, 1), [0, 4, 3]);
+    // Node 3 reads what nodes 2, 1 and 0 sent it through their edges 0, 1 and 2, with
     // the weights they had before each tick: 1, 2, 3 at first.
     let read = |bytes: &[u8], node: usize| -> i32 {
         let at = HEADER + node * NODE_BYTES + 1;
         i32::from_le_bytes(bytes[at..at + 4].try_into().expect("4 bytes"))
     };
-    // Sent in ticks 0..4 and read by the end of tick 4: neurons 0 and 2 fire in ticks 0 and 2
-    // (weights 3, 4 and 1, 2), neuron 1 in ticks 1 and 3 (weights 2, 3).
+    // Sent in ticks 0..4 and read by the end of tick 4: nodes 0 and 2 fire in ticks 0 and 2
+    // (weights 3, 4 and 1, 2), node 1 in ticks 1 and 3 (weights 2, 3).
     assert_eq!(read(&after, 3), (3 + 4) + (1 + 2) + (2 + 3));
 
     for (tier, file, options) in [
@@ -6329,7 +6311,7 @@ fn synapses_change_themselves_the_same_in_every_tier() {
     }
 }
 
-/// Budgets that put a [`HOP_MODEL`] graph of 8 neurons of one synapse each (a space of one
+/// Budgets that put a [`HOP_MODEL`] graph of 8 nodes of one edge each (a space of one
 /// dimension) into each tier, whole (chunks of 4 nodes in the `ram` and `file` tiers) and as two
 /// halves run together (chunks of 2): 148 GPU bytes for a chunk of 4 of the whole, 114 for one
 /// of 2 of a half; 300 bytes of RAM for a chunk of 4 in the file tier, 150 for one of 2. The
@@ -6349,10 +6331,10 @@ const HOP_TIERS: [Tier; 3] = [
     },
 ];
 
-/// A synapse that returns another destination leads there from the next tick on: it sends
+/// An edge that returns another destination leads there from the next tick on: it sends
 /// with the destination it had when the tick began. The same bytes in every tier.
 #[test]
-fn a_synapse_moves_itself() {
+fn a_edge_moves_itself() {
     let dir = tempfile::tempdir().expect("tempdir");
     let out = dir.path().join("hop.bin");
     let path = path_str(&out);
@@ -6377,8 +6359,8 @@ fn a_synapse_moves_itself() {
         let (nodes, edge_bytes) = (8, 8);
         let edge_offset = HEADER + nodes * NODE_BYTES;
         let inbox_offset = edge_offset + nodes * edge_bytes;
-        // Neuron 0's synapse moved once: its entry left a hole in the list of neuron 1, and a
-        // new one of 14 bytes ends the list of neuron 2.
+        // Node 0's edge moved once: its entry left a hole in the list of node 1, and a
+        // new one of 14 bytes ends the list of node 2.
         assert_eq!(
             bytes.len(),
             inbox_offset + nodes * 4 + whole_targets_bytes(nodes, 1, edge_bytes) + 14,
@@ -6387,20 +6369,20 @@ fn a_synapse_moves_itself() {
         let lists = lists_of(&bytes);
         assert!(
             by_source(&lists) == inverted_edges(&[&bytes]),
-            "{case}: the lists aren't the synapses by destination"
+            "{case}: the lists aren't the edges by destination"
         );
-        assert_eq!(lists[2], [(1, 0), (0, 0)], "{case}: the list of neuron 2");
+        assert_eq!(lists[2], [(1, 0), (0, 0)], "{case}: the list of node 2");
         assert_eq!(holes_of(&bytes, case), 1, "{case}: holes");
         let word = |at: usize| i32::from_le_bytes(bytes[at..at + 4].try_into().expect("4 bytes"));
         let read: Vec<i32> = (0..nodes)
             .map(|node| word(HEADER + node * NODE_BYTES + 1))
             .collect();
-        // Neuron 1 reads the sends of ticks 0, 1 and 2; neuron 2 those of ticks 3 and 4, and the
+        // Node 1 reads the sends of ticks 0, 1 and 2; node 2 those of ticks 3 and 4, and the
         // send of tick 5 waits in its inbox.
         assert_eq!(
             read,
             [0, 3, 2, 0, 0, 0, 0, 0],
-            "{case}: what each neuron read"
+            "{case}: what each node read"
         );
         let inboxes: Vec<i32> = (0..nodes)
             .map(|node| word(inbox_offset + node * 4))
@@ -6410,12 +6392,12 @@ fn a_synapse_moves_itself() {
             let at = edge_offset + node * edge_bytes + 1;
             u16::from_le_bytes(bytes[at..at + 2].try_into().expect("2 bytes"))
         };
-        assert_eq!(to(0), 2, "{case}: neuron 0's synapse moved");
+        assert_eq!(to(0), 2, "{case}: node 0's edge moved");
         for node in 1..nodes {
             assert_eq!(
                 usize::from(to(node)),
                 (node + 1) % nodes,
-                "{case}: synapse of neuron {node}"
+                "{case}: edge of node {node}"
             );
         }
         files.push(bytes);
@@ -6424,9 +6406,9 @@ fn a_synapse_moves_itself() {
     assert!(files[2] == files[0], "the file tier differs");
 }
 
-/// Budgets that put a [`NUDGE_MODEL`] graph of 8 neurons (in a space of 8 or of 1 × 8) in the
+/// Budgets that put a [`NUDGE_MODEL`] graph of 8 nodes (in a space of 8 or of 1 × 8) in the
 /// `ram` tier (chunks of 4) and in the `file` tier: 300 or 324 bytes for the chunks, and 768 for
-/// a tick's edits (2 per neuron, 48 bytes each), which the host holds in every tier.
+/// a tick's edits (2 per node, 48 bytes each), which the host holds in every tier.
 const NUDGE_RAM_TIER: [&str; 2] = ["--gpu-budget", "700"];
 const NUDGE_FILE_TIER: [&str; 4] = ["--gpu-budget", "700", "--ram-budget", "1160"];
 
@@ -6447,9 +6429,9 @@ const NUDGE_TIERS: [Tier; 3] = [
     },
 ];
 
-/// What each neuron of a graph of 8 neurons of `model` (either nudge model) adds up in 4 ticks:
-/// with [`NUDGE_ECHO_MODEL`], byte 0 of its incoming synapse as ticks 1 and 2 read it, the edits
-/// of ticks 0 and 1 (see `neurons_edit_synapses_the_same_in_every_tier`).
+/// What each node of a graph of 8 nodes of `model` (either nudge model) adds up in 4 ticks:
+/// with [`NUDGE_ECHO_MODEL`], byte 0 of its incoming edge as ticks 1 and 2 read it, the edits
+/// of ticks 0 and 1 (see `nodes_edit_edges_the_same_in_every_tier`).
 fn nudge_sums(model: &str) -> [i32; 8] {
     if model == NUDGE_ECHO_MODEL {
         [41, 41, 21, 41, 41, 41, 41, 21]
@@ -6458,12 +6440,12 @@ fn nudge_sums(model: &str) -> [i32; 8] {
     }
 }
 
-/// Neurons edit synapses of other neurons, and the edits are applied in the order of the
-/// synapse, then of the neuron that asked, the same in every tier, also where records share
+/// Nodes edit edges of other nodes, and the edits are applied in the order of the
+/// edge, then of the node that asked, the same in every tier, also where records share
 /// words (a space of two dimensions has records of 10 bytes). The next tick reads the edited
-/// synapses, also in the `gpu` tier, where they stay on the GPU between ticks.
+/// edges, also in the `gpu` tier, where they stay on the GPU between ticks.
 #[test]
-fn neurons_edit_synapses_the_same_in_every_tier() {
+fn nodes_edit_edges_the_same_in_every_tier() {
     let dir = tempfile::tempdir().expect("tempdir");
     for (label, model) in [("nudge", NUDGE_MODEL), ("echo", NUDGE_ECHO_MODEL)] {
         for (space, edge_bytes) in [("8", 8), ("1x8", 10)] {
@@ -6480,22 +6462,22 @@ fn neurons_edit_synapses_the_same_in_every_tier() {
                 assert_success_with(&output, "now at tick 4");
                 tier.assert_in(&output);
                 let stdout = text(&output.stdout);
-                // Neuron 3's second edit names a synapse that doesn't exist, in each of 4 ticks.
+                // Node 3's second edit names an edge that doesn't exist, in each of 4 ticks.
                 assert!(stdout.contains("dropped 4 edits"), "{case}:\n{stdout}");
                 let bytes = fs::read(&g).expect("read");
                 let edge_offset = HEADER + 8 * NODE_BYTES;
                 let weights: Vec<u8> = (0..8)
                     .map(|s| bytes[edge_offset + (s + 1) * edge_bytes - 5])
                     .collect();
-                // Synapse 6's editors are neurons 7 (10 + t) and 0 (20 + t), and 0 comes first;
-                // synapse 1 lost its second edit; every other one gets 20 + t last. t = 3.
+                // Edge 6's editors are nodes 7 (10 + t) and 0 (20 + t), and 0 comes first;
+                // edge 1 lost its second edit; every other one gets 20 + t last. t = 3.
                 assert_eq!(
                     weights,
                     [23, 13, 23, 23, 23, 23, 13, 23],
-                    "{case}: byte 0 of each synapse's info"
+                    "{case}: byte 0 of each edge's info"
                 );
-                // A neuron reads in tick t what its synapse sent in t - 1, which is what the
-                // edits of t - 2 left: in ticks 2 and 3, 20 + 21, or 10 + 11 from synapses 1 and
+                // A node reads in tick t what its edge sent in t - 1, which is what the
+                // edits of t - 2 left: in ticks 2 and 3, 20 + 21, or 10 + 11 from edges 1 and
                 // 6. The first tick reads the 0 of tick 0.
                 let sums: Vec<i32> = (0..8)
                     .map(|n| {
@@ -6503,7 +6485,7 @@ fn neurons_edit_synapses_the_same_in_every_tier() {
                         i32::from_le_bytes(bytes[at..at + 4].try_into().expect("4 bytes"))
                     })
                     .collect();
-                assert_eq!(sums, nudge_sums(model), "{case}: what each neuron read");
+                assert_eq!(sums, nudge_sums(model), "{case}: what each node read");
                 files.push(bytes);
             }
             assert!(
@@ -6518,7 +6500,7 @@ fn neurons_edit_synapses_the_same_in_every_tier() {
     }
 }
 
-/// Edits to synapses of another shard reach it at the barrier: the two parts together give the
+/// Edits to edges of another shard reach it at the barrier: the two parts together give the
 /// whole network in every tier, whether they stay on the GPU from one tick to the next, are
 /// streamed through it from RAM, or stay in their files.
 #[test]
@@ -6552,7 +6534,7 @@ fn shards_that_edit_give_the_whole_network() {
                 i32::from_le_bytes(bytes[at..at + 4].try_into().expect("4 bytes"))
             })
             .collect();
-        assert_eq!(sums, nudge_sums(model), "{label}: what each neuron read");
+        assert_eq!(sums, nudge_sums(model), "{label}: what each node read");
         for tier in &NUDGE_TIERS {
             for (part, bytes) in parts.iter().zip(&created) {
                 fs::write(part, bytes).expect("write");
@@ -6600,10 +6582,10 @@ fn fill_edge_info(
     }
 }
 
-/// A run whose synapses don't change writes no edge record, in any tier: every byte of the edge
+/// A run whose edges don't change writes no edge record, in any tier: every byte of the edge
 /// section stays as it was, and the run says it wrote none.
 #[test]
-fn a_tick_that_changes_no_synapse_writes_no_edge() {
+fn a_tick_that_changes_no_edge_writes_none() {
     let dir = tempfile::tempdir().expect("tempdir");
     let g = dir.path().join("g.bin");
     let mut before = create_graph(&g);
@@ -6619,7 +6601,7 @@ fn a_tick_that_changes_no_synapse_writes_no_edge() {
         let output = spikke(&tier.args(&[path_str(&g), "--ticks", "2"]), &[]);
         tier.assert_in(&output);
         let tier = tier.name;
-        assert_success_with(&output, "processed, 0 synapse record(s) written");
+        assert_success_with(&output, "processed, 0 edge record(s) written");
         let after = fs::read(&g).expect("read");
         assert!(
             after[EDGE_OFFSET..INBOX_OFFSET] == before[EDGE_OFFSET..INBOX_OFFSET],
@@ -6629,14 +6611,14 @@ fn a_tick_that_changes_no_synapse_writes_no_edge() {
     }
 }
 
-/// Of synapses that run every tick, only the record of the one that changed is written, once,
+/// Of edges that run every tick, only the record of the one that changed is written, once,
 /// in the tick it moved in: every other keeps the bytes it had in the file.
 #[test]
-fn only_changed_synapses_are_written() {
+fn only_changed_edges_are_written() {
     let dir = tempfile::tempdir().expect("tempdir");
     let g = dir.path().join("hop.bin");
     let path = path_str(&g);
-    // A line of 1000 neurons, one synapse each: a record is the version, one coordinate and the
+    // A line of 1000 nodes, one edge each: a record is the version, one coordinate and the
     // 5 info bytes.
     let (nodes, edge_bytes) = (1000, 8);
     assert_success_with(
@@ -6660,9 +6642,9 @@ fn only_changed_synapses_are_written() {
         );
         tier.assert_in(&output);
         let tier = tier.name;
-        assert_success_with(&output, "processed, 1 synapse record(s) written");
+        assert_success_with(&output, "processed, 1 edge record(s) written");
         let after = fs::read(&g).expect("read");
-        assert_eq!(to(&after, 0), 2, "{tier}: neuron 0's synapse moved");
+        assert_eq!(to(&after, 0), 2, "{tier}: node 0's edge moved");
         let record = |bytes: &[u8], node: usize| {
             let at = edge_offset + node * edge_bytes;
             bytes[at..at + edge_bytes].to_vec()
@@ -6671,14 +6653,14 @@ fn only_changed_synapses_are_written() {
             assert_eq!(
                 record(&after, node),
                 record(&before, node),
-                "{tier}: synapse of neuron {node}"
+                "{tier}: edge of node {node}"
             );
         }
     }
 }
 
-/// The file tier writes the synapses that changed in each tick: a run of 6 ticks one at a time
-/// gives the file one run of 6 gives, and so does the gpu tier, which writes each synapse that
+/// The file tier writes the edges that changed in each tick: a run of 6 ticks one at a time
+/// gives the file one run of 6 gives, and so does the gpu tier, which writes each edge that
 /// changed once.
 #[test]
 fn ticks_in_pieces_write_what_one_run_writes() {
@@ -6696,7 +6678,7 @@ fn ticks_in_pieces_write_what_one_run_writes() {
     };
     let (pieces, in_gpu) = (copy("pieces.bin"), copy("gpu.bin"));
     let hebb = ["--model", HEBB_MODEL];
-    // The synapses of a neuron change in the ticks it fires in: of each row of 7 neurons, the 4
+    // The edges of a node change in the ticks it fires in: of each row of 7 nodes, the 4
     // of an even coordinate 0 in even ticks, the other 3 in odd ones.
     let changed_in = |tick: usize| {
         if tick.is_multiple_of(2) {
@@ -6709,18 +6691,18 @@ fn ticks_in_pieces_write_what_one_run_writes() {
     let output = spikke(&run, &[]);
     assert_success_with(&output, "tier: file");
     let written: usize = (0..6).map(changed_in).sum();
-    assert_success_with(&output, &format!("processed, {written} synapse record(s)"));
+    assert_success_with(&output, &format!("processed, {written} edge record(s)"));
     for tick in 0..6 {
         let run = [&[&pieces[..], "--ticks", "1"][..], &hebb, &FILE_TIER].concat();
         let output = spikke(&run, &[]);
         assert_success_with(&output, "tier: file");
         let written = changed_in(tick);
-        assert_success_with(&output, &format!("processed, {written} synapse record(s)"));
+        assert_success_with(&output, &format!("processed, {written} edge record(s)"));
     }
     let run = [&[&in_gpu[..], "--ticks", "6"][..], &hebb].concat();
     let output = spikke(&run, &[]);
     assert_success_with(&output, "tier: gpu");
-    assert_success_with(&output, "processed, 3003 synapse record(s)");
+    assert_success_with(&output, "processed, 3003 edge record(s)");
     let expected = fs::read(&whole).expect("read");
     assert_eq!(expected[80..88], 6u64.to_le_bytes(), "tick count");
     assert!(
@@ -6819,7 +6801,7 @@ fn a_last_chunk_smaller_than_the_others_in_every_tier() {
 
 /// A space of one node can't be streamed: a chunk is at least one node, and a network that is one
 /// chunk is never streamed through the GPU, so it is planned into the `gpu` tier whatever the
-/// budgets. Created and run 2 ticks of [`STILL_MODEL`] (its one synapse leads to itself) with
+/// budgets. Created and run 2 ticks of [`STILL_MODEL`] (its one edge leads to itself) with
 /// the budgets of each tier, it prints `tier: gpu` every time and gives the same bytes; a RAM
 /// budget too small for the node is refused and writes nothing.
 #[test]
@@ -6835,7 +6817,7 @@ fn a_space_of_one_node_is_planned_in_the_gpu_tier_whatever_the_budgets() {
         assert_success_with(&output, "now at tick 2");
         TIERS[0].assert_in(&output);
         let file = fs::read(&g).expect("read");
-        // The synapse leads to position 0, the node itself: its record is all zeros.
+        // The edge leads to position 0, the node itself: its record is all zeros.
         assert_ticks(&file, 1, 1, 2, tier.name);
         files.push(file);
     }
@@ -6857,7 +6839,7 @@ fn a_space_of_one_node_is_planned_in_the_gpu_tier_whatever_the_budgets() {
     assert_failure_with(
         &output,
         &format!(
-            "the synapseTarget section, room for it to double and what a barrier holds of it, kept \
+            "the edgeTarget section, room for it to double and what a barrier holds of it, kept \
              for the run, and one node need {section} + {} bytes of host memory, more than the \
              RAM budget of {too_little}",
             3 * record_bytes
@@ -6899,7 +6881,7 @@ fn zero_ticks_are_refused_and_change_nothing() {
     }
 }
 
-/// Five ticks of [`HEBB_MODEL`], whose synapses change in every tick, in one run and in two (2,
+/// Five ticks of [`HEBB_MODEL`], whose edges change in every tick, in one run and in two (2,
 /// then 3) give the same file, in every tier, and the same in all three.
 #[test]
 fn a_run_in_pieces_equals_one_run_in_every_tier() {
@@ -6943,11 +6925,11 @@ fn a_run_in_pieces_equals_one_run_in_every_tier() {
 }
 
 /// [`NUDGE_MOVE_MODEL`] in a space of 1 × 8 (edge records of 10 bytes, so neighbours share
-/// words): every synapse changes its own info in every tick, while even neurons move synapses of
+/// words): every edge changes its own info in every tick, while even nodes move edges of
 /// the other half of the network, some to lead into the other half, and overwrite the info of
-/// their neighbours' synapses. Four ticks, whole and as two parts run together, in every tier
+/// their neighbours' edges. Four ticks, whole and as two parts run together, in every tier
 /// (whole in the `ram` tier in chunks of 4 nodes, the parts in chunks of 2), give the model's
-/// closed form in every record, the lists of its synapses by destination, and one digest.
+/// closed form in every record, the lists of its edges by destination, and one digest.
 #[test]
 fn edits_that_move_and_share_words_in_every_tier() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -6981,11 +6963,11 @@ fn edits_that_move_and_share_words_in_every_tier() {
         tier.assert_in(&output);
         assert!(
             !text(&output.stdout).contains("dropped"),
-            "{}: every edit names a synapse",
+            "{}: every edit names an edge",
             tier.name
         );
         let bytes = fs::read(&whole[0]).expect("read");
-        // The four synapses moved in tick 0 left a hole each and were appended at the end of the
+        // The four edges moved in tick 0 left a hole each and were appended at the end of the
         // lists: an entry of 16 bytes each. They stay where they are from then on.
         assert_eq!(
             bytes.len(),
@@ -6994,8 +6976,8 @@ fn edits_that_move_and_share_words_in_every_tier() {
             tier.name
         );
         for m in 0..nodes {
-            let case = format!("{} neuron {m}", tier.name);
-            // Tick 0 sent 1 to every neuron; ticks 1 and 2 sent 2 to every even one.
+            let case = format!("{} node {m}", tier.name);
+            // Tick 0 sent 1 to every node; ticks 1 and 2 sent 2 to every even one.
             let (read, waiting) = if m % 2 == 0 { (5, 2) } else { (1, 0) };
             let record = &bytes[HEADER + m * NODE_BYTES..][..NODE_BYTES];
             let mut expected = [0u8; NODE_BYTES];
@@ -7006,7 +6988,7 @@ fn edits_that_move_and_share_words_in_every_tier() {
                 waiting,
                 "inbox of {case}"
             );
-            // The version, coordinates 0 and 1 of where the synapse leads, and its 5 info bytes:
+            // The version, coordinates 0 and 1 of where the edge leads, and its 5 info bytes:
             // moved two on with its own tick count, or one on with its neighbour's edit of tick 3.
             let (to, info) = if m % 2 == 0 {
                 ((m + 2) % nodes, [0, 4])
@@ -7017,8 +6999,8 @@ fn edits_that_move_and_share_words_in_every_tier() {
             expected.extend((to as u16).to_le_bytes());
             expected.extend(info);
             expected.extend([0, 0, 0]);
-            let synapse = &bytes[edge_offset + m * edge_bytes..][..edge_bytes];
-            assert_eq!(synapse, expected, "synapse of {case}");
+            let edge = &bytes[edge_offset + m * edge_bytes..][..edge_bytes];
+            assert_eq!(edge, expected, "edge of {case}");
         }
         let of_whole = spikke(&[&["digest"][..], &together(&whole, &[])].concat(), &[]);
         assert_success_with(&of_whole, "at tick 4: ");
@@ -7046,7 +7028,7 @@ fn edits_that_move_and_share_words_in_every_tier() {
     assert_eq!(digests[2], digests[0], "the file tier differs");
 }
 
-/// Creates a network of 8 neurons of one synapse each with `model`, whole and as its two halves
+/// Creates a network of 8 nodes of one edge each with `model`, whole and as its two halves
 /// (network `5e`), in `dir` with names that start with `label`; returns the whole and the halves.
 fn create_halves(dir: &Path, model: &str, label: &str) -> (String, Vec<String>) {
     let name = |file: &str| path_str(&dir.join(format!("{label}-{file}"))).to_string();
@@ -7071,20 +7053,20 @@ fn digest_of(files: &[String]) -> String {
     text(&output.stdout)
 }
 
-/// Synapses that move leave the list of the neuron they led to and join the end of the list of
+/// Edges that move leave the list of the node they led to and join the end of the list of
 /// the one they lead to, at the barrier of the tick they moved in, in every tier: in
-/// [`HOP_MODEL`] neuron 0's synapse moves itself in tick 2, and in [`NUDGE_MOVE_MODEL`] neurons
-/// move synapses of the other half of the network in tick 0, then ask for the same destination
-/// in every tick after. After 1, 2 and 5 ticks every list of the whole network is the synapses
-/// that lead to its neuron, and the section holds those lists, a hole of zeros for each move and
+/// [`HOP_MODEL`] node 0's edge moves itself in tick 2, and in [`NUDGE_MOVE_MODEL`] nodes
+/// move edges of the other half of the network in tick 0, then ask for the same destination
+/// in every tick after. After 1, 2 and 5 ticks every list of the whole network is the edges
+/// that lead to its node, and the section holds those lists, a hole of zeros for each move and
 /// the free pointer at its end. The two halves run together have the whole network's lists, so
-/// a synapse moved by a neuron of the other half left one half's list and joined the other's,
+/// an edge moved by a node of the other half left one half's list and joined the other's,
 /// and the same digest.
 #[test]
 fn lists_are_the_inverted_edges_after_every_tick() {
     let dir = tempfile::tempdir().expect("tempdir");
     // The moves after 1, 2 and 5 ticks: an entry of 14 bytes each (one coordinate) in the whole
-    // network, and those of the synapses that end in a half in it.
+    // network, and those of the edges that end in a half in it.
     let cases: [(&str, &str, &[Tier; 3], [usize; 3]); 2] = [
         ("hop", HOP_MODEL, &HOP_TIERS, [0, 0, 1]),
         ("nudge_move", NUDGE_MOVE_MODEL, &NUDGE_TIERS, [4, 4, 4]),
@@ -7110,7 +7092,7 @@ fn lists_are_the_inverted_edges_after_every_tick() {
                 let lists = lists_of(&bytes);
                 assert!(
                     by_source(&lists) == inverted_edges(&[&bytes]),
-                    "{case}: the lists aren't the synapses by destination"
+                    "{case}: the lists aren't the edges by destination"
                 );
                 assert_eq!(holes_of(&bytes, &case), moves, "{case}: holes");
                 assert_eq!(
@@ -7142,7 +7124,7 @@ fn lists_are_the_inverted_edges_after_every_tick() {
                 let refs: Vec<&[u8]> = parts.iter().map(Vec::as_slice).collect();
                 assert!(
                     by_source(&joined) == inverted_edges(&refs),
-                    "{case}: the halves' lists aren't their synapses by destination"
+                    "{case}: the halves' lists aren't their edges by destination"
                 );
                 assert_eq!(digest_of(&two), digest_of(&one), "{case}: digests");
             }
@@ -7150,16 +7132,16 @@ fn lists_are_the_inverted_edges_after_every_tick() {
     }
 }
 
-/// A half of a network run alone moves only its own synapses, as it applies only the edits of
-/// its own synapses: in each tier, [`NUDGE_MOVE_MODEL`]'s half `1/2` run alone for 1 tick, whose
-/// neurons ask to move synapses of the other half only, keeps the lists `create` wrote byte for
-/// byte, though one of those moves would have joined the list of its neuron 4; and
-/// [`HOP_MODEL`]'s half `0/2` run alone for 5 ticks moves its neuron 0's synapse from the list of
-/// neuron 1 to that of neuron 2, while the synapse of neuron 7, of the other half, stays in the
-/// list of neuron 0.
+/// A half of a network run alone moves only its own edges, as it applies only the edits of
+/// its own edges: in each tier, [`NUDGE_MOVE_MODEL`]'s half `1/2` run alone for 1 tick, whose
+/// nodes ask to move edges of the other half only, keeps the lists `create` wrote byte for
+/// byte, though one of those moves would have joined the list of its node 4; and
+/// [`HOP_MODEL`]'s half `0/2` run alone for 5 ticks moves its node 0's edge from the list of
+/// node 1 to that of node 2, while the edge of node 7, of the other half, stays in the
+/// list of node 0.
 #[test]
-fn a_shard_run_alone_moves_only_its_own_synapses() {
-    // Budgets that put a half (4 neurons) of each model into each tier: chunks of 2 nodes.
+fn a_shard_run_alone_moves_only_its_own_edges() {
+    // Budgets that put a half (4 nodes) of each model into each tier: chunks of 2 nodes.
     const NUDGE_HALF_TIERS: [Tier; 3] = [
         Tier {
             name: "gpu",
@@ -7219,7 +7201,7 @@ fn a_shard_run_alone_moves_only_its_own_synapses() {
         assert_success_with(&output, "now at tick 5");
         tier.assert_in(&output);
         let bytes = fs::read(&half[0]).expect("read");
-        // Neuron n's synapse leads to n + 1, but neuron 0's to 2 from tick 2 on; neuron 7's is of
+        // Node n's edge leads to n + 1, but node 0's to 2 from tick 2 on; node 7's is of
         // the other half.
         assert_eq!(
             lists_of(&bytes),
@@ -7238,8 +7220,8 @@ fn a_shard_run_alone_moves_only_its_own_synapses() {
 }
 
 /// The budgets of [`TIERS`] for a `SPACE` network of [`GROW_MODEL`], whole or its three parts
-/// together, with room in the `file` tier's RAM budget for a tick's synapses to add on top (1001
-/// neurons ask for one of 56 bytes each: `CONNECT_HOST_BYTES` in `src/domain/plan/`), which the
+/// together, with room in the `file` tier's RAM budget for a tick's edges to add on top (1001
+/// nodes ask for one of 56 bytes each: `CONNECT_HOST_BYTES` in `src/domain/plan/`), which the
 /// file tier holds whole: 16 KiB and those, less than the records and the inboxes.
 const GROW_SPACE_TIERS: [Tier; 3] = [
     Tier {
@@ -7257,19 +7239,19 @@ const GROW_SPACE_TIERS: [Tier; 3] = [
 ];
 
 /// A run whose incoming lists outgrow the room it planned for them (as much again as the section)
-/// stops cleanly, in every tier: [`GROW_MODEL`] adds a synapse to every neuron of `SPACE` in every
+/// stops cleanly, in every tier: [`GROW_MODEL`] adds an edge to every node of `SPACE` in every
 /// tick, an entry of 18 bytes each, so its 62 070-byte section grows by 18 018 bytes a tick and
 /// outgrows its room in the fourth (a compaction takes nothing back: there are no holes). A run
 /// asked for 6 ticks ends after that tick with the error that says so, the file whole at tick 4
 /// and complete: byte for byte that of runs of one tick that reached tick 4 (its last tick may
-/// outgrow the room, since no tick reads the lists after it), with every list the 3 synapses that
-/// lead to its neuron and the 4 it gained, and no hole. A second run plans for the lists as they
+/// outgrow the room, since no tick reads the lists after it), with every list the 3 edges that
+/// lead to its node and the 4 it gained, and no hole. A second run plans for the lists as they
 /// are and goes on to tick 6, the file then that of six runs of one tick. The three parts of the
 /// network run together all stop at tick 4 with the same error, and with the whole's digest there
 /// and after a second run.
 #[test]
 fn a_run_stops_cleanly_when_its_lists_outgrow_their_room() {
-    const OUTGROWN: &str = "the incoming lists (synapseTarget) grew past the room this run \
+    const OUTGROWN: &str = "the incoming lists (edgeTarget) grew past the room this run \
                             planned for them at tick 4: run again to go on; the next run plans \
                             for the lists as they are";
     let dir = tempfile::tempdir().expect("tempdir");
@@ -7293,13 +7275,13 @@ fn a_run_stops_cleanly_when_its_lists_outgrow_their_room() {
         let lists = lists_of(&bytes);
         assert!(
             by_source(&without_connects(&lists)) == inverted_edges(&[&bytes]),
-            "{case}: the lists without the connects aren't the synapses by destination"
+            "{case}: the lists without the connects aren't the edges by destination"
         );
         assert!(
             lists.iter().all(|list| list.len() == 3 + 4),
-            "{case}: a list isn't 3 synapses and 4 connects"
+            "{case}: a list isn't 3 edges and 4 connects"
         );
-        assert_eq!(holes_of(&bytes, case), 0, "{case}: no synapse moved");
+        assert_eq!(holes_of(&bytes, case), 0, "{case}: no edge moved");
         assert_eq!(
             targets_len(&bytes),
             SPACE_TARGETS_BYTES + 4 * SPACE_NODES * 18,
@@ -7356,8 +7338,8 @@ fn a_run_stops_cleanly_when_its_lists_outgrow_their_room() {
     }
 }
 
-/// Appends `holes` holes of zeros to the `synapseTarget` section of the graph file at `path` (as
-/// a synapse that moved leaves in it), with the free pointer and the header's length of the
+/// Appends `holes` holes of zeros to the `edgeTarget` section of the graph file at `path` (as
+/// an edge that moved leaves in it), with the free pointer and the header's length of the
 /// section at its new end: the same lists, in a longer section.
 fn add_holes(path: &str, holes: usize) {
     let mut bytes = fs::read(path).expect("read");
@@ -7402,7 +7384,7 @@ fn a_view_that_outgrows_its_room_stops_the_run_cleanly() {
     // The chunk a view error names, after checking the rest of it against the chunk's size.
     let outgrown_chunk = |output: &Output, case: &str| -> u64 {
         let stderr = text(&output.stderr);
-        let prefix = "the incoming lists (synapseTarget) of nodes 0..";
+        let prefix = "the incoming lists (edgeTarget) of nodes 0..";
         let Some((_, rest)) = stderr.split_once(prefix) else {
             panic!("{case}: no view outgrew its room:\n{stderr}");
         };
@@ -7441,7 +7423,7 @@ fn a_view_that_outgrows_its_room_stops_the_run_cleanly() {
         let lists = lists_of(&bytes);
         assert!(
             lists.iter().all(|list| list.len() == 3 + 4),
-            "{case}: a list isn't 3 synapses and 4 connects"
+            "{case}: a list isn't 3 edges and 4 connects"
         );
         assert_eq!(holes_of(&bytes, case), 3 * SPACE_NODES, "{case}: the holes");
 
@@ -7504,14 +7486,14 @@ fn create_drift(dir: &Path) -> String {
     out
 }
 
-/// [`DRIFT_MODEL`] moves every synapse of `SPACE` in every tick, so each tick leaves a hole of 18
-/// bytes for each of its 3003 synapses and appends it again. Before the lists were compacted, a
+/// [`DRIFT_MODEL`] moves every edge of `SPACE` in every tick, so each tick leaves a hole of 18
+/// bytes for each of its 3003 edges and appends it again. Before the lists were compacted, a
 /// run outgrew its room (as much again as the 62 070-byte section) in the second tick; now a
 /// barrier whose holes outweigh the entries in use compacts the heap: the holes equal them after
 /// every odd tick and are taken back after every even one. A run of 12 ticks doesn't stop, in
-/// every tier: its lists are the synapses by destination, with no hole, in a section as long as
+/// every tier: its lists are the edges by destination, with no hole, in a section as long as
 /// it was created. The same network in 12 runs of one tick ends with the same file, and after
-/// each the lists are the synapses by destination, the holes those of the rule, and the section
+/// each the lists are the edges by destination, the holes those of the rule, and the section
 /// shorter than twice its length after `create`. The three tiers give the same bytes.
 #[test]
 fn a_model_that_keeps_moving_runs_without_stopping() {
@@ -7532,7 +7514,7 @@ fn a_model_that_keeps_moving_runs_without_stopping() {
         let bytes = fs::read(&one[0]).expect("read");
         assert!(
             by_source(&lists_of(&bytes)) == inverted_edges(&[&bytes]),
-            "{case}: the lists aren't the synapses by destination"
+            "{case}: the lists aren't the edges by destination"
         );
         assert_eq!(
             holes_of(&bytes, case),
@@ -7553,7 +7535,7 @@ fn a_model_that_keeps_moving_runs_without_stopping() {
             let step = fs::read(&steps[0]).expect("read");
             assert!(
                 by_source(&lists_of(&step)) == inverted_edges(&[&step]),
-                "{case}: the lists aren't the synapses by destination at tick {tick}"
+                "{case}: the lists aren't the edges by destination at tick {tick}"
             );
             let holes = if tick % 2 == 1 { SPACE_NODES * 3 } else { 0 };
             assert_eq!(holes_of(&step, case), holes, "{case}: holes at tick {tick}");
@@ -7575,7 +7557,7 @@ fn a_model_that_keeps_moving_runs_without_stopping() {
 
 /// The `SPACE` network of [`DRIFT_MODEL`] whole and as its three parts run together, a tick at a
 /// time for 6 ticks, in every tier: each file counts its own holes and compacts its own heap (each
-/// part's synapses all move, and as many join its lists as leave them, so every file has a hole
+/// part's edges all move, and as many join its lists as leave them, so every file has a hole
 /// for each of its entries after an odd tick and none after an even one). After every tick the
 /// digest of the parts is the whole's, and their lists, put together, are the whole's.
 #[test]
@@ -7624,7 +7606,7 @@ fn parts_compact_on_their_own_and_keep_the_lists_of_the_whole() {
 /// tier (in the `file` tier after the first of the tick's 17 chunks): the `SPACE` network of
 /// [`DRIFT_MODEL`], run to tick 1 (a hole for each of its 3003 entries), then asked for 3 ticks
 /// with a Ctrl-C in the first, whose barrier compacts the heap. The file is complete, opens, holds
-/// at tick 2 the synapses by destination with no hole, its section as long as when it was created
+/// at tick 2 the edges by destination with no hole, its section as long as when it was created
 /// in the header and in the file's length, and is byte for byte, digest too, that of a run of one
 /// tick from tick 1.
 #[test]
@@ -7670,7 +7652,7 @@ fn ctrl_c_in_the_tick_that_compacts_leaves_the_file_whole() {
         assert_eq!(sections_end(&bytes), INBOX_END, "{case}: the file's length");
         assert!(
             by_source(&lists_of(&bytes)) == inverted_edges(&[&bytes]),
-            "{case}: the lists aren't the synapses by destination"
+            "{case}: the lists aren't the edges by destination"
         );
         assert_eq!(holes_of(&bytes, case), 0, "{case}: holes");
         let reference = copies(&at_one, &format!("reference.{case}"));
@@ -7693,13 +7675,13 @@ fn ctrl_c_in_the_tick_that_compacts_leaves_the_file_whole() {
     }
 }
 
-/// Part 0 of 2 of a [`NUDGE_MODEL`] network of 8 neurons, run alone for 4 ticks: the edits its
-/// neurons ask for of synapses of the other part are dropped and not counted, only neuron 3's
-/// edit of a synapse that doesn't exist is (once a tick), and its own synapses get its own
-/// neurons' edits; the same bytes in every tier.
+/// Part 0 of 2 of a [`NUDGE_MODEL`] network of 8 nodes, run alone for 4 ticks: the edits its
+/// nodes ask for of edges of the other part are dropped and not counted, only node 3's
+/// edit of an edge that doesn't exist is (once a tick), and its own edges get its own
+/// nodes' edits; the same bytes in every tier.
 #[test]
 fn a_shard_run_alone_drops_edits_to_other_shards() {
-    // Budgets that put the part (4 neurons, edits of 2 a neuron) into each tier.
+    // Budgets that put the part (4 nodes, edits of 2 a node) into each tier.
     const PART_TIERS: [Tier; 3] = [
         Tier {
             name: "gpu",
@@ -7743,20 +7725,20 @@ fn a_shard_run_alone_drops_edits_to_other_shards() {
             tier.name,
             text(&output.stderr)
         );
-        // Neurons 0..4 ask for 8 edits a tick: 3 of synapses of neurons 4..8, and neuron 3's
-        // second names a synapse that doesn't exist. Only that one is counted.
-        assert_success_with(&output, "dropped 4 edits to synapses that don't exist");
+        // Nodes 0..4 ask for 8 edits a tick: 3 of edges of nodes 4..8, and node 3's
+        // second names an edge that doesn't exist. Only that one is counted.
+        assert_success_with(&output, "dropped 4 edits to edges that don't exist");
         let bytes = fs::read(&part[0]).expect("read");
         let weights: Vec<u8> = (0..4)
             .map(|s| bytes[edge_offset + (s + 1) * 8 - 5])
             .collect();
-        // Synapse 0's editors are neurons 1 (10 + t) and 2 (20 + t), synapse 1's neuron 2 (its
-        // second, of neuron 3, was dropped), synapse 2's neuron 3 (its second, of neuron 4, is
-        // in the other part) and synapse 3's neurons 4 and 5, of the other part. t = 3.
+        // Edge 0's editors are nodes 1 (10 + t) and 2 (20 + t), edge 1's node 2 (its
+        // second, of node 3, was dropped), edge 2's node 3 (its second, of node 4, is
+        // in the other part) and edge 3's nodes 4 and 5, of the other part. t = 3.
         assert_eq!(
             weights,
             [23, 13, 13, 0],
-            "{}: byte 0 of each synapse's info",
+            "{}: byte 0 of each edge's info",
             tier.name
         );
         files.push(bytes);
@@ -7766,7 +7748,7 @@ fn a_shard_run_alone_drops_edits_to_other_shards() {
 }
 
 /// A file run 2 ticks in the `file` tier, then 2 in the `gpu` tier, then 2 in the `ram` tier
-/// gives the file one run of 6 ticks gives, with [`HEBB_MODEL`], whose synapses change in every
+/// gives the file one run of 6 ticks gives, with [`HEBB_MODEL`], whose edges change in every
 /// tick.
 #[test]
 fn a_file_moves_between_tiers_between_runs() {
@@ -7793,18 +7775,18 @@ fn a_file_moves_between_tiers_between_runs() {
     );
 }
 
-/// A model whose neurons add a synapse in every tick (`connect`), with a closed form: see the
+/// A model whose nodes add an edge in every tick (`connect`), with a closed form: see the
 /// file.
 const GROW_MODEL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/models/grow.wesl");
 
-/// The index of an entry `connect` added to a list: a synapse that isn't one of its source's edges
-/// (`NO_INDEX` in `src/domain/synapse_target/`).
+/// The index of an entry `connect` added to a list: an edge its source has no record for
+/// (`NO_INDEX` in `src/domain/edge_target/`).
 const NO_INDEX: u32 = u32::MAX;
 
 /// Budgets that put an `8x8` network of [`GROW_MODEL`] with 2 edges per node into each tier, whole
 /// or its three parts together: the whole in chunks of 16 nodes in the `ram` tier and of 8 in the
 /// `file` tier, each of the parts together in chunks of 3 and 2. The `file` tier's RAM budget is
-/// 900 bytes for the chunks and 64 × 56 = 3584 for what a barrier holds of a tick's synapses to add
+/// 900 bytes for the chunks and 64 × 56 = 3584 for what a barrier holds of a tick's edges to add
 /// (`CONNECT_HOST_BYTES` in `src/domain/plan/`), which a run plans for whole.
 const GROW_TIERS: [Tier; 3] = [
     Tier {
@@ -7823,7 +7805,7 @@ const GROW_TIERS: [Tier; 3] = [
 
 /// [`GROW_TIERS`] for the part `0/3` of that network (21 nodes) alone: chunks of 8 nodes in the
 /// `ram` and `file` tiers, the `file` tier's RAM budget 900 bytes for the chunks and
-/// 21 × 56 = 1176 for a tick's synapses to add.
+/// 21 × 56 = 1176 for a tick's edges to add.
 const GROW_PART_TIERS: [Tier; 3] = [
     Tier {
         name: "gpu",
@@ -7841,7 +7823,7 @@ const GROW_PART_TIERS: [Tier; 3] = [
 
 /// The beginning of the error of a run that the lists stopped (`run::outgrown`), up to its tick.
 const OUTGREW_AT: &str =
-    "the incoming lists (synapseTarget) grew past the room this run planned for them at tick ";
+    "the incoming lists (edgeTarget) grew past the room this run planned for them at tick ";
 
 /// Runs `files` (one file, or the parts of a network together) with `options` from tick `from`
 /// until they reach tick `to`, as a user does: a run that its lists stopped because they outgrew
@@ -7890,10 +7872,10 @@ fn assert_success_with_or_failure(output: &Output, expected: &str) {
 }
 
 /// The lists [`GROW_MODEL`] gives the records `records` (indices in the space) of an `8x8`
-/// network with 2 edges per node after `ticks` ticks, when only the neurons `run` ran them (the
-/// whole network, or a part run alone, whose connects to other parts are dropped): neuron
-/// `(x, y)` starts with the two synapses of `(x - 1, y)`, then gains in tick `t` a synapse of the
-/// neuron `(x - t - 1, y)`, coordinates modulo 8, which asked for it.
+/// network with 2 edges per node after `ticks` ticks, when only the nodes `run` ran them (the
+/// whole network, or a part run alone, whose connects to other parts are dropped): node
+/// `(x, y)` starts with the two edges of `(x - 1, y)`, then gains in tick `t` an edge of the
+/// node `(x - t - 1, y)`, coordinates modulo 8, which asked for it.
 fn grow_lists(records: Range<u64>, run: &Range<u64>, ticks: u64) -> Vec<Vec<(u64, u32)>> {
     let at = |x: u64, back: u64, y: u64| y * 8 + (x + 8 - back % 8) % 8;
     let mut lists: Vec<Vec<(u64, u32)>> = Vec::new();
@@ -7912,7 +7894,7 @@ fn grow_lists(records: Range<u64>, run: &Range<u64>, ticks: u64) -> Vec<Vec<(u64
     lists
 }
 
-/// `lists` without the entries `connect` added: the synapses that are edges of their sources.
+/// `lists` without the entries `connect` added: the edges their sources have records for.
 fn without_connects(lists: &[Vec<(u64, u32)>]) -> Vec<Vec<(u64, u32)>> {
     lists
         .iter()
@@ -7951,11 +7933,11 @@ fn create_grow(dir: &Path, id: &str, shard: Option<&str>) -> String {
 }
 
 /// [`GROW_MODEL`] over an `8x8` network with 2 edges per node for 5 ticks, in every tier: every
-/// neuron gains a synapse in every tick, 64 entries of 16 bytes a tick, so the lists outgrow the
+/// node gains an edge in every tick, 64 entries of 16 bytes a tick, so the lists outgrow the
 /// room a run plans for them (as much again as the section) and the run stops cleanly and is run
-/// again. Word 0 of every neuron is `2 + 4`, the list it read in the last tick: the two synapses
+/// again. Word 0 of every node is `2 + 4`, the list it read in the last tick: the two edges
 /// it was created with and the connects of ticks 0 to 3. Every list ends with length `2 + 5`, its
-/// entries without the connects are the synapses that lead to it, and the connects are those of
+/// entries without the connects are the edges that lead to it, and the connects are those of
 /// the closed form, in the order of their ticks. The files of the three tiers are the same.
 #[test]
 fn a_model_that_connects_grows_the_same_in_every_tier() {
@@ -7983,9 +7965,9 @@ fn a_model_that_connects_grows_the_same_in_every_tier() {
         assert_eq!(lists, grow_lists(0..64, &(0..64), 5), "{case}: the lists");
         assert!(
             by_source(&without_connects(&lists)) == inverted_edges(&[&bytes]),
-            "{case}: the lists without the connects aren't the synapses by destination"
+            "{case}: the lists without the connects aren't the edges by destination"
         );
-        assert_eq!(holes_of(&bytes, case), 0, "{case}: no synapse moved");
+        assert_eq!(holes_of(&bytes, case), 0, "{case}: no edge moved");
         assert_eq!(
             targets_len(&bytes),
             8 + 8 * 64 + (2 + 5) * 64 * 16,
@@ -8000,7 +7982,7 @@ fn a_model_that_connects_grows_the_same_in_every_tier() {
     assert!(files[2] == files[0], "the file tier differs");
 }
 
-/// The three parts of an `8x8` network of [`GROW_MODEL`] (21, 21 and 22 neurons: rows of 8 cut
+/// The three parts of an `8x8` network of [`GROW_MODEL`] (21, 21 and 22 nodes: rows of 8 cut
 /// across, so some connects lead into another part) run together for 5 ticks have the lists of
 /// the whole network run for 5 ticks, and the same digest, in every tier.
 #[test]
@@ -8024,7 +8006,7 @@ fn shards_that_connect_give_the_lists_of_the_whole_network() {
         let mut joined: Vec<Vec<(u64, u32)>> = Vec::new();
         for part in &three {
             let bytes = fs::read(part).expect("read");
-            assert_eq!(holes_of(&bytes, part), 0, "{case}: no synapse moved");
+            assert_eq!(holes_of(&bytes, part), 0, "{case}: no edge moved");
             joined.extend(lists_of(&bytes));
         }
         let lists = lists_of(&fs::read(&one[0]).expect("read"));
@@ -8090,7 +8072,7 @@ fn ctrl_c_between_ticks_leaves_a_file_that_connects_whole() {
             grow_lists(0..64, &(0..64), 4),
             "{case}: the lists"
         );
-        assert_eq!(holes_of(&bytes, case), 0, "{case}: no synapse moved");
+        assert_eq!(holes_of(&bytes, case), 0, "{case}: no edge moved");
         let reference = copies(&at_three, &format!("reference.{case}"));
         let run = tier.args(&together(
             &reference,
@@ -8111,11 +8093,11 @@ fn ctrl_c_between_ticks_leaves_a_file_that_connects_whole() {
     }
 }
 
-/// Part 0 of 3 of an `8x8` network of [`GROW_MODEL`] (neurons 0 to 20) run alone for 5 ticks,
-/// in every tier: the connects its neurons ask for into the other parts are dropped, as a part
-/// run alone drops its edits of their synapses, and the others' neurons ask for none; its own go
-/// to its lists. Every list and word 0 of every neuron are those of the closed form for the
-/// neurons of the part alone, and the three tiers give the same bytes.
+/// Part 0 of 3 of an `8x8` network of [`GROW_MODEL`] (nodes 0 to 20) run alone for 5 ticks,
+/// in every tier: the connects its nodes ask for into the other parts are dropped, as a part
+/// run alone drops its edits of their edges, and the others' nodes ask for none; its own go
+/// to its lists. Every list and word 0 of every node are those of the closed form for the
+/// nodes of the part alone, and the three tiers give the same bytes.
 #[test]
 fn a_shard_run_alone_drops_connects_to_other_shards() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -8137,15 +8119,15 @@ fn a_shard_run_alone_drops_connects_to_other_shards() {
         let bytes = fs::read(&alone[0]).expect("read");
         let lists = lists_of(&bytes);
         assert_eq!(lists, grow_lists(0..21, &run, 5), "{case}: the lists");
-        // Neuron 20, (4, 2), gains the connects of neurons 19 to 16 (ticks 0 to 3), and not the
-        // one of neuron 23 (tick 4), of part 1; neuron 16, (0, 2), only those of neurons 20 and
-        // 19 (ticks 3 and 4). What neuron 20 asked for in tick 0, a synapse to neuron 21, is
+        // Node 20, (4, 2), gains the connects of nodes 19 to 16 (ticks 0 to 3), and not the
+        // one of node 23 (tick 4), of part 1; node 16, (0, 2), only those of nodes 20 and
+        // 19 (ticks 3 and 4). What node 20 asked for in tick 0, an edge to node 21, is
         // dropped.
-        assert_eq!(lists[20].len(), 2 + 4, "{case}: the list of neuron 20");
+        assert_eq!(lists[20].len(), 2 + 4, "{case}: the list of node 20");
         assert_eq!(
             lists[16][2..],
             [(20, NO_INDEX), (19, NO_INDEX)],
-            "{case}: neuron 16"
+            "{case}: node 16"
         );
         let read = grow_lists(0..21, &run, 4);
         for (node, list) in read.iter().enumerate() {
@@ -8167,8 +8149,8 @@ fn a_shard_run_alone_drops_connects_to_other_shards() {
 const MOVE_SHARD_TIERS: [Tier; 3] = EDIT_SHARD_TIERS;
 
 /// The tiers for the replicas of a [`TestRun`] of a [`GROW_MODEL`] network: those of
-/// [`SHARD_TIERS`], with room in the `file` tier's RAM budget for a tick's synapses to add on top
-/// (334 neurons ask for one of 56 bytes each: `CONNECT_HOST_BYTES` in `src/domain/plan/`), which
+/// [`SHARD_TIERS`], with room in the `file` tier's RAM budget for a tick's edges to add on top
+/// (334 nodes ask for one of 56 bytes each: `CONNECT_HOST_BYTES` in `src/domain/plan/`), which
 /// the file tier holds whole, and less than the records, the inboxes and those.
 const GROW_SHARD_TIERS: [Tier; 3] = [
     Tier {
@@ -8186,9 +8168,9 @@ const GROW_SHARD_TIERS: [Tier; 3] = [
 ];
 
 /// Replicas of networks whose lists change in their ticks agree on them, and share them: of
-/// [`NUDGE_MOVE_MODEL`], whose neurons move synapses of other shards in tick 0 (the changes of
+/// [`NUDGE_MOVE_MODEL`], whose nodes move edges of other shards in tick 0 (the changes of
 /// destination go to every shard in the batches), for 6 ticks, and of [`GROW_MODEL`], whose
-/// neurons add a synapse to a neuron of the space in every tick (each goes to the shard of its
+/// nodes add an edge to a node of the space in every tick (each goes to the shard of its
 /// target), for 3 ticks, in which each shard's lists stay inside the room a run plans for them.
 /// Shard 0 has two replicas and needs both (its `quorum: 2`), so a tick is committed only when
 /// they voted for the same lists. Every replica of the run is in the same tier, in each tier of
@@ -8292,7 +8274,7 @@ fn a_replica_with_a_fault_in_its_lists_takes_the_committed_ones() {
 }
 
 /// [`a_replica_that_was_away_computes_the_ticks_it_missed_from_the_log`] with a
-/// [`NUDGE_MOVE_MODEL`] network, whose neurons move synapses of other shards in tick 0, into the
+/// [`NUDGE_MOVE_MODEL`] network, whose nodes move edges of other shards in tick 0, into the
 /// lists of shard 0 too: `0b` computes the ticks it missed from the log, tick 0 among them, and
 /// its lists follow the changes of destination the logged batches of the other shards carry. It
 /// says it computes the ticks from tick 0 from the log, so the lists of that tick are its own,
@@ -8337,7 +8319,7 @@ fn a_replica_that_was_away_rebuilds_the_lists_from_the_log() {
         assert_ne!(
             lists_of(&late),
             lists_of(&ahead),
-            "{label}: tick 0 moved no synapse of shard 0's lists"
+            "{label}: tick 0 moved no edge of shard 0's lists"
         );
         children.push(run.start_in(tier, "0b", "30", &[], &[]));
         let outputs = finish(children);
@@ -8369,7 +8351,7 @@ fn a_replica_that_was_away_rebuilds_the_lists_from_the_log() {
     }
 }
 
-/// A [`NUDGE_MOVE_MODEL`] network, whose neurons move synapses of other shards in tick 0: `0a`,
+/// A [`NUDGE_MOVE_MODEL`] network, whose nodes move edges of other shards in tick 0: `0a`,
 /// `1a` and `2a` run 30 ticks, and everything after the header of `0b`'s file is lost, its lists
 /// too. `spikke sync` says the lists are damaged and takes them whole with a committed result,
 /// checked against the vote, and makes them follow the changes of destination of that tick's
@@ -8429,7 +8411,7 @@ fn sync_brings_the_lists_with_the_rest() {
         let sync = ["sync", &run.network[..], "--replica", &late.name];
         let synced = spikke(&sync, &[patient]);
         assert_success_with(&synced, "as 1 replica(s) of its shard voted");
-        assert_success_with(&synced, "its synapseTarget section is damaged");
+        assert_success_with(&synced, "its edgeTarget section is damaged");
         assert_success_with(&synced, "they are taken whole");
         let at = tick_of(&late.file);
         assert!((1..30).contains(&at), "{label}: synced at tick {at}");
@@ -8478,7 +8460,7 @@ fn sync_brings_the_lists_with_the_rest() {
     }
 }
 
-/// Replicas of a [`DRIFT_MODEL`] network, whose synapses all move in every tick, so every file's
+/// Replicas of a [`DRIFT_MODEL`] network, whose edges all move in every tick, so every file's
 /// lists compact at every even tick (see [`a_model_that_keeps_moving_runs_without_stopping`]),
 /// compact them the same way, at the same ticks, to the same bytes, on every path that makes a
 /// barrier: live; after taking a result; and computing missed ticks from the log. Shard 0 has
@@ -8585,9 +8567,9 @@ fn replicas_compact_the_lists_the_same_way() {
     }
 }
 
-/// Replicas whose lists outgrow the room their runs planned for them: [`GROW_MODEL`] adds a synapse
-/// to every neuron in every tick, so each shard's lists grow by an 18-byte entry for each of its
-/// neurons a tick, and outgrow the room (as much again as the section) in the fourth, at the same
+/// Replicas whose lists outgrow the room their runs planned for them: [`GROW_MODEL`] adds an edge
+/// to every node in every tick, so each shard's lists grow by an 18-byte entry for each of its
+/// nodes a tick, and outgrow the room (as much again as the section) in the fourth, at the same
 /// tick for every shard, as every replica started from a file of the same tick (none starts
 /// before all are up). So the replicas stop every replica there, as a Ctrl-C does, before any
 /// starts tick 4: the run stops at tick 4, and resumes when they are run again. Each says it
@@ -8599,7 +8581,7 @@ fn replicas_compact_the_lists_the_same_way() {
 /// in turn.
 #[test]
 fn replicas_whose_lists_outgrow_their_room_stop_and_resume() {
-    const OUTGROWN: &str = "the incoming lists (synapseTarget) grew past the room this run \
+    const OUTGROWN: &str = "the incoming lists (edgeTarget) grew past the room this run \
                             planned for them at tick 4: run again to go on; the next run plans \
                             for the lists as they are";
     let dir = tempfile::tempdir().expect("tempdir");
@@ -8699,7 +8681,7 @@ fn replicas_whose_lists_outgrow_their_room_stop_and_resume() {
     }
 }
 
-/// A model whose neurons add synapses that all lead into shard 0 of three of a `SPACE` network,
+/// A model whose nodes add edges that all lead into shard 0 of three of a `SPACE` network,
 /// with a closed form: see the file.
 const FUNNEL_MODEL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/models/funnel.wesl");
 
@@ -8718,7 +8700,7 @@ fn now_at_tick(output: &Output) -> u64 {
         .unwrap_or_else(|| panic!("no tick in:\n{stdout}\nstderr:\n{}", text(&output.stderr)))
 }
 
-/// Replicas of a [`FUNNEL_MODEL`] network, whose added synapses all lead into shard 0: only that
+/// Replicas of a [`FUNNEL_MODEL`] network, whose added edges all lead into shard 0: only that
 /// shard's lists grow (by 501 entries of 18 bytes a tick), so its replicas outgrow the room their
 /// runs planned for them (as much again as the section, or a chunk's view) at the barrier of
 /// tick 2, and those of shards 1 and 2 never do. Its replicas stop every replica (a common stop,
@@ -8747,7 +8729,7 @@ fn replicas_stop_together_when_one_shards_lists_outgrow_their_room() {
         let at = now_at_tick(&outputs[0]);
         assert!((3..=4).contains(&at), "{label}: stopped at tick {at}");
         let elsewhere = format!(
-            "the incoming lists (synapseTarget) of shard 0 grew past the room its run planned for \
+            "the incoming lists (edgeTarget) of shard 0 grew past the room its run planned for \
              them: every replica stopped at tick {at}; run again to go on"
         );
         for (output, name) in outputs.iter().zip(names) {
@@ -8800,7 +8782,7 @@ fn replicas_stop_together_when_one_shards_lists_outgrow_their_room() {
     }
 }
 
-/// A network file of `SPACE` with 3 edges per neuron in three shards, of `model`, and `more`
+/// A network file of `SPACE` with 3 edges per node in three shards, of `model`, and `more`
 /// keys after those, written as `net.yaml` in `dir`.
 fn one_process_network(dir: &Path, model: &str, more: &str) -> std::path::PathBuf {
     let network = dir.join("net.yaml");
@@ -8861,9 +8843,9 @@ fn socket_message(socket: &mut tungstenite::WebSocket<std::net::TcpStream>) -> s
 }
 
 /// A network run from its network file takes the signals a client sends over the socket into
-/// its input neurons at the next tick, refuses a signal to a neuron that isn't an input, and
-/// sends the outputs of its output neurons after every tick, in the order the file names them,
-/// in every tier. The outputs of [`TALLY_MODEL`] are what each neuron received so far, so they
+/// its input nodes at the next tick, refuses a signal to a node that isn't an input, and
+/// sends the outputs of its output nodes after every tick, in the order the file names them,
+/// in every tier. The outputs of [`TALLY_MODEL`] are what each node received so far, so they
 /// show the signals in every frame after them, however many frames the client misses.
 #[test]
 fn the_socket_takes_signals_and_sends_outputs_while_a_network_runs() {
@@ -8930,7 +8912,7 @@ fn the_socket_takes_signals_and_sends_outputs_while_a_network_runs() {
         }
         let error = error.expect("an error");
         assert!(
-            error.contains("neuron 500 is not one of the inputs"),
+            error.contains("node 500 is not one of the inputs"),
             "{error}"
         );
     }

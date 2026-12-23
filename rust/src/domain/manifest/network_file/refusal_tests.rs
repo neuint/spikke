@@ -15,7 +15,7 @@ fn error(text: &str) -> String {
 fn a_setting_that_is_wrong_names_its_line() {
     // A two-shard network on lines 1 to 3, and the setting on line 4.
     let refused = [
-        ("neuron: 5", "'neuron' is not a key"),
+        ("node: 5", "'node' is not a key"),
         ("network: 0x1f", "hex"),
         ("network: 11112222333344445", "hex"),
         ("network: +1f", "hex"),
@@ -70,27 +70,27 @@ fn a_network_no_space_can_hold_names_its_line() {
             &["at least one shard"],
         ),
         (
-            format!("{start}shards:\n  - neurons: 0\n"),
+            format!("{start}shards:\n  - nodes: 0\n"),
             "line 4",
-            &["neurons"],
+            &["nodes"],
         ),
         (
-            format!("{start}shards:\n  - neurons: 99999999999999999999999999\n"),
+            format!("{start}shards:\n  - nodes: 99999999999999999999999999\n"),
             "line 4",
-            &["neurons"],
+            &["nodes"],
         ),
         (
-            format!("{start}shards:\n  - neurons: 600\n  - neurons: 300\n"),
+            format!("{start}shards:\n  - nodes: 600\n  - nodes: 300\n"),
             "line 3",
             &["900", "1001"],
         ),
         (
-            format!("{start}shards:\n  - neurons: 18446744073709551615\n  - neurons: 2\n"),
+            format!("{start}shards:\n  - nodes: 18446744073709551615\n  - nodes: 2\n"),
             "line 3",
             &["1001"],
         ),
         (
-            format!("{start}shards:\n  - neurons: 600\n  - size: 300\n"),
+            format!("{start}shards:\n  - nodes: 600\n  - size: 300\n"),
             "line 5",
             &["'size' is not a key"],
         ),
@@ -112,7 +112,7 @@ fn a_network_no_space_can_hold_names_its_line() {
         listed.contains("line 1") && listed.contains("keys"),
         "{listed}"
     );
-    // A network whose synapses have no 64-bit index is refused as a shape is.
+    // A network whose edges have no 64-bit index is refused as a shape is.
     let huge = error("space: 65536x65536x65536x65535\nedges: 2\n");
     assert!(huge.contains("too large"), "{huge}");
 }

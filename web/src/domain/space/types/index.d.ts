@@ -7,7 +7,7 @@ export type Position = number[];
 /** Three rows, one column per dimension (at least three): `screen = matrix · (position − centre)`. */
 export type ProjectionMatrix = [number[], number[], number[]];
 
-/** For each dimension: the coordinate a neuron must have to be shown, or null for "any". */
+/** For each dimension: the coordinate a node must have to be shown, or null for "any". */
 export type Slice = (number | null)[];
 
 export type Point3 = [number, number, number];

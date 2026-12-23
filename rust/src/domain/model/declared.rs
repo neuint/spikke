@@ -5,7 +5,7 @@ use crate::domain::format::MAX_CHANNELS;
 use crate::domain::model::compile::SetupSource;
 use crate::domain::model::imports;
 
-/// The most edits of synapses a neuron may ask for in a tick: a model's largest `CHANGES`.
+/// The most edits of edges a node may ask for in a tick: a model's largest `CHANGES`.
 pub const MAX_CHANGES: u32 = 16;
 
 /// Tells one list of set-up files from another: 0 for none, otherwise a hash over the hash of
@@ -24,7 +24,7 @@ pub(super) fn setup_hash(setups: &[SetupSource]) -> u64 {
 /// The value of `const CHANNELS: u32 = N;` in a model's source. The host needs it before the
 /// shader runs, so it must be written as a plain number.
 pub(super) fn channels(source: &str) -> Result<u32, String> {
-    const HOW: &str = "a model declares its inbox values per neuron as `const CHANNELS: u32 = N;`";
+    const HOW: &str = "a model declares its inbox values per node as `const CHANNELS: u32 = N;`";
     match constant(source, "CHANNELS") {
         Some(Ok(count)) if (1..=MAX_CHANNELS).contains(&count) => Ok(count),
         Some(Ok(count)) => Err(format!(
@@ -35,11 +35,11 @@ pub(super) fn channels(source: &str) -> Result<u32, String> {
     }
 }
 
-/// The edits of synapses a neuron of the model may ask for in a tick: the value of `const
+/// The edits of edges a node of the model may ask for in a tick: the value of `const
 /// CHANGES: u32 = N;` in a source that declares `fn change`, 0 in one that doesn't.
 pub(super) fn changes(source: &str) -> Result<u32, String> {
     let how = format!(
-        "a model with `fn change` declares the edits a neuron may ask for in a tick as `const \
+        "a model with `fn change` declares the edits a node may ask for in a tick as `const \
          CHANGES: u32 = N;`, N from 1 to {MAX_CHANGES}"
     );
     let declared = constant(source, "CHANGES");
@@ -47,8 +47,8 @@ pub(super) fn changes(source: &str) -> Result<u32, String> {
         return match declared {
             None | Some(Ok(0)) => Ok(0),
             Some(_) => Err(
-                "the model declares CHANGES but no `fn change(info: NeuronInfo, output: u32, \
-                 context: NeuronContext, k: u32) -> SynapseChange`"
+                "the model declares CHANGES but no `fn change(info: NodeInfo, output: u32, \
+                 context: NodeContext, k: u32) -> EdgeChange`"
                     .to_string(),
             ),
         };
@@ -140,8 +140,8 @@ mod tests {
 
     #[test]
     fn changes_are_read_from_a_model_that_declares_change() {
-        let change = "fn change(info: NeuronInfo, output: u32, context: NeuronContext, k: u32) \
-                      -> SynapseChange {";
+        let change = "fn change(info: NodeInfo, output: u32, context: NodeContext, k: u32) \
+                      -> EdgeChange {";
         assert_eq!(changes(""), Ok(0));
         assert_eq!(changes("const CHANGES: u32 = 0u;"), Ok(0));
         assert_eq!(

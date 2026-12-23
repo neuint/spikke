@@ -1,20 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { NO_INDEX, SynapseTargets } from '../../../../model/targets';
+import { EdgeTargets, NO_INDEX } from '../../../../model/targets';
 import { targetsSteps } from '../targetsSteps';
 
-describe('the steps of the synapseTarget lab', () => {
+describe('the steps of the edgeTarget lab', () => {
   const steps = targetsSteps();
-  const lists = (targets: SynapseTargets) =>
+  const lists = (targets: EdgeTargets) =>
     [0, 1, 2, 3, 4].map(record => targets.entries(record).map(e => [e.source, e.index]));
 
-  it('appends the walkthrough of domain/synapse_target/', () => {
+  it('appends the walkthrough of domain/edge_target/', () => {
     const built = steps[6].targets;
     expect(built.used()).toBe(132);
     expect(steps[3].hot).toEqual([76, 54]);
   });
 
   it('ends every barrier where applyBarrier ends it', () => {
-    const whole = new SynapseTargets([5], 5);
+    const whole = new EdgeTargets([5], 5);
     for (const [source, to, index] of [
       [3, 0, 0],
       [1, 2, 0],

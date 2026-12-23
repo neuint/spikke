@@ -1,6 +1,6 @@
 import { Button, ButtonGroup, Checkbox, Text } from '@ds';
 import type { FC } from 'react';
-import { NEURON_INFO_BYTES_SHOWN, SYNAPSE_INFO_BYTES_SHOWN } from '../../constants';
+import { EDGE_INFO_BYTES_SHOWN, NODE_INFO_BYTES_SHOWN } from '../../constants';
 import * as styles from './ChangeControls.css';
 import type { ChangeControlsProps } from './ChangeControls.props';
 
@@ -45,39 +45,39 @@ const ByteRow: FC<ByteRowProps> = ({ title, tone, count, on, onByte, onBytes }) 
 );
 
 /**
- * Which changes glow in the space: info bytes of the neurons (green dots), of the synapses (cyan
- * lines), and synapses that lead somewhere else (yellow lines).
+ * Which changes glow in the space: info bytes of the nodes (green dots), of the edges (cyan
+ * lines), and edges that lead somewhere else (yellow lines).
  */
 export const ChangeControls: FC<ChangeControlsProps> = ({
   state,
   status,
-  onNeuronByte,
-  onSynapseByte,
-  onNeuronBytes,
-  onSynapseBytes,
+  onNodeByte,
+  onEdgeByte,
+  onNodeBytes,
+  onEdgeBytes,
   onTo,
 }) => (
   <div className={styles.controls}>
     <div className={styles.row}>
       <ByteRow
-        title="Neuron info"
+        title="Node info"
         tone="primary"
-        count={NEURON_INFO_BYTES_SHOWN}
-        on={state.neuronBytes}
-        onByte={onNeuronByte}
-        onBytes={onNeuronBytes}
+        count={NODE_INFO_BYTES_SHOWN}
+        on={state.nodeBytes}
+        onByte={onNodeByte}
+        onBytes={onNodeBytes}
       />
     </div>
     <div className={styles.row}>
       <ByteRow
-        title="Synapse info"
+        title="Edge info"
         tone="highlight"
-        count={SYNAPSE_INFO_BYTES_SHOWN}
-        on={state.synapseBytes}
-        onByte={onSynapseByte}
-        onBytes={onSynapseBytes}
+        count={EDGE_INFO_BYTES_SHOWN}
+        on={state.edgeBytes}
+        onByte={onEdgeByte}
+        onBytes={onEdgeBytes}
       />
-      <Checkbox type="warning" checked={state.to} onChange={onTo} aria-label="Synapse to">
+      <Checkbox type="warning" checked={state.to} onChange={onTo} aria-label="Edge to">
         to
       </Checkbox>
     </div>

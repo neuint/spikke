@@ -31,7 +31,7 @@ describe('projection', () => {
     expect(matrix[0][6]).toBeCloseTo(-Math.sin(0.5 * 0.7 ** 3));
     expect(matrix[2][2]).toBeCloseTo(Math.cos(0.245));
     expect(matrix[0][4]).toBe(0);
-    // Two neurons that differ only in dimension 7 are drawn apart.
+    // Two nodes that differ only in dimension 7 are drawn apart.
     const sizes = [2, 2, 2, 2, 2, 2, 2, 2];
     const a = project(matrix, sizes, [0, 0, 0, 0, 0, 0, 0, 0]);
     const b = project(matrix, sizes, [0, 0, 0, 0, 0, 0, 0, 1]);

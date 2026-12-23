@@ -106,7 +106,7 @@ impl Shape {
             )
             .into());
         }
-        // A synapse's index in the space (`synapse_target::OwnMove`) is a u64.
+        // An edge's index in the space (`edge_target::OwnMove`) is a u64.
         if dimensions
             .node_count()
             .checked_mul(edges_per_node)
@@ -114,7 +114,7 @@ impl Shape {
         {
             return Err(format!(
                 "network too large: {} nodes × {edges_per_node} edges per node overflows 64-bit \
-                 synapse indices",
+                 edge indices",
                 dimensions.node_count()
             )
             .into());
@@ -200,13 +200,13 @@ impl Shape {
     }
 
     /// Length in bytes of the header and the node, edge and inbox sections: all of a file but
-    /// its `synapseTarget` section, whose length the header holds.
+    /// its `edgeTarget` section, whose length the header holds.
     #[must_use]
     pub fn fixed_len(&self) -> u64 {
         HEADER_BYTES + self.total_bytes() + self.inbox_section_bytes()
     }
 
-    /// Offset of the `synapseTarget` section, the last one, from the start of the file.
+    /// Offset of the `edgeTarget` section, the last one, from the start of the file.
     #[must_use]
     pub fn target_section_offset(&self) -> u64 {
         self.fixed_len()
@@ -241,13 +241,13 @@ mod tests {
         let huge = Dimensions::try_new(&[65_536, 65_536, 65_536, 65_535]).unwrap();
         let err = Shape::try_new(huge, 2).unwrap_err().to_string();
         assert!(err.contains("graph too large"), "{err}");
-        // A shard whose own synapses fit, of a network whose synapses don't have u64 indices.
+        // A shard whose own edges fit, of a network whose edges don't have u64 indices.
         let many = Dimensions::try_new(&[2; 63]).unwrap();
         let shard = Shard::try_new(0, u32::MAX).unwrap();
         let err = Shape::try_new_shard(many, 4, shard, 1)
             .unwrap_err()
             .to_string();
-        assert!(err.contains("overflows 64-bit synapse indices"), "{err}");
+        assert!(err.contains("overflows 64-bit edge indices"), "{err}");
         assert!(Shape::try_new_shard(many, 1, shard, 1).is_ok());
     }
 }

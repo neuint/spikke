@@ -30,7 +30,7 @@ usage: spikke SPACE EDGES [OUT] [--model FILE] [--setup FILE]… [--shard K/N]
                      makes them; refuses an OUT that already exists
   create NETWORK [OUT]
                      create the shard files of the network that the YAML file
-                     NETWORK describes: its space, its edges, the neurons of every
+                     NETWORK describes: its space, its edges, the nodes of every
                      shard (shards of any sizes that add up to the space), its
                      model and set-up files; every shard beside NETWORK
                      (net.0of3.bin … for net.yaml), or only the shard --shard K
@@ -62,9 +62,9 @@ usage: spikke SPACE EDGES [OUT] [--model FILE] [--setup FILE]… [--shard K/N]
                      process, from the files beside it (net.0of3.bin …), and
                      with its inputs and outputs keys opens a WebSocket on its
                      socket key (this machine only; 127.0.0.1:9100 by default):
-                     a client sends {{\"signals\": [[neuron, channel, amount]]}},
+                     a client sends {{\"signals\": [[node, channel, amount]]}},
                      added at the next tick that starts, and gets the outputs
-                     of the output neurons after every tick it keeps up with;
+                     of the output nodes after every tick it keeps up with;
                      nothing waits for a client, and a signal is never written
                      to a file
   sync NETWORK [FILE]
@@ -87,10 +87,10 @@ usage: spikke SPACE EDGES [OUT] [--model FILE] [--setup FILE]… [--shard K/N]
   --model FILE       the model, a WESL file: what a new node and edge hold, what a
                      node does in a tick, and what an edge sends and becomes (its
                      info and where it leads) (default: the built-in one, leaky
-                     integrate-and-fire neurons wired at random); a file runs
+                     integrate-and-fire nodes wired at random); a file runs
                      with the model that created it
-  --setup FILE       when creating: a set-up file, WESL with setupNeuron,
-                     setupSynapse or both: each takes a record the model made
+  --setup FILE       when creating: a set-up file, WESL with setupNode,
+                     setupEdge or both: each takes a record the model made
                      (its version byte, 0, and its info) and returns the one
                      the file gets; several are applied in the order given; a
                      tick never changes a version byte, and the model reads it
@@ -104,7 +104,7 @@ usage: spikke SPACE EDGES [OUT] [--model FILE] [--setup FILE]… [--shard K/N]
                      file FILE (a 48-byte header, then 17 bytes a node a tick)
   --record-outputs FILE
                      append the output of the nodes in every tick (what the model's
-                     neuron returned, 0 for nothing) to the new file FILE: the same
+                     node returned, 0 for nothing) to the new file FILE: the same
                      header, then 4 bytes a node a tick
   --record-nodes FIRST..END
                      record only nodes FIRST up to END (default: all of the run)
@@ -141,8 +141,8 @@ grid, 4x4x4x4x4x4x4 a space of 7 dimensions. A network has fewer than 2^64 nodes
 SIZE is bytes or a number with a K, M or G suffix (powers of 1024). A node takes
 {NODE_BYTES} bytes and an edge 6 bytes plus 2 for each dimension of SPACE (8 in a line, 26 in
 10 dimensions), after a 360-byte header; then come the inboxes, 4 bytes for each
-of the model's channels per node, and the list of the synapses that lead to each
-node, 8 bytes a node and 12 plus 2 for each dimension a synapse. Graphs that
+of the model's channels per node, and the list of the edges that lead to each
+node, 8 bytes a node and 12 plus 2 for each dimension an edge. Graphs that
 don't fit the budgets are streamed through the GPU in chunks, from RAM or from the
 file; the inboxes of the whole file stay on the GPU (twice) and come on top of the
 budgets."

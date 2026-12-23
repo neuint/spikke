@@ -1,23 +1,23 @@
-//! The sizes that would even the ticks: a network's neurons shared out among its shards in
+//! The sizes that would even the ticks: a network's nodes shared out among its shards in
 //! proportion to how fast each computes.
 
-/// The neurons each shard would hold if the network's were shared out by speed: a shard's speed
-/// is its neurons over the time its tick takes (a time of 0 counts as 1). Whole neurons that add
+/// The nodes each shard would hold if the network's were shared out by speed: a shard's speed
+/// is its nodes over the time its tick takes (a time of 0 counts as 1). Whole nodes that add
 /// up to what the shards hold now, at least one each.
 ///
 /// It is an estimate: the times include the delay of the link, and a tick's time is not exactly
-/// in proportion to its neurons.
+/// in proportion to its nodes.
 #[must_use]
-pub fn suggested_sizes(neurons: &[u64], times: &[u64]) -> Vec<u64> {
-    let total: u64 = neurons.iter().sum();
-    let speeds: Vec<f64> = neurons
+pub fn suggested_sizes(nodes: &[u64], times: &[u64]) -> Vec<u64> {
+    let total: u64 = nodes.iter().sum();
+    let speeds: Vec<f64> = nodes
         .iter()
         .zip(times)
-        .map(|(neurons, time)| *neurons as f64 / (*time).max(1) as f64)
+        .map(|(nodes, time)| *nodes as f64 / (*time).max(1) as f64)
         .collect();
     let all: f64 = speeds.iter().sum();
-    if speeds.len() != neurons.len() || all <= 0.0 {
-        return neurons.to_vec();
+    if speeds.len() != nodes.len() || all <= 0.0 {
+        return nodes.to_vec();
     }
     let shares: Vec<f64> = speeds
         .iter()
@@ -28,7 +28,7 @@ pub fn suggested_sizes(neurons: &[u64], times: &[u64]) -> Vec<u64> {
         .map(|share| (share.floor() as u64).max(1))
         .collect();
     // What rounding down left goes to the largest remainders, the lower shard first among
-    // equals; a shard raised to its one neuron has had more than its share already.
+    // equals; a shard raised to its one node has had more than its share already.
     let remainder = |shard: usize| -> f64 {
         if shares[shard] < 1.0 {
             0.0
@@ -45,7 +45,7 @@ pub fn suggested_sizes(neurons: &[u64], times: &[u64]) -> Vec<u64> {
         sizes[*shard] += 1;
         given += 1;
     }
-    // Raising a shard to one neuron passed the total: the largest gives it up.
+    // Raising a shard to one node passed the total: the largest gives it up.
     while given > total {
         let Some(largest) = largest(&sizes).filter(|shard| sizes[*shard] > 1) else {
             break;
@@ -87,13 +87,13 @@ mod tests {
 
     #[test]
     fn the_sizes_always_add_up_to_the_network() {
-        // Two shards far slower than the third are raised to a neuron each, which the third
+        // Two shards far slower than the third are raised to a node each, which the third
         // gives up.
         assert_eq!(suggested_sizes(&[1, 1, 1], &[1000, 1000, 1]), [1, 1, 1]);
         assert_eq!(suggested_sizes(&[2, 2, 2], &[5000, 5000, 1]), [1, 1, 4]);
         // Equal remainders go to the lower shards first.
         assert_eq!(suggested_sizes(&[4, 3, 3], &[4, 3, 3]), [4, 3, 3]);
-        for (neurons, times) in [
+        for (nodes, times) in [
             (
                 vec![40_000u64, 20_000, 5_536],
                 vec![212_000u64, 95_000, 95_000],
@@ -101,10 +101,10 @@ mod tests {
             (vec![1, 999_999], vec![7, 3]),
             (vec![3; 50], (1..=50).collect()),
         ] {
-            let sizes = suggested_sizes(&neurons, &times);
+            let sizes = suggested_sizes(&nodes, &times);
             assert_eq!(
                 sizes.iter().sum::<u64>(),
-                neurons.iter().sum::<u64>(),
+                nodes.iter().sum::<u64>(),
                 "{sizes:?}"
             );
             assert!(sizes.iter().all(|size| *size >= 1), "{sizes:?}");

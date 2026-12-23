@@ -1,6 +1,6 @@
-/** Which changes glow: info bytes of neurons and of synapses (sorted), and moves of synapses. */
+/** Which changes glow: info bytes of nodes and of edges (sorted), and moves of edges. */
 export type ChangeGlowState = {
-  neuronBytes: number[];
-  synapseBytes: number[];
+  nodeBytes: number[];
+  edgeBytes: number[];
   to: boolean;
 };

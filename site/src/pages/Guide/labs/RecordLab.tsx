@@ -3,7 +3,7 @@ import { attempt, Code, Controls, Field, Lab, Out } from '../../../components';
 import { Badge } from '../../../ds';
 import { hex2, whole } from '../../../model/sizes';
 
-/** A synapse record, byte by byte: its size follows from how many coordinates "to" has. */
+/** An edge record, byte by byte: its size follows from how many coordinates "to" has. */
 export function RecordLab() {
   const [version, setVersion] = useState('1');
   const [to, setTo] = useState('6, 10, 12');
@@ -39,7 +39,7 @@ export function RecordLab() {
   const size = value?.record.length ?? 0;
   const last = value ? value.coordinates[value.coordinates.length - 1] : 0;
   return (
-    <Lab title="Try it: build a synapse record">
+    <Lab title="Try it: build an edge record">
       <Controls>
         <Field label="version" width="s" value={version} onChange={setVersion} />
         <Field

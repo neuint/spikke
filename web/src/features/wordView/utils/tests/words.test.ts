@@ -3,7 +3,7 @@ import {
   changedBytes,
   describeWord,
   listWindow,
-  neuronOf,
+  nodeOf,
   scrollHeight,
   scrollTopOf,
   wordAt,
@@ -22,7 +22,7 @@ describe('words of a section', () => {
   });
 
   it('reads two blocks of words from the records that hold them', () => {
-    // Words 64..192 of neuron records are bytes 256..768: records 15 (bytes 255..272) to 45.
+    // Words 64..192 of node records are bytes 256..768: records 15 (bytes 255..272) to 45.
     expect(wordRange(70, 17, 1000)).toEqual({
       firstWord: 64,
       firstRecord: 15,
@@ -37,8 +37,8 @@ describe('words of a section', () => {
   });
 
   it('cuts a word out of the bytes that were read, with what each byte is', () => {
-    const fields = recordFields(Section.Neurons, 1, 3);
-    // Records 15 and 16 of the neurons: bytes 255..289 of the section.
+    const fields = recordFields(Section.Nodes, 1, 3);
+    // Records 15 and 16 of the nodes: bytes 255..289 of the section.
     const bytes = Array.from({ length: 34 }, (_, k) => k + 1);
     const word = wordAt(67, bytes, 255, 17, fields, new Set([271]));
     // Word 67 is bytes 268..272: the last 4 of record 15... and none of record 16.
@@ -76,20 +76,20 @@ describe('words of a section', () => {
   });
 
   it('says what a word holds', () => {
-    const neurons = recordFields(Section.Neurons, 1, 3);
+    const nodes = recordFields(Section.Nodes, 1, 3);
     const bytes = Array.from({ length: 40 }, () => 0);
-    const word = (index: number) => wordAt(index, bytes, 0, 17, neurons, NONE);
-    expect(describeWord(word(0) as never, Section.Neurons, 3)).toBe('neuron 0');
-    expect(describeWord(word(4) as never, Section.Neurons, 3)).toBe('neurons 0–1');
-    const synapses = recordFields(Section.Synapses, 1, 2);
-    const synapse = (index: number) => wordAt(index, bytes, 0, 10, synapses, NONE);
-    expect(describeWord(synapse(0) as never, Section.Synapses, 3)).toBe('synapse 0 of neuron 0');
-    expect(describeWord(synapse(2) as never, Section.Synapses, 3)).toBe(
-      'synapses 0 of neuron 0 and 1 of neuron 0',
+    const word = (index: number) => wordAt(index, bytes, 0, 17, nodes, NONE);
+    expect(describeWord(word(0) as never, Section.Nodes, 3)).toBe('node 0');
+    expect(describeWord(word(4) as never, Section.Nodes, 3)).toBe('nodes 0–1');
+    const edges = recordFields(Section.Edges, 1, 2);
+    const edge = (index: number) => wordAt(index, bytes, 0, 10, edges, NONE);
+    expect(describeWord(edge(0) as never, Section.Edges, 3)).toBe('edge 0 of node 0');
+    expect(describeWord(edge(2) as never, Section.Edges, 3)).toBe(
+      'edges 0 of node 0 and 1 of node 0',
     );
-    expect(describeWord(synapse(8) as never, Section.Synapses, 3)).toBe('synapse 0 of neuron 1');
-    expect(neuronOf(Section.Synapses, 7, 3)).toBe(2);
-    expect(neuronOf(Section.Inboxes, 7, 3)).toBe(7);
+    expect(describeWord(edge(8) as never, Section.Edges, 3)).toBe('edge 0 of node 1');
+    expect(nodeOf(Section.Edges, 7, 3)).toBe(2);
+    expect(nodeOf(Section.Inboxes, 7, 3)).toBe(7);
   });
 
   it('finds the bytes that changed between two reads', () => {

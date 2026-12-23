@@ -53,7 +53,7 @@ press Ctrl-C to stop`}</Pre>
             [
               <Code>
                 GET
-                /api/replicas/NAME/bytes?machine=M&amp;section=neurons|synapses|inboxes|outputs&amp;first=N&amp;count=N
+                /api/replicas/NAME/bytes?machine=M&amp;section=nodes|edges|inboxes|outputs&amp;first=N&amp;count=N
               </Code>,
               <>
                 <Code>count</Code> whole records from record <Code>first</Code> of that file, as raw
@@ -181,12 +181,11 @@ press Ctrl-C to stop`}</Pre>
             [
               <Code>bytes SECTION FIRST COUNT</Code>,
               <>
-                Node records, synapses and inboxes from a <b>view</b>: a copy the replica makes
-                between two ticks, so the bytes are always those of one tick, the same a file
-                written then would hold. <Code>outputs</Code> are in the view too: what each neuron
-                returned in the tick before, 4 bytes each, when the replica computed that tick
-                itself (a result taken from another replica comes without them, and the answer is
-                "not found").
+                Node records, edges and inboxes from a <b>view</b>: a copy the replica makes between
+                two ticks, so the bytes are always those of one tick, the same a file written then
+                would hold. <Code>outputs</Code> are in the view too: what each node returned in the
+                tick before, 4 bytes each, when the replica computed that tick itself (a result
+                taken from another replica comes without them, and the answer is "not found").
               </>,
             ],
           ]}
@@ -244,8 +243,8 @@ press Ctrl-C to stop`}</Pre>
             [
               <>A replica</>,
               <>
-                State, traffic by the second and by the minute, events, synapses, and views of the
-                neuron records, inboxes and outputs (of the ticks it computed itself).
+                State, traffic by the second and by the minute, events, edges, and views of the node
+                records, inboxes and outputs (of the ticks it computed itself).
               </>,
             ],
             [
@@ -340,16 +339,16 @@ $ spikke monitor net.0of2.bin --identity fra.key --listen 0.0.0.0:7701 --peers p
       <Section id="stitch" title={title('stitch')} tags={['looking']}>
         <P>
           The page puts files together by network id: one readable part per shard, in the order of
-          their neurons. On the page a neuron has one number in the whole network; in a request a
-          record is counted within one file. The page translates:{' '}
-          <Code>record = neuron − first neuron of the part</Code>.
+          their nodes. On the page a node has one number in the whole network; in a request a record
+          is counted within one file. The page translates:{' '}
+          <Code>record = node − first node of the part</Code>.
         </P>
         <StitchLab />
         <P>
           A range that crosses parts becomes one request per part, sent at the same time and joined
           in order. What nobody holds stays in its place as a gap, and the Network page draws those
-          neurons as hollow marks. Following a synapse whose "to" is in another part opens that
-          part's file, on whichever machine has it.
+          nodes as hollow marks. Following an edge whose "to" is in another part opens that part's
+          file, on whichever machine has it.
         </P>
       </Section>
       <Section id="page" title={title('page')} tags={['looking']}>
@@ -367,9 +366,9 @@ $ spikke monitor net.0of2.bin --identity fra.key --listen 0.0.0.0:7701 --peers p
               <b>Network</b>,
               <>
                 The whole network, in one of two ways. <b>In its space</b>: drag to turn, wheel to
-                zoom, Space-drag to move, click a neuron to see where its synapses go.{' '}
-                <b>As words</b>: one section as the list of 32-bit words the GPU holds it in, with
-                the bytes that change marked (below).
+                zoom, Space-drag to move, click a node to see where its edges go. <b>As words</b>:
+                one section as the list of 32-bit words the GPU holds it in, with the bytes that
+                change marked (below).
               </>,
             ],
             [
@@ -384,17 +383,17 @@ $ spikke monitor net.0of2.bin --identity fra.key --listen 0.0.0.0:7701 --peers p
         <H3>The network as words</H3>
         <P>
           The GPU holds every section as an array of <Code>u32</Code> (<Ref to="words" />
-          ). The Network screen's second view shows a section that way: the neurons, the synapses,
-          the inboxes or the outputs of the whole network as one list of words, whichever machines
-          hold its parts.
+          ). The Network screen's second view shows a section that way: the nodes, the edges, the
+          inboxes or the outputs of the whole network as one list of words, whichever machines hold
+          its parts.
         </P>
         <ul>
           <li>
             <b>A row is a word</b>: its index, its 4 bytes in the order they are stored and coloured
             by what they are (version, "to", info), the word as the GPU reads it (little-endian,{' '}
             <Code>0x…</Code>), and the record it is a part of. Records and words don't line up (a
-            neuron is 17 bytes), so a mark shows where a record starts inside a word, and a word
-            that two records share names both.
+            node is 17 bytes), so a mark shows where a record starts inside a word, and a word that
+            two records share names both.
           </li>
           <li>
             <b>What changes is marked.</b> While a replica runs the words in view are read again
@@ -412,14 +411,14 @@ $ spikke monitor net.0of2.bin --identity fra.key --listen 0.0.0.0:7701 --peers p
             share of the section, and the wheel moves by rows.
           </li>
           <li>
-            <b>The two views share the selection.</b> A click on a word selects its neuron;
-            switching to the words, or to another section, starts the list at the selected neuron's
-            first word; "Go to its words" takes a neuron's number.
+            <b>The two views share the selection.</b> A click on a word selects its node; switching
+            to the words, or to another section, starts the list at the selected node's first word;
+            "Go to its words" takes a node's number.
           </li>
           <li>
             The words are those of the whole network's section, counted from its first byte. A
-            shard's own buffers start at its first neuron, so in a part that doesn't start at a
-            multiple of 4 neurons the GPU's word boundaries fall elsewhere; the bytes are the same.
+            shard's own buffers start at its first node, so in a part that doesn't start at a
+            multiple of 4 nodes the GPU's word boundaries fall elsewhere; the bytes are the same.
           </li>
         </ul>
         <H3>Showing 4 dimensions and more</H3>
@@ -433,38 +432,37 @@ $ spikke monitor net.0of2.bin --identity fra.key --listen 0.0.0.0:7701 --peers p
         </P>
         <ProjectionLab />
         <P>
-          While neighbouring neurons are less than 6 pixels apart on the screen, the page draws the
-          space as a cloud: at most 4096 neurons, a grid over every dimension (one coordinate in so
+          While neighbouring nodes are less than 6 pixels apart on the screen, the page draws the
+          space as a cloud: at most 4096 nodes, a grid over every dimension (one coordinate in so
           many of each, the step doubled along the dimension with the most until few enough are
-          left), each a faint dot wide enough to meet its neighbours, so where neurons are dense the
-          cloud is too and no dot reads as one neuron. Zoomed in further, it draws every neuron in
-          view, while at most 4096 are (more would cover the screen in a block of dots), each a dot
-          of its own: a synapse then always ends on one. Which neurons are in view is solved a
-          dimension at a time, since the screen is linear in the coordinates, so finding them costs
-          what drawing them does, however large the space. The view has no perspective: depth only
-          decides what is drawn on top, so neurons that differ only along the direction you look
-          from are drawn at one place, at one size, and a synapse's line ends exactly where its
-          target is. The code is layered:{' '}
-          <Code>app → pages → features → domain / designSystem → shared → core</Code>; a feature
-          never imports another feature, and <Code>domain/record/constants</Code> must match{' '}
+          left), each a faint dot wide enough to meet its neighbours, so where nodes are dense the
+          cloud is too and no dot reads as one node. Zoomed in further, it draws every node in view,
+          while at most 4096 are (more would cover the screen in a block of dots), each a dot of its
+          own: an edge then always ends on one. Which nodes are in view is solved a dimension at a
+          time, since the screen is linear in the coordinates, so finding them costs what drawing
+          them does, however large the space. The view has no perspective: depth only decides what
+          is drawn on top, so nodes that differ only along the direction you look from are drawn at
+          one place, at one size, and an edge's line ends exactly where its target is. The code is
+          layered: <Code>app → pages → features → domain / designSystem → shared → core</Code>; a
+          feature never imports another feature, and <Code>domain/record/constants</Code> must match{' '}
           <Code>domain/format/</Code>. With <Code>PUBLIC_MONITOR_URL=mock</Code> (the default of{' '}
           <Code>npm start</Code>) the page answers from generated example data.
         </P>
         <P>
           While a part of the network runs, the space shows how it changes: the page reads the node
-          and synapse records about once a second and compares each read with the one before, so a
-          glow is what changed between two reads, however many ticks that was. A neuron whose node
-          info changed gets a small green dot where it is, in a cloud too; a synapse whose info
-          changed draws a cyan line from its source to where it leads, and one whose <Code>to</Code>{' '}
-          changed an amber line from its source to where it leads now. At most the 300 neurons, and
-          the 100 synapses of each kind, that changed last are marked. Each mark blinks: it is shown
-          at full brightness for 0.4 seconds after the read that found it, then gone. Above the
-          picture you choose which bytes count: the 16 info bytes of a node record and the 5 of a
-          synapse, numbered from 0 after the version byte, any number of them, and <Code>to</Code>;
-          with none chosen nothing is read. A network of up to 250 000 neurons is read whole; a
-          larger one only where neurons are drawn one by one, the runs nearest to the centre first,
-          at most 64 requests a read. A part that runs in the <Code>file</Code> tier doesn't serve
-          its records while it runs, so it doesn't glow.
+          and edge records about once a second and compares each read with the one before, so a glow
+          is what changed between two reads, however many ticks that was. A node whose info changed
+          gets a small green dot where it is, in a cloud too; an edge whose info changed draws a
+          cyan line from its source to where it leads, and one whose <Code>to</Code> changed an
+          amber line from its source to where it leads now. At most the 300 nodes, and the 100 edges
+          of each kind, that changed last are marked. Each mark blinks: it is shown at full
+          brightness for 0.4 seconds after the read that found it, then gone. Above the picture you
+          choose which bytes count: the 16 info bytes of a node record and the 5 of an edge,
+          numbered from 0 after the version byte, any number of them, and <Code>to</Code>; with none
+          chosen nothing is read. A network of up to 250 000 nodes is read whole; a larger one only
+          where nodes are drawn one by one, the runs nearest to the centre first, at most 64
+          requests a read. A part that runs in the <Code>file</Code> tier doesn't serve its records
+          while it runs, so it doesn't glow.
         </P>
       </Section>
     </>

@@ -9,8 +9,8 @@ const index = (buffer: string): Param => ({
   type: 'u32',
   about: `A byte of the ${buffer} buffer, counted from the buffer's first byte: that of the chunk on the GPU, not of the file.`,
 });
-const NODES = index('neuron');
-const EDGES = index('synapse');
+const NODES = index('node');
+const EDGES = index('edge');
 const leftShift: Param = {
   name: 'leftShift',
   type: 'u32',
@@ -31,13 +31,13 @@ const n: Param = {
   name: 'n',
   type: 'u32',
   about:
-    "A neuron of the chunk, counted from the chunk's first neuron (chunk-local), not from the file's or the network's.",
+    "A node of the chunk, counted from the chunk's first node (chunk-local), not from the file's or the network's.",
 };
 const s: Param = {
   name: 's',
   type: 'u32',
   about:
-    "A synapse of the chunk, counted from the first synapse of the chunk's first neuron (chunk-local): `getSynapseIndex(n, i)`.",
+    "An edge of the chunk, counted from the first edge of the chunk's first node (chunk-local): `getEdgeIndex(n, i)`.",
 };
 const targetsByte: Param = {
   name: 'byte',
@@ -61,7 +61,7 @@ export const NAVIGATE_BYTES: FunctionDoc[] = [
       {
         name: 'isNodes',
         type: 'bool',
-        about: '`true` reads the neuron buffer (`nodes`), `false` the synapse buffer (`edges`).',
+        about: '`true` reads the node buffer (`nodes`), `false` the edge buffer (`edges`).',
       },
       leftShift,
     ],
@@ -72,49 +72,49 @@ export const NAVIGATE_BYTES: FunctionDoc[] = [
     name: 'getNodesByteLeftShift',
     params: [NODES, leftShift],
     returns: 'u32',
-    does: 'A byte of the neuron buffer, moved `leftShift` bits up: a part of a wider number, ready to be joined with `|`.',
+    does: 'A byte of the node buffer, moved `leftShift` bits up: a part of a wider number, ready to be joined with `|`.',
   },
   {
     name: 'getNodesByte',
     params: [NODES],
     returns: 'u32',
-    does: 'A byte of the neuron buffer, 0 to 255.',
+    does: 'A byte of the node buffer, 0 to 255.',
   },
   {
     name: 'getEdgesByteLeftShift',
     params: [EDGES, leftShift],
     returns: 'u32',
-    does: 'A byte of the synapse buffer, moved `leftShift` bits up.',
+    does: 'A byte of the edge buffer, moved `leftShift` bits up.',
   },
   {
     name: 'getEdgesByte',
     params: [EDGES],
     returns: 'u32',
-    does: 'A byte of the synapse buffer, 0 to 255.',
+    does: 'A byte of the edge buffer, 0 to 255.',
   },
   {
     name: 'getNodesU16',
     params: [NODES],
     returns: 'u32',
-    does: 'The little-endian 16-bit number in bytes `index` and `index + 1` of the neuron buffer. It may lie across two words.',
+    does: 'The little-endian 16-bit number in bytes `index` and `index + 1` of the node buffer. It may lie across two words.',
   },
   {
     name: 'getEdgesU16',
     params: [EDGES],
     returns: 'u32',
-    does: 'The little-endian 16-bit number in bytes `index` and `index + 1` of the synapse buffer: a coordinate of a "to". It may lie across two words.',
+    does: 'The little-endian 16-bit number in bytes `index` and `index + 1` of the edge buffer: a coordinate of a "to". It may lie across two words.',
   },
   {
     name: 'getNodesU32',
     params: [NODES],
     returns: 'u32',
-    does: 'The little-endian 32-bit number in the four bytes from `index` of the neuron buffer: one word, or parts of two.',
+    does: 'The little-endian 32-bit number in the four bytes from `index` of the node buffer: one word, or parts of two.',
   },
   {
     name: 'getEdgesU32',
     params: [EDGES],
     returns: 'u32',
-    does: 'The little-endian 32-bit number in the four bytes from `index` of the synapse buffer: one word, or parts of two.',
+    does: 'The little-endian 32-bit number in the four bytes from `index` of the edge buffer: one word, or parts of two.',
   },
   {
     name: 'withByte',
@@ -134,144 +134,144 @@ export const NAVIGATE_BYTES: FunctionDoc[] = [
   {
     name: 'setNodesByte',
     params: [NODES, byteValue],
-    does: `Sets one byte of the neuron buffer: reads the word, replaces 8 bits, writes the word. ${OWNED}`,
+    does: `Sets one byte of the node buffer: reads the word, replaces 8 bits, writes the word. ${OWNED}`,
   },
   {
     name: 'setEdgesByte',
     params: [EDGES, byteValue],
-    does: `Sets one byte of the synapse buffer, in the same way. ${OWNED}`,
+    does: `Sets one byte of the edge buffer, in the same way. ${OWNED}`,
   },
   {
     name: 'setNodesU32',
     params: [NODES, wordValue],
-    does: `Sets the four bytes from \`index\` of the neuron buffer, in one word or across two, and keeps the other bytes of those words. ${OWNED}`,
+    does: `Sets the four bytes from \`index\` of the node buffer, in one word or across two, and keeps the other bytes of those words. ${OWNED}`,
   },
   {
     name: 'setEdgesU32',
     params: [EDGES, wordValue],
-    does: `Sets the four bytes from \`index\` of the synapse buffer, in the same way. ${OWNED}`,
+    does: `Sets the four bytes from \`index\` of the edge buffer, in the same way. ${OWNED}`,
   },
 ];
 
-export const NAVIGATE_NEURONS: FunctionDoc[] = [
+export const NAVIGATE_NODES: FunctionDoc[] = [
   {
-    name: 'getNeuronVersion',
+    name: 'getNodeVersion',
     params: [n],
     returns: 'u32',
-    does: "A neuron's version byte: which kind of neuron it is.",
+    does: "A node's version byte: which kind of node it is.",
   },
   {
-    name: 'setNeuronVersion',
+    name: 'setNodeVersion',
     params: [
       n,
       { name: 'version', type: 'u32', about: 'The new version: its low 8 bits are kept.' },
     ],
-    does: `Sets a neuron's version byte. Only \`create\` calls it: a tick never writes a version. ${OWNED}`,
+    does: `Sets a node's version byte. Only \`create\` calls it: a tick never writes a version. ${OWNED}`,
   },
   {
-    name: 'getNeuronInfo',
+    name: 'getNodeInfo',
     params: [n],
-    returns: 'NeuronInfo',
-    does: "A neuron's 16 info bytes, four to a word.",
+    returns: 'NodeInfo',
+    does: "A node's 16 info bytes, four to a word.",
   },
   {
-    name: 'setNeuronInfo',
+    name: 'setNodeInfo',
     params: [
       n,
-      { name: 'info', type: 'NeuronInfo', about: 'The 16 info bytes to store, four to a word.' },
+      { name: 'info', type: 'NodeInfo', about: 'The 16 info bytes to store, four to a word.' },
     ],
-    does: `Sets a neuron's 16 info bytes. ${OWNED}`,
+    does: `Sets a node's 16 info bytes. ${OWNED}`,
   },
   {
-    name: 'getNeuronPosition',
+    name: 'getNodePosition',
     params: [n],
     returns: 'Position',
-    does: 'Where a neuron is: `positionAfter(getFirstPosition(), n)`. A position is computed, never read.',
+    does: 'Where a node is: `positionAfter(getFirstPosition(), n)`. A position is computed, never read.',
   },
 ];
 
-export const NAVIGATE_SYNAPSES: FunctionDoc[] = [
+export const NAVIGATE_EDGES: FunctionDoc[] = [
   {
-    name: 'getSynapseIndex',
+    name: 'getEdgeIndex',
     params: [
       n,
-      { name: 'i', type: 'u32', about: "Which of the neuron's synapses, from 0 to `EDGES − 1`." },
+      { name: 'i', type: 'u32', about: "Which of the node's edges, from 0 to `EDGES − 1`." },
     ],
     returns: 'u32',
-    does: 'The chunk-local number of synapse `i` of neuron `n`: `n · edgesPerNode + i`.',
+    does: 'The chunk-local number of edge `i` of node `n`: `n · edgesPerNode + i`.',
   },
   {
-    name: 'getSynapseNeuron',
+    name: 'getEdgeNode',
     params: [s],
     returns: 'u32',
-    does: 'The chunk-local neuron a synapse comes from: `s / edgesPerNode`.',
+    does: 'The chunk-local node an edge comes from: `s / edgesPerNode`.',
   },
   {
-    name: 'getSynapseFrom',
+    name: 'getEdgeFrom',
     params: [s],
     returns: 'Position',
-    does: 'The position of the neuron a synapse comes from, its "from": computed from the synapse\'s number, since no record stores it.',
+    does: 'The position of the node an edge comes from, its "from": computed from the edge\'s number, since no record stores it.',
   },
   {
-    name: 'getSynapseToSize',
+    name: 'getEdgeToSize',
     params: [],
     returns: 'u32',
-    does: 'The bytes of a synapse\'s "to": 2 for each dimension the space uses.',
+    does: 'The bytes of an edge\'s "to": 2 for each dimension the space uses.',
   },
   {
-    name: 'getSynapseSize',
+    name: 'getEdgeSize',
     params: [],
     returns: 'u32',
-    does: 'The bytes of one synapse record: the version byte, the "to" and 5 info bytes, `6 + 2·D`.',
+    does: 'The bytes of one edge record: the version byte, the "to" and 5 info bytes, `6 + 2·D`.',
   },
   {
-    name: 'getSynapseVersion',
+    name: 'getEdgeVersion',
     params: [s],
     returns: 'u32',
-    does: "A synapse's version byte: which kind of synapse it is.",
+    does: "An edge's version byte: which kind of edge it is.",
   },
   {
-    name: 'setSynapseVersion',
+    name: 'setEdgeVersion',
     params: [
       s,
       { name: 'version', type: 'u32', about: 'The new version: its low 8 bits are kept.' },
     ],
-    does: `Sets a synapse's version byte. Only \`create\` calls it. ${OWNED} It does when it owns four consecutive neurons, counted from a multiple of four, and the synapse is one of theirs.`,
+    does: `Sets an edge's version byte. Only \`create\` calls it. ${OWNED} It does when it owns four consecutive nodes, counted from a multiple of four, and the edge is one of theirs.`,
   },
   {
-    name: 'getSynapseTo',
+    name: 'getEdgeTo',
     params: [s],
     returns: 'Position',
-    does: 'The position of the neuron a synapse leads to, its "to". The coordinates of dimensions the space doesn\'t use aren\'t stored: they are 0.',
+    does: 'The position of the node an edge leads to, its "to". The coordinates of dimensions the space doesn\'t use aren\'t stored: they are 0.',
   },
   {
-    name: 'setSynapseTo',
+    name: 'setEdgeTo',
     params: [
       s,
       position(
-        'Where the synapse is to lead. Of each coordinate the low 16 bits are stored, so the caller brings a position outside the space back into it first.',
+        'Where the edge is to lead. Of each coordinate the low 16 bits are stored, so the caller brings a position outside the space back into it first.',
       ),
     ],
-    does: `Sets the position a synapse leads to: the coordinates of the dimensions the space uses. ${OWNED}`,
+    does: `Sets the position an edge leads to: the coordinates of the dimensions the space uses. ${OWNED}`,
   },
   {
-    name: 'getSynapseInfo',
+    name: 'getEdgeInfo',
     params: [s],
-    returns: 'SynapseInfo',
-    does: "A synapse's 5 info bytes as two words: bytes 0..4, then the fifth byte in the low 8 bits of the second word, whose other bits are 0.",
+    returns: 'EdgeInfo',
+    does: "An edge's 5 info bytes as two words: bytes 0..4, then the fifth byte in the low 8 bits of the second word, whose other bits are 0.",
   },
   {
-    name: 'setSynapseInfo',
+    name: 'setEdgeInfo',
     params: [
       s,
       {
         name: 'info',
-        type: 'SynapseInfo',
+        type: 'EdgeInfo',
         about:
           'The info to store. Of its second word only the low 8 bits, the fifth byte, are written: the rest is dropped.',
       },
     ],
-    does: `Sets a synapse's 5 info bytes. ${OWNED}`,
+    does: `Sets an edge's 5 info bytes. ${OWNED}`,
   },
 ];
 
@@ -301,11 +301,11 @@ export const NAVIGATE_LISTS: FunctionDoc[] = [
         name: 'record',
         type: 'u32',
         about:
-          "The neuron's index in the file (not in the chunk, and not in the space): `params.firstNode + n`.",
+          "The node's index in the file (not in the chunk, and not in the space): `params.firstNode + n`.",
       },
     ],
     returns: 'u32',
-    does: "The byte of the first entry of a neuron's list in the view, 0 for an empty list. It is what a model gets as `context.firstIncoming`.",
+    does: "The byte of the first entry of a node's list in the view, 0 for an empty list. It is what a model gets as `context.firstIncoming`.",
   },
 ];
 
@@ -316,11 +316,11 @@ export const POSITION_AFTER: FunctionDoc = {
     {
       name: 'steps',
       type: 'u32',
-      about: 'How many neurons further in neuron order; 0 gives `start` itself.',
+      about: 'How many nodes further in node order; 0 gives `start` itself.',
     },
   ],
   returns: 'Position',
-  does: 'The position `steps` neurons after `start`: an addition with carries, dimension 0 counting fastest. Past the last neuron of the space it goes on from the first.',
+  does: 'The position `steps` nodes after `start`: an addition with carries, dimension 0 counting fastest. Past the last node of the space it goes on from the first.',
 };
 
 export const NAVIGATE_SPACE: FunctionDoc[] = [
@@ -328,7 +328,7 @@ export const NAVIGATE_SPACE: FunctionDoc[] = [
     name: 'getFirstPosition',
     params: [],
     returns: 'Position',
-    does: "The position of the chunk's first neuron, copied out of its buffer coordinate by coordinate.",
+    does: "The position of the chunk's first node, copied out of its buffer coordinate by coordinate.",
   },
   POSITION_AFTER,
   {
@@ -338,33 +338,33 @@ export const NAVIGATE_SPACE: FunctionDoc[] = [
       { name: 'b', type: 'Position', about: 'The position it is compared with.' },
     ],
     returns: 'bool',
-    does: 'Whether `a` comes at or before `b` in neuron order: the highest dimension in which they differ decides.',
+    does: 'Whether `a` comes at or before `b` in node order: the highest dimension in which they differ decides.',
   },
   {
-    name: 'getNeuronIndex',
+    name: 'getNodeIndex',
     params: [position('A position inside the space.')],
     returns: 'u32',
-    does: 'The index in the whole network of the neuron at a position, modulo 2³²: a network may have more neurons than 32 bits count, and the difference of two indices is still exact when it fits.',
+    does: 'The index in the whole network of the node at a position, modulo 2³²: a network may have more nodes than 32 bits count, and the difference of two indices is still exact when it fits.',
   },
   {
-    name: 'getLocalNeuronIndex',
+    name: 'getLocalNodeIndex',
     params: [position('A position inside the space.')],
     returns: 'u32',
-    does: "The chunk-local index of the neuron at a position, or `NOT_IN_CHUNK` when the chunk being run doesn't hold it.",
+    does: "The chunk-local index of the node at a position, or `NOT_IN_CHUNK` when the chunk being run doesn't hold it.",
   },
   {
-    name: 'getShardNeuronIndex',
+    name: 'getShardNodeIndex',
     params: [position('Any position, also one outside the space.')],
     returns: 'u32',
-    does: "The index in the file of the neuron at a position, which is where its inbox values are; `NOT_IN_SHARD` when the file doesn't hold it or the position is outside the space.",
+    does: "The index in the file of the node at a position, which is where its inbox values are; `NOT_IN_SHARD` when the file doesn't hold it or the position is outside the space.",
   },
 ];
 
 /** Every function of `navigate.wesl` the guide documents. */
 export const NAVIGATE: FunctionDoc[] = [
   ...NAVIGATE_BYTES,
-  ...NAVIGATE_NEURONS,
-  ...NAVIGATE_SYNAPSES,
+  ...NAVIGATE_NODES,
+  ...NAVIGATE_EDGES,
   ...NAVIGATE_LISTS,
   ...NAVIGATE_SPACE,
 ];

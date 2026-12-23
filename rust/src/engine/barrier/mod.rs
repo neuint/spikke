@@ -1,12 +1,12 @@
 //! The barrier of a tick: what the host does once every part has run it and before it ends.
-//! The signals between parts are summed, the edits of synapses applied, and the incoming lists
-//! follow the synapses that moved or were added.
+//! The signals between parts are summed, the edits of edges applied, and the incoming lists
+//! follow the edges that moved or were added.
 //!
 //! Its modules:
 //!
 //! - `route`: what a tick asked for, sorted out to the parts being run.
 //! - `edits`: the edits applied to the edge records, in RAM or in the file.
-//! - `lists`: the lists follow the synapses that moved; lists that outgrow their room end
+//! - `lists`: the lists follow the edges that moved; lists that outgrow their room end
 //!   the run.
 
 mod edits;

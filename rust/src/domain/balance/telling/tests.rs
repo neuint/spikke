@@ -78,7 +78,7 @@ fn the_warnings_say_what_the_spec_shows() {
     assert_eq!(
         describe(&holds, &run.place(1), "1a", 100),
         "shard 1 holds the network back: its ticks take 200 ms, the other shards' 100 ms \
-         on average (last 100 ticks). It should hold fewer neurons. Sizes that would even \
+         on average (last 100 ticks). It should hold fewer nodes. Sizes that would even \
          the ticks: shard 0 353, shard 1 176, shard 2 471 (now 300, 300, 400)."
     );
     let waits = Finding::Waits {
@@ -88,7 +88,7 @@ fn the_warnings_say_what_the_spec_shows() {
     assert_eq!(
         describe(&waits, &run.place(0), "0a", 100),
         "shard 0 waited for the other shards 50% of the time (last 100 ticks): it could \
-         hold more neurons. Sizes that would even the ticks: shard 0 353, shard 1 176, \
+         hold more nodes. Sizes that would even the ticks: shard 0 353, shard 1 176, \
          shard 2 471 (now 300, 300, 400)."
     );
     let group = testing::group();
@@ -138,7 +138,7 @@ fn the_warnings_say_what_the_spec_shows() {
 fn a_network_of_many_shards_names_only_the_replicas_own_size() {
     let run = testing::Run {
         shard_of: (0..40).collect(),
-        neurons: vec![25; 40],
+        nodes: vec![25; 40],
     };
     let mut sizes: Vec<u64> = vec![25; 40];
     (sizes[3], sizes[4]) = (10, 40);

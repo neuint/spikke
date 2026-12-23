@@ -1,12 +1,12 @@
 use super::*;
 
-use crate::domain::synapse_target::SynapseTargets;
+use crate::domain::edge_target::EdgeTargets;
 use crate::engine::chunk_processor::testing::{self, EDGE, NODE};
 
 #[test]
 fn rejects_chunks_that_dont_fit() {
     let gpu = Gpu::try_new(None).expect("GPU adapter");
-    let empty = SynapseTargets::new(testing::shape());
+    let empty = EdgeTargets::new(testing::shape());
     let mut processor = ChunkProcessor::try_new(
         &gpu,
         testing::shape(),

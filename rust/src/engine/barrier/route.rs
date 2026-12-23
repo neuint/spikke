@@ -1,13 +1,13 @@
 //! What a tick asked for, sorted out to the parts being run: the signals summed per node and
-//! channel, the edits to the parts that store the synapses, the changes of destination and the
-//! synapses to add.
+//! channel, the edits to the parts that store the edges, the changes of destination and the
+//! edges to add.
 
 use std::collections::BTreeMap;
 use std::ops::Range;
 
+use crate::domain::edge_target::{self, Connect, DestinationChange, Moves, OwnMove};
 use crate::domain::edit::{self, Edit};
 use crate::domain::format::Shape;
-use crate::domain::synapse_target::{self, Connect, DestinationChange, Moves, OwnMove};
 use crate::engine::chunk_processor::{Incoming, Sent};
 use crate::platform::error;
 
@@ -44,23 +44,23 @@ pub fn route(sent: &[Sent], shapes: &[Shape]) -> error::Result<Vec<Vec<Incoming>
 
 /// What the barrier of a tick applies to the parts being run, after delivering the signals.
 pub struct Barrier {
-    /// The edits of each part's synapses, in the order they are applied in.
+    /// The edits of each part's edges, in the order they are applied in.
     pub edits: Vec<Vec<Edit>>,
-    /// The edits that named a synapse that doesn't exist, dropped.
+    /// The edits that named an edge that doesn't exist, dropped.
     pub dropped: u64,
-    /// The changes of destination of the parts' synapses (see [`destination_changes`]), which
+    /// The changes of destination of the parts' edges (see [`destination_changes`]), which
     /// every part's lists follow.
     pub destinations: Moves,
-    /// The synapses to add that lead into each part, in the order they are added in.
+    /// The edges to add that lead into each part, in the order they are added in.
     pub connects: Vec<Vec<Connect>>,
 }
 
 /// Sorts what a tick asked for out to the parts being run (of `shapes`, in shard order): the
-/// edits of synapses, to the parts that store the synapses, each part's in the order they are
+/// edits of edges, to the parts that store the edges, each part's in the order they are
 /// applied in, the changes of destination, `own` (the parts' own results) and those of the
-/// edits, and the synapses to add, `connects`, to the parts their destinations are in. An edit
-/// that names a synapse that doesn't exist is dropped and counted. Edits and changes of synapses
-/// of a part that isn't in `shapes` (of a part run alone), and synapses to add that lead into
+/// edits, and the edges to add, `connects`, to the parts their destinations are in. An edit
+/// that names an edge that doesn't exist is dropped and counted. Edits and changes of edges
+/// of a part that isn't in `shapes` (of a part run alone), and edges to add that lead into
 /// one, are dropped too, and not counted.
 pub fn route_barrier(
     mut edits: Vec<Edit>,
@@ -81,17 +81,17 @@ pub fn route_barrier(
         edits: edit::route_edits(edits, &ranges),
         dropped,
         destinations,
-        connects: synapse_target::route_connects(&connects, &ranges)?,
+        connects: edge_target::route_connects(&connects, &ranges)?,
     })
 }
 
-/// The changes of destination a tick made of the synapses of the parts being run, whose nodes in
-/// the space are `ranges`, sorted in the order they apply in: `own`, the synapses' own results
+/// The changes of destination a tick made of the edges of the parts being run, whose nodes in
+/// the space are `ranges`, sorted in the order they apply in: `own`, the edges' own results
 /// (`ChunkProcessor::take_destinations`), and one for each edit of `edits` that sets a
 /// destination; the edits must be valid (`edit::is_valid`) in a part of the network, `shape`:
-/// a replica takes them from batches, and checks them first. A change of a synapse of no part in
-/// `ranges` is dropped, as a part run alone drops the edits of the other parts' synapses. Every
-/// part's lists follow all of them (`SynapseTargets::apply_barrier`): a synapse of one part may
+/// a replica takes them from batches, and checks them first. A change of an edge of no part in
+/// `ranges` is dropped, as a part run alone drops the edits of the other parts' edges. Every
+/// part's lists follow all of them (`EdgeTargets::apply_barrier`): an edge of one part may
 /// leave the list of a node of another, or join it.
 #[must_use]
 pub fn destination_changes(
@@ -102,7 +102,7 @@ pub fn destination_changes(
 ) -> Moves {
     debug_assert!(
         edits.iter().all(|edit| edit::is_valid(edit, shape)),
-        "an edit of a synapse that doesn't exist: {:?}",
+        "an edit of an edge that doesn't exist: {:?}",
         edits.iter().find(|edit| !edit::is_valid(edit, shape))
     );
     let held = |source: u64| ranges.iter().any(|range| range.contains(&source));
@@ -131,9 +131,9 @@ mod tests {
     use crate::domain::format::Dimensions;
     use crate::engine::testing;
 
-    /// The changes of a tick are the synapses' own results and the edits that set a destination,
+    /// The changes of a tick are the edges' own results and the edits that set a destination,
     /// sorted in the order they apply in (own result first, then by requester and `k`); those of
-    /// synapses of no part being run are dropped.
+    /// edges of no part being run are dropped.
     #[test]
     fn destination_changes_merge_own_results_and_edits_of_the_parts_run() {
         let edges = testing::shape().edges_per_node;
@@ -180,7 +180,7 @@ mod tests {
                 by(20, 0, 0, 1)
             ]
         );
-        // A part run alone keeps those of its own synapses.
+        // A part run alone keeps those of its own edges.
         let changes = destination_changes(
             vec![own(5, 6)],
             &edits,
@@ -190,11 +190,11 @@ mod tests {
         assert_eq!(changes, Moves::new(Vec::new(), vec![by(20, 0, 0, 1)]));
     }
 
-    /// Edits of synapses that don't exist are dropped before the changes are made of them: one
+    /// Edits of edges that don't exist are dropped before the changes are made of them: one
     /// that gets here is a bug.
     #[test]
     #[cfg(debug_assertions)]
-    #[should_panic(expected = "an edit of a synapse that doesn't exist")]
+    #[should_panic(expected = "an edit of an edge that doesn't exist")]
     fn destination_changes_take_only_valid_edits() {
         let edit = Edit {
             source: 5,

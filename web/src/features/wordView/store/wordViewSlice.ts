@@ -5,7 +5,7 @@ import type { WordViewState } from './wordViewSlice.types';
 
 const initialState: WordViewState = {
   display: Display.Space,
-  section: Section.Neurons,
+  section: Section.Nodes,
   anchor: { word: 0, serial: 0 },
 };
 

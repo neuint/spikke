@@ -11,7 +11,7 @@
 //! - `create`: the steps that make a new file.
 //! - `tick`: a tick of one chunk, and the end of a tick.
 //! - `views`: the view buffer of the chunk's lists.
-//! - `changed`: the synapses a tick changed, gathered in batches.
+//! - `changed`: the edges a tick changed, gathered in batches.
 //! - `outboxes`: what a dispatch leaves for the host: signals, edits, connects, moves.
 //! - `inboxes`: the inboxes of the whole file.
 //! - `readback`: a chunk's records and outputs read back.

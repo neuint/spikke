@@ -1,7 +1,7 @@
 //! The incoming lists read through the shader's helpers, against the host's.
 
+use crate::domain::edge_target::{self, EdgeTargets, Entry, NO_INDEX};
 use crate::domain::format::Shape;
-use crate::domain::synapse_target::{self, Entry, NO_INDEX, SynapseTargets};
 use crate::engine::chunk_processor::Params;
 use crate::engine::shader_tests::harness::{self, DIMENSIONS, Inputs};
 
@@ -18,8 +18,8 @@ fn incoming_lists_read_like_the_host() {
     // coordinates, index and link in it, start inside a word.
     let space = harness::dimensions(&[3, 2, 2, 1, 2]);
     let shape = Shape::try_new(space, 3).expect("shape");
-    assert_eq!(synapse_target::entry_bytes(space), 22);
-    let mut targets = SynapseTargets::new(shape);
+    assert_eq!(edge_target::entry_bytes(space), 22);
+    let mut targets = EdgeTargets::new(shape);
     // (record, source, index), interleaved so that the lists cross one another in the heap. The
     // index of an even entry (bytes 200 + 44k) is the u32 at bytes 210 + 44k, which straddles
     // two words: those hold indices with every byte set, so a read that drops a word shows.
@@ -39,7 +39,7 @@ fn incoming_lists_read_like_the_host() {
     // A hole in the path of node 0's list, between its first and second entries.
     targets
         .remove(0, &space.position(7), 2)
-        .expect("node 0's list holds source 7, synapse 2");
+        .expect("node 0's list holds source 7, edge 2");
     assert_eq!(targets.entries(0).len(), 3, "node 0 keeps a list of three");
 
     // The view of the chunk of records 4..24, as the GPU holds it for a tick of that chunk: its

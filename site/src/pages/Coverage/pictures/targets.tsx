@@ -1,20 +1,20 @@
 import {
   type Connect,
   type DestinationChange,
+  EdgeTargets,
   headsBytes,
   NO_INDEX,
-  SynapseTargets,
 } from '../../../model/targets';
 import type { TargetsDetail } from '../catalogue';
 import type { Phase } from './animate';
 import { Caption, type Drawn, plural } from './parts';
 
-// The lists of the synapses that lead to each neuron (synapseTarget). Six neurons in a line, each
-// with one synapse to the next; under each neuron its list, and under them the section of each
+// The lists of the edges that lead to each node (edgeTarget). Six nodes in a line, each
+// with one edge to the next; under each node its list, and under them the section of each
 // file being run, byte for byte to scale: the heads, the entries, the holes moves leave, and the
 // room the run keeps for the lists. The states are those of the guide's model of the section
 // (model/targets.ts), so what is drawn is what the bytes would be: appends at create, a walk of
-// the lists, a move, synapses added with connect, a compaction, lists that outgrow their room,
+// the lists, a move, edges added with connect, a compaction, lists that outgrow their room,
 // and the view of a chunk the GPU holds.
 
 const NODES = 6;
@@ -27,13 +27,13 @@ interface State {
   /** The tick the state is at, 0 for none run. */
   tick: number;
   /** The sections of the files being run, in their order. */
-  files: SynapseTargets[];
+  files: EdgeTargets[];
   /** The room each file's run keeps for its section. */
   rooms: number[];
-  /** Synapses (`source:index`) the state changed or reads. */
+  /** Edges (`source:index`) the state changed or reads. */
   hot: Set<string>;
   note: string;
-  /** Neurons whose chunk's view the GPU holds, when it shows one. */
+  /** Nodes whose chunk's view the GPU holds, when it shows one. */
   chunk?: [first: number, count: number];
   /** The room the GPU keeps for the view of a chunk. */
   viewRoom?: number;
@@ -41,20 +41,20 @@ interface State {
 }
 
 const key = (source: number, index: number) => `${source}:${index}`;
-const copy = (files: SynapseTargets[]) => files.map(file => file.clone());
+const copy = (files: EdgeTargets[]) => files.map(file => file.clone());
 
 /** The files a test runs: the whole network, two halves together, or the first half alone. */
-function filesOf(detail: TargetsDetail): SynapseTargets[] {
-  if (!detail.parts) return [new SynapseTargets(SIZES, NODES)];
-  const halves = [new SynapseTargets(SIZES, 3, 0), new SynapseTargets(SIZES, 3, 3)];
+function filesOf(detail: TargetsDetail): EdgeTargets[] {
+  if (!detail.parts) return [new EdgeTargets(SIZES, NODES)];
+  const halves = [new EdgeTargets(SIZES, 3, 0), new EdgeTargets(SIZES, 3, 3)];
   return detail.parts === 'alone' ? halves.slice(0, 1) : halves;
 }
 
-const holds = (file: SynapseTargets, neuron: number) =>
-  neuron >= file.firstNode && neuron < file.firstNode + file.nodes;
+const holds = (file: EdgeTargets, node: number) =>
+  node >= file.firstNode && node < file.firstNode + file.nodes;
 
 /** Every file's lists as create builds them: each goes over the whole space by source. */
-function built(detail: TargetsDetail, states?: State[]): SynapseTargets[] {
+function built(detail: TargetsDetail, states?: State[]): EdgeTargets[] {
   const files = filesOf(detail);
   for (let source = 0; source < NODES; source++) {
     const to = (source + 1) % NODES;
@@ -66,7 +66,7 @@ function built(detail: TargetsDetail, states?: State[]): SynapseTargets[] {
       files: copy(files),
       rooms: [],
       hot: new Set([key(source, 0)]),
-      note: `create: synapse 0 of neuron ${source} leads to neuron ${to}, so the file that holds neuron ${to} appends it to its list.`,
+      note: `create: edge 0 of node ${source} leads to node ${to}, so the file that holds node ${to} appends it to its list.`,
     });
   }
   return files;
@@ -74,12 +74,12 @@ function built(detail: TargetsDetail, states?: State[]): SynapseTargets[] {
 
 /** A barrier in every file being run: the moves each may apply, and the connects into it. */
 function barrier(
-  files: SynapseTargets[],
+  files: EdgeTargets[],
   detail: TargetsDetail,
   changes: DestinationChange[],
   connects: Connect[],
 ) {
-  // A part run alone applies the changes of its own synapses only, and drops connects elsewhere.
+  // A part run alone applies the changes of its own edges only, and drops connects elsewhere.
   const ownOnly = detail.parts === 'alone';
   return files.map(file =>
     file.applyBarrier(
@@ -97,30 +97,30 @@ function history(detail: TargetsDetail): State[] {
     return states;
   }
   const files = built(detail);
-  const roomOf = (file: SynapseTargets) => 2 * file.used();
+  const roomOf = (file: EdgeTargets) => 2 * file.used();
   let rooms = files.map(roomOf);
   const push = (state: Omit<State, 'files' | 'rooms'>) =>
     states.push({ ...state, files: copy(files), rooms: [...rooms] });
   if (detail.lists === 'read' || detail.lists === 'views') {
-    for (let neuron = 0; neuron < NODES; neuron++) {
-      const file = files.find(one => holds(one, neuron));
+    for (let node = 0; node < NODES; node++) {
+      const file = files.find(one => holds(one, node));
       if (!file) continue;
-      const entries = file.entries(neuron - file.firstNode);
+      const entries = file.entries(node - file.firstNode);
       const chunk: [number, number] | undefined =
-        detail.lists === 'views' ? [neuron < 3 ? 0 : 3, 3] : undefined;
+        detail.lists === 'views' ? [node < 3 ? 0 : 3, 3] : undefined;
       push({
         tick: 1,
         hot: new Set(entries.map(entry => key(entry.source, entry.index))),
         chunk,
-        note: `Neuron ${neuron} walks its list from firstIncoming: ${entries.length} entr${entries.length === 1 ? 'y' : 'ies'}${chunk ? `, in the view of neurons ${chunk[0]}–${chunk[0] + 2} the GPU holds for its chunk` : ''}.`,
+        note: `Node ${node} walks its list from firstIncoming: ${entries.length} entr${entries.length === 1 ? 'y' : 'ies'}${chunk ? `, in the view of nodes ${chunk[0]}–${chunk[0] + 2} the GPU holds for its chunk` : ''}.`,
       });
     }
     return states;
   }
   if (detail.lists === 'moved') {
     const moves: [number, number, string][] = [
-      [0, 2, 'Synapse 0 of neuron 0 moves from neuron 1 to neuron 2'],
-      [4, 1, 'Synapse 0 of neuron 4 moves from neuron 5 to neuron 1'],
+      [0, 2, 'Edge 0 of node 0 moves from node 1 to node 2'],
+      [4, 1, 'Edge 0 of node 4 moves from node 5 to node 1'],
     ];
     moves.forEach(([source, destination, what], k) => {
       barrier(files, detail, [{ source, index: 0, destination }], []);
@@ -129,7 +129,7 @@ function history(detail: TargetsDetail): State[] {
         tick: k + 1,
         hot: new Set([key(source, 0)]),
         note: dropped
-          ? `${what}: a synapse of the other part, so the part run alone drops the change.`
+          ? `${what}: an edge of the other part, so the part run alone drops the change.`
           : `${what}: it leaves the old list, a hole, and is appended to the end of the new one.`,
       });
     });
@@ -147,13 +147,13 @@ function history(detail: TargetsDetail): State[] {
         tick,
         hot: new Set(changes.map(change => key(change.source, 0))),
         note: compacted
-          ? `Every synapse moved again: the holes outweigh the entries, so the barrier compacts ${files.length > 1 ? 'each part on its own' : 'the lists'}, back to the length create gave.`
-          : 'Every synapse moves one neuron on: a hole and an append each. The holes equal the entries: no compaction yet.',
+          ? `Every edge moved again: the holes outweigh the entries, so the barrier compacts ${files.length > 1 ? 'each part on its own' : 'the lists'}, back to the length create gave.`
+          : 'Every edge moves one node on: a hole and an append each. The holes equal the entries: no compaction yet.',
       });
     }
     return states;
   }
-  // Lists that grow: every neuron of a file run asks for a synapse in every tick (connect).
+  // Lists that grow: every node of a file run asks for an edge in every tick (connect).
   const view = detail.lists === 'view outgrown';
   if (view) {
     // Holes as many as the entries, so no barrier compacts: the view, compact, outgrows first.
@@ -187,8 +187,8 @@ function history(detail: TargetsDetail): State[] {
       viewRoom: view ? viewRoom : undefined,
       stopped: outgrew,
       note: outgrew
-        ? `The lists outgrew the room this run planned for them${view ? ' on the GPU, in the view of neurons 0–2' : ''}: the run ends at tick ${tick}, the file whole and complete, and says to run again.`
-        : `Every neuron adds a synapse (connect): an entry with index NO_INDEX at the end of its destination's list${dropped > 0 ? `; ${plural(dropped, 'connect')} into the other part dropped` : ''}.`,
+        ? `The lists outgrew the room this run planned for them${view ? ' on the GPU, in the view of nodes 0–2' : ''}: the run ends at tick ${tick}, the file whole and complete, and says to run again.`
+        : `Every node adds an edge (connect): an entry with index NO_INDEX at the end of its destination's list${dropped > 0 ? `; ${plural(dropped, 'connect')} into the other part dropped` : ''}.`,
     });
     if (outgrew) {
       rooms = files.map(roomOf);
@@ -209,14 +209,14 @@ function history(detail: TargetsDetail): State[] {
 
 const NOTE: Record<TargetsDetail['lists'], string> = {
   built:
-    'create goes over every neuron of the space in order and appends each synapse to the list of the neuron it leads to, in the file that holds that neuron.',
-  read: 'In a tick every neuron walks its list (firstIncoming, incomingSource, nextIncoming); the lists stay as they are.',
+    'create goes over every node of the space in order and appends each edge to the list of the node it leads to, in the file that holds that node.',
+  read: 'In a tick every node walks its list (firstIncoming, incomingSource, nextIncoming); the lists stay as they are.',
   moved:
-    'A synapse that leads elsewhere leaves its list at the barrier, a hole of zeros, and is appended to the end of its new one.',
+    'An edge that leads elsewhere leaves its list at the barrier, a hole of zeros, and is appended to the end of its new one.',
   connected:
-    'Every neuron adds a synapse in every tick (connect): an entry with index NO_INDEX, and no record. The lists only grow; when they outgrow the room the run planned, it stops at that tick and runs again.',
+    'Every node adds an edge in every tick (connect): an entry with index NO_INDEX, and no record. The lists only grow; when they outgrow the room the run planned, it stops at that tick and runs again.',
   compacted:
-    'Every synapse moves in every tick, leaving a hole each. When the holes outweigh the entries, the barrier compacts the lists.',
+    'Every edge moves in every tick, leaving a hole each. When the holes outweigh the entries, the barrier compacts the lists.',
   outgrown:
     'The lists grow at every barrier; past the room the run keeps (twice their length when it started), the run ends at that tick with the file whole, and the next run plans for them as they are.',
   'view outgrown':
@@ -264,7 +264,7 @@ export function targetsPicture(detail: TargetsDetail): Drawn {
   const phases: Phase[] = [
     {
       label: 'set-up',
-      note: `The ${detail.model} model: ${detail.space}, ${plural(detail.edges, 'synapse')} a neuron${split ? (detail.parts === 'alone' ? ', a part run alone' : ', in parts run together') : ''}. Drawn here with 6 neurons of one synapse each, and the section${split ? ' of each part' : ''} to scale.`,
+      note: `The ${detail.model} model: ${detail.space}, ${plural(detail.edges, 'edge')} a node${split ? (detail.parts === 'alone' ? ', a part run alone' : ', in parts run together') : ''}. Drawn here with 6 nodes of one edge each, and the section${split ? ' of each part' : ''} to scale.`,
       seconds: 2,
     },
     {
@@ -303,7 +303,7 @@ export function targetsPicture(detail: TargetsDetail): Drawn {
       const barH = state.files.length > 1 ? 22 : 28;
       return (
         <>
-          <Caption>{`${detail.model} · ${detail.space} · ${plural(detail.edges, 'synapse')} a neuron${state.tick > 0 ? ` · tick ${state.tick}` : ''}`}</Caption>
+          <Caption>{`${detail.model} · ${detail.space} · ${plural(detail.edges, 'edge')} a node${state.tick > 0 ? ` · tick ${state.tick}` : ''}`}</Caption>
           {split && (
             <g>
               <line className="barrier" x1={445} y1={32} x2={445} y2={182} />
@@ -325,15 +325,15 @@ export function targetsPicture(detail: TargetsDetail): Drawn {
               rx={6}
             />
           )}
-          {Array.from({ length: NODES }, (_, neuron) => {
-            const file = state.files.find(one => holds(one, neuron));
-            const entries = file ? file.entries(neuron - file.firstNode) : [];
+          {Array.from({ length: NODES }, (_, node) => {
+            const file = state.files.find(one => holds(one, node));
+            const entries = file ? file.entries(node - file.firstNode) : [];
             const away = !file;
             return (
-              <g key={neuron} opacity={away ? 0.35 : 1}>
-                <circle className="n-ring" cx={nodeX(neuron)} cy={58} r={13} />
-                <text className="t-mid" x={nodeX(neuron)} y={62}>
-                  {neuron}
+              <g key={node} opacity={away ? 0.35 : 1}>
+                <circle className="n-ring" cx={nodeX(node)} cy={58} r={13} />
+                <text className="t-mid" x={nodeX(node)} y={62}>
+                  {node}
                 </text>
                 {entries.slice(0, 5).map((entry, row) => {
                   const connect = entry.index === NO_INDEX;
@@ -342,13 +342,13 @@ export function targetsPicture(detail: TargetsDetail): Drawn {
                     <g key={row}>
                       <rect
                         className={hot ? 'warm' : connect ? 'vio' : 'acc'}
-                        x={nodeX(neuron) - 46}
+                        x={nodeX(node) - 46}
                         y={80 + row * 20}
                         width={92}
                         height={16}
                         rx={3}
                       />
-                      <text className="cv-small t-mid" x={nodeX(neuron)} y={91 + row * 20}>
+                      <text className="cv-small t-mid" x={nodeX(node)} y={91 + row * 20}>
                         {connect
                           ? `from ${entry.source}, connect`
                           : `from ${entry.source}, #${entry.index}`}
@@ -357,12 +357,12 @@ export function targetsPicture(detail: TargetsDetail): Drawn {
                   );
                 })}
                 {entries.length > 5 && (
-                  <text className="t-soft t-mid" x={nodeX(neuron)} y={190}>
+                  <text className="t-soft t-mid" x={nodeX(node)} y={190}>
                     +{entries.length - 5} more
                   </text>
                 )}
                 {!away && entries.length === 0 && (
-                  <text className="t-soft t-mid" x={nodeX(neuron)} y={92}>
+                  <text className="t-soft t-mid" x={nodeX(node)} y={92}>
                     empty
                   </text>
                 )}
@@ -415,7 +415,7 @@ function Section({
   hot,
   label,
 }: {
-  file: SynapseTargets;
+  file: EdgeTargets;
   y: number;
   height: number;
   scale: number;
@@ -497,7 +497,7 @@ function ViewBar({
   scale,
   room,
 }: {
-  file: SynapseTargets;
+  file: EdgeTargets;
   chunk: [number, number];
   y: number;
   scale: number;
@@ -536,7 +536,7 @@ function ViewBar({
         />
       )}
       <text className="cv-small" x={labelX} y={y + 12}>
-        {`GPU: the view of neurons ${chunk[0]}–${chunk[0] + chunk[1] - 1}, ${view.used()} bytes${room !== undefined ? `, room ${room}` : ''}`}
+        {`GPU: the view of nodes ${chunk[0]}–${chunk[0] + chunk[1] - 1}, ${view.used()} bytes${room !== undefined ? `, room ${room}` : ''}`}
       </text>
     </g>
   );

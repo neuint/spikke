@@ -1,5 +1,5 @@
 //! The network file: one YAML file, the same on every machine of a run, that says what the
-//! network is (its space, its edges, the neurons of every shard) and how it is run (the
+//! network is (its space, its edges, the nodes of every shard) and how it is run (the
 //! replicas of every shard and how many of them must agree).
 
 use std::ops::Range;
@@ -53,7 +53,7 @@ pub struct NetworkFile {
     pub model: Option<String>,
     /// The set-up files, in the order they are applied to a new file: paths like `model`.
     pub setups: Vec<String>,
-    /// The neurons a run of one process takes signals into and sends the outputs of, and
+    /// The nodes a run of one process takes signals into and sends the outputs of, and
     /// where its socket listens; `None` when the file names none. Not in the manifest's hash:
     /// a file that lists replicas has none.
     pub live: Option<LiveIo>,
@@ -63,7 +63,7 @@ pub struct NetworkFile {
 
 impl NetworkFile {
     /// Reads `text`, and refuses a file that describes no network or a run that can't be: the
-    /// shards cover the space, each with at least one neuron; when replicas are listed, every
+    /// shards cover the space, each with at least one node; when replicas are listed, every
     /// shard has one, a quorum asks for no more replicas than its shard has, and names,
     /// addresses and keys appear once. Every refusal of a value names its line.
     pub fn parse(text: &str) -> error::Result<NetworkFile> {
@@ -108,7 +108,7 @@ impl NetworkFile {
             replicas: listed.replicas,
             quorums,
         };
-        // Every shard's file must be one this build can make: its length and its synapses'
+        // Every shard's file must be one this build can make: its length and its edges'
         // indices fit in 64 bits.
         for shard in 0..manifest.shards() {
             manifest
@@ -164,8 +164,8 @@ fn space(entries: &[Entry]) -> error::Result<Dimensions> {
 
 fn edges(entries: &[Entry]) -> error::Result<u64> {
     let entry = reading::find(entries, "edges")
-        .ok_or("the network file gives no edges per neuron, like 'edges: 3'")?;
-    let takes = "a number of synapses per neuron from 1";
+        .ok_or("the network file gives no edges per node, like 'edges: 3'")?;
+    let takes = "a number of edges per node from 1";
     reading::number(entry, takes, |edges: u64| edges > 0)
 }
 
@@ -186,7 +186,7 @@ fn split(entries: &[Entry], total: u64) -> error::Result<Split> {
         });
     };
     let written = reading::shards(entry)?;
-    let sizes: Vec<Option<u64>> = written.iter().map(|shard| shard.neurons).collect();
+    let sizes: Vec<Option<u64>> = written.iter().map(|shard| shard.nodes).collect();
     let ranges = shards::ranges(total, &sizes).map_err(|e| format!("line {}: {e}", entry.line))?;
     Ok(Split {
         ranges,

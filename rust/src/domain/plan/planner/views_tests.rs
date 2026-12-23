@@ -6,7 +6,7 @@ use crate::domain::plan::testing::{self, GIB};
 
 #[test]
 fn the_gpu_budget_holds_the_largest_view_not_the_section() {
-    // The line of `the_lists_shrink_the_budgets`, with every synapse of the network in the
+    // The line of `the_lists_shrink_the_budgets`, with every edge of the network in the
     // list of node 0: 600 entries of 14 bytes there, and none elsewhere. The view of any chunk
     // holds that list, and the heads of its own nodes only.
     let line = testing::shape(&[1000], 3);
@@ -119,7 +119,7 @@ fn a_network_whose_lists_pass_a_binding_runs_in_chunks() {
 #[test]
 fn create_plans_its_chunks_in_what_the_section_leaves() {
     let line = testing::shape(&[1000], 3);
-    // Every synapse leads into the file: an entry of 14 bytes each.
+    // Every edge leads into the file: an entry of 14 bytes each.
     let section = 8 + 8 * 1000 + 3000 * 14;
     let lists = ListSizes::section_only(section);
     let at = |ram: u64| {
@@ -141,7 +141,7 @@ fn create_plans_its_chunks_in_what_the_section_leaves() {
     assert_eq!(
         err,
         format!(
-            "the synapseTarget section of the new file, built in RAM, needs {section} bytes \
+            "the edgeTarget section of the new file, built in RAM, needs {section} bytes \
              of host memory, more than the RAM budget of {} (pass --ram-budget, or split the \
              network into shards with --shard)",
             section - 1
@@ -151,7 +151,7 @@ fn create_plans_its_chunks_in_what_the_section_leaves() {
     assert_eq!(
         err,
         format!(
-            "the synapseTarget section the new file is built with, and one node need \
+            "the edgeTarget section the new file is built with, and one node need \
              {section} + 123 bytes of host memory, more than the RAM budget of {} (pass \
              --ram-budget)",
             section + 122

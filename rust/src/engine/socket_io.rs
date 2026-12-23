@@ -1,6 +1,6 @@
 //! The WebSocket of a run of one process (the network file's `inputs`, `outputs` and
 //! `socket`): signals clients sent, added at the next tick that starts, and the outputs of the
-//! `outputs` neurons, sent after every tick. Nothing waits for a client: a signal that comes
+//! `outputs` nodes, sent after every tick. Nothing waits for a client: a signal that comes
 //! after the last tick began is lost, and a client that is slow misses outputs. A signal is
 //! never written to a file.
 
@@ -62,7 +62,7 @@ impl SocketIo {
     pub fn announce(&self) {
         let outputs = self.frame.as_ref().map_or(0, OutputFrame::len);
         println!(
-            "socket: ws://{} ({} input neuron(s), {outputs} output neuron(s))",
+            "socket: ws://{} ({} input node(s), {outputs} output node(s))",
             self.address(),
             self.inputs
         );
@@ -74,7 +74,7 @@ impl SocketIo {
         self.frame.is_some()
     }
 
-    /// Takes the outputs of the `outputs` neurons among `bytes`, the outputs of consecutive
+    /// Takes the outputs of the `outputs` nodes among `bytes`, the outputs of consecutive
     /// nodes of the network from `first_node` in the tick under way.
     pub fn outputs(&mut self, first_node: u64, bytes: &[u8]) {
         if let Some(frame) = &mut self.frame {

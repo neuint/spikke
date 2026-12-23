@@ -164,7 +164,7 @@ mod tests {
         };
         // A file of the equal split against a file that gives shard 0 another size.
         let sized = format!(
-            "network: 9\nspace: 7x11x13\nedges: 3\nshards: [{{neurons: 900}}, {{}}, {{}}]\n\
+            "network: 9\nspace: 7x11x13\nedges: 3\nshards: [{{nodes: 900}}, {{}}, {{}}]\n\
              replicas:\n{}",
             ["0a", "1a", "2a"]
                 .iter()

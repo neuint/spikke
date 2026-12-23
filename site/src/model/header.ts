@@ -33,14 +33,14 @@ export const HEADER_FIELDS: HeaderField[] = [
     to: 24,
     tone: 3,
     about:
-      "Neurons in this file: the shard's part of the space, of any size from 1 that leaves a neuron for every other shard.",
+      "Nodes in this file: the shard's part of the space, of any size from 1 that leaves a node for every other shard.",
   },
   {
     name: 'edges per node',
     from: 24,
     to: 32,
     tone: 4,
-    about: 'Synapses of every neuron. The same for all of them.',
+    about: 'Edges of every node. The same for all of them.',
   },
   {
     name: 'record sizes',
@@ -48,7 +48,7 @@ export const HEADER_FIELDS: HeaderField[] = [
     to: 40,
     tone: 1,
     about:
-      'Two u32: the neuron record size, 17, and the synapse record size, 6 + 2 for each dimension of the space (8 in a line, 26 in 10 dimensions). A file whose sizes differ is refused.',
+      'Two u32: the node record size, 17, and the edge record size, 6 + 2 for each dimension of the space (8 in a line, 26 in 10 dimensions). A file whose sizes differ is refused.',
   },
   {
     name: 'dimension count',
@@ -56,7 +56,7 @@ export const HEADER_FIELDS: HeaderField[] = [
     to: 44,
     tone: 2,
     about:
-      'A u32: how many dimensions the space uses, D. The synapse record size and the sizes at byte 104 must agree with it, or the file is refused.',
+      'A u32: how many dimensions the space uses, D. The edge record size and the sizes at byte 104 must agree with it, or the file is refused.',
   },
   {
     name: 'set-up hash',
@@ -67,12 +67,12 @@ export const HEADER_FIELDS: HeaderField[] = [
       'A u64: a hash of the set-up files the file was created with, in their order; 0 without any. The parts of a network must have the same.',
   },
   {
-    name: 'synapseTarget length',
+    name: 'edgeTarget length',
     from: 52,
     to: 60,
     tone: 5,
     about:
-      'A u64: the length of the synapseTarget section, the last of the file: for every neuron the list of the synapses that lead to it. It is the free pointer and a head per neuron (8 + 8 · neurons bytes) and then whole entries, 12 + 2 · D bytes each. A new file has an entry for every synapse of the network that leads to one of its neurons: all of them in a whole network. Any other length is refused.',
+      'A u64: the length of the edgeTarget section, the last of the file: for every node the list of the edges that lead to it. It is the free pointer and a head per node (8 + 8 · nodes bytes) and then whole entries, 12 + 2 · D bytes each. A new file has an entry for every edge of the network that leads to one of its nodes: all of them in a whole network. Any other length is refused.',
   },
   {
     name: 'shard',
@@ -88,7 +88,7 @@ export const HEADER_FIELDS: HeaderField[] = [
     to: 72,
     tone: 3,
     about:
-      "A u32, 1 to 16: the inbox values every neuron has, the model's CHANNELS. It sets the size of the inbox section.",
+      "A u32, 1 to 16: the inbox values every node has, the model's CHANNELS. It sets the size of the inbox section.",
   },
   {
     name: 'network id',
@@ -107,12 +107,12 @@ export const HEADER_FIELDS: HeaderField[] = [
       'A u64: how many ticks the network has been through. 0 in a new file; a run of N ticks adds N.',
   },
   {
-    name: 'first neuron',
+    name: 'first node',
     from: 88,
     to: 96,
     tone: 3,
     about:
-      "A u64: the index in the space of this file's first neuron. Shards follow each other in order, and each says where it starts: 0 for the first, and the last ends where the space ends.",
+      "A u64: the index in the space of this file's first node. Shards follow each other in order, and each says where it starts: 0 for the first, and the last ends where the space ends.",
   },
   {
     name: 'model',
@@ -127,7 +127,7 @@ export const HEADER_FIELDS: HeaderField[] = [
     to: 360,
     tone: 2,
     about:
-      'Room for 64 u32: the size of dimension 0, of dimension 1 and so on for the D dimensions the space uses, then 1 for the rest. 64 is not a limit of its own: a network has fewer than 2^64 neurons, so no space has more than 63 dimensions of 2 or more points.',
+      'Room for 64 u32: the size of dimension 0, of dimension 1 and so on for the D dimensions the space uses, then 1 for the rest. 64 is not a limit of its own: a network has fewer than 2^64 nodes, so no space has more than 63 dimensions of 2 or more points.',
   },
 ];
 
@@ -141,9 +141,9 @@ export type Header = {
   nodes: bigint;
   channels: number;
   /**
-   * The synapseTarget length of a new file: the free pointer, a head per neuron and an entry
-   * per synapse that leads into it, counted as many as leave it: exact for a whole network; which
-   * synapses lead into a part the model decides.
+   * The edgeTarget length of a new file: the free pointer, a head per node and an entry
+   * per edge that leads into it, counted as many as leave it: exact for a whole network; which
+   * edges lead into a part the model decides.
    */
   targets: bigint;
   bytes: number[];

@@ -103,7 +103,7 @@ mod tests {
         let mut file = GraphFile::create_new(
             &path,
             shape,
-            crate::domain::synapse_target::heads_bytes(shape.nodes),
+            crate::domain::edge_target::heads_bytes(shape.nodes),
         )
         .expect("create");
         let plan = Plan {
@@ -150,7 +150,7 @@ mod tests {
         let mut file = GraphFile::create_new(
             &path,
             shape,
-            crate::domain::synapse_target::heads_bytes(shape.nodes),
+            crate::domain::edge_target::heads_bytes(shape.nodes),
         )
         .expect("create");
         // Chunks of 60 nodes hold 180 edges each: the runs below cross chunk boundaries.

@@ -18,7 +18,7 @@ pub(super) fn pattern(len: u64, seed: u64) -> Vec<u8> {
         .collect()
 }
 
-/// An edit of synapse `index` of node `source` that sets its info to `value` and four zeros.
+/// An edit of edge `index` of node `source` that sets its info to `value` and four zeros.
 pub(super) fn edit_of(source: u64, index: u32, requester: u64, value: u8) -> Edit {
     Edit {
         source,

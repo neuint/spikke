@@ -29,7 +29,7 @@ fn plain() {
     return;
 }
 
-fn two(info: ptr<function, NeuronInfo>, at: u32) -> array<i32, CHANNELS> {
+fn two(info: ptr<function, NodeInfo>, at: u32) -> array<i32, CHANNELS> {
 }
 
     fn indented() {}
@@ -44,7 +44,7 @@ describe('declarationsOf', () => {
       {
         name: 'two',
         params: [
-          { name: 'info', type: 'ptr<function, NeuronInfo>' },
+          { name: 'info', type: 'ptr<function, NodeInfo>' },
           { name: 'at', type: 'u32' },
         ],
         returns: 'array<i32, CHANNELS>',
@@ -91,7 +91,7 @@ describe('the helpers of navigate.wesl', () => {
 describe('the functions a model declares', () => {
   it('declares them as the shaders do', () => {
     const inModel = declarationsOf(model);
-    for (const fn of [MODEL.initNeuron, MODEL.initSynapse, MODEL.neuron, MODEL.synapse]) {
+    for (const fn of [MODEL.initNode, MODEL.initEdge, MODEL.node, MODEL.edge]) {
       expect(declared(fn)).toEqual(inModel.find(found => found.name === fn.name));
     }
     expect([declared(MODEL.change)]).toEqual(declarationsOf(shader('core/changing.wesl')));

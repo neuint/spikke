@@ -2,43 +2,43 @@
 
 use super::*;
 
+use crate::domain::edge_target::EdgeTargets;
 use crate::domain::format::{Dimensions, Shape, Shard};
 use crate::domain::model::Model;
-use crate::domain::synapse_target::SynapseTargets;
 use crate::engine::chunk_processor::testing::{self, EDGE, NODE};
 use crate::platform::gpu::Gpu;
 
-/// A model whose neurons ask for two edits in every tick: neurons of coordinate 0 at 0 set
-/// the info and the destination of their own synapse 0 (`k = 0`), and every neuron moves
-/// synapse 1 of a neuron outside the space (`k = 1`). Each destination is one step along
+/// A model whose nodes ask for two edits in every tick: nodes of coordinate 0 at 0 set
+/// the info and the destination of their own edge 0 (`k = 0`), and every node moves
+/// edge 1 of a node outside the space (`k = 1`). Each destination is one step along
 /// dimension 0, written a round of the dimension further on.
 const EDITING_MODEL: &str = r#"
-import package::core::structs::{NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseChange, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
+import package::core::structs::{NodeContext, NodeInfo, NodeResult, Signal, EdgeChange, EdgeContext, EdgeInfo, EdgeInit, EdgeResult};
 import package::core::api::{getCoordinate, getDimensionSize, setCoordinate};
 
 const CHANNELS: u32 = 1u;
 const CHANGES: u32 = 2u;
 
-fn initNeuron(context: NeuronContext) -> NeuronInfo {
-    var info: NeuronInfo;
+fn initNode(context: NodeContext) -> NodeInfo {
+    var info: NodeInfo;
     return info;
 }
 
-fn initSynapse(context: SynapseContext) -> SynapseInit {
-    var info: SynapseInfo;
-    return SynapseInit(context.source, info);
+fn initEdge(context: EdgeContext) -> EdgeInit {
+    var info: EdgeInfo;
+    return EdgeInit(context.source, info);
 }
 
-fn neuron(info: NeuronInfo, inbox: array<i32, CHANNELS>, context: NeuronContext) -> NeuronResult {
-    return NeuronResult(info, 0u);
+fn node(info: NodeInfo, inbox: array<i32, CHANNELS>, context: NodeContext) -> NodeResult {
+    return NodeResult(info, 0u);
 }
 
-fn synapse(info: SynapseInfo, neuron: NeuronInfo, output: u32, context: SynapseContext) -> SynapseResult {
-    return SynapseResult(Signal(0u, 0), info, context.destination);
+fn edge(info: EdgeInfo, node: NodeInfo, output: u32, context: EdgeContext) -> EdgeResult {
+    return EdgeResult(Signal(0u, 0), info, context.destination);
 }
 
-fn change(info: NeuronInfo, output: u32, context: NeuronContext, k: u32) -> SynapseChange {
-    var edit: SynapseChange;
+fn change(info: NodeInfo, output: u32, context: NodeContext, k: u32) -> EdgeChange {
+    var edit: EdgeChange;
     let x = getCoordinate(context.position, 0u);
     edit.wanted = k == 1u || x == 0u;
     edit.source = context.position;
@@ -57,19 +57,19 @@ fn change(info: NeuronInfo, output: u32, context: NeuronContext, k: u32) -> Syna
 "#;
 
 #[test]
-fn a_tick_leaves_the_edits_its_neurons_ask_for() {
+fn a_tick_leaves_the_edits_its_nodes_ask_for() {
     use crate::domain::edit::OUTSIDE;
     use crate::domain::format::Shard;
     let gpu = Gpu::try_new(None).expect("GPU adapter");
     let model = Model::from_source(EDITING_MODEL, "editing").expect("editing model");
     let dimensions = Dimensions::try_new(&[7, 11, 13]).unwrap();
-    // The second half of the network, so a neuron's index in the space isn't its index in
+    // The second half of the network, so a node's index in the space isn't its index in
     // the file; in chunks of 96, so the edits of several dispatches add up.
     let shape = Shape::try_new_shard(dimensions, 2, Shard::try_new(1, 2).unwrap(), 1)
         .and_then(|shape| shape.with_model(1, model.hash))
         .expect("shape");
     let count = shape.nodes as usize;
-    let empty = SynapseTargets::new(shape);
+    let empty = EdgeTargets::new(shape);
     let mut processor =
         ChunkProcessor::try_new(&gpu, shape, 96, testing::views(96), &model, 0).expect("processor");
     let mut nodes = vec![0u8; count * NODE];
@@ -119,34 +119,34 @@ fn a_tick_leaves_the_edits_its_neurons_ask_for() {
     assert_eq!(edits, expected);
 }
 
-/// A model whose neurons of coordinate 0 below 3 ask in every tick for a synapse to the
-/// neuron one step along dimension 0, written a round of the dimension further on, and the
+/// A model whose nodes of coordinate 0 below 3 ask in every tick for an edge to the
+/// node one step along dimension 0, written a round of the dimension further on, and the
 /// others for none.
 const CONNECTING_MODEL: &str = r#"
-import package::core::structs::{Connection, NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
+import package::core::structs::{Connection, NodeContext, NodeInfo, NodeResult, Signal, EdgeContext, EdgeInfo, EdgeInit, EdgeResult};
 import package::core::api::{getCoordinate, getDimensionSize, setCoordinate};
 
 const CHANNELS: u32 = 1u;
 
-fn initNeuron(context: NeuronContext) -> NeuronInfo {
-    var info: NeuronInfo;
+fn initNode(context: NodeContext) -> NodeInfo {
+    var info: NodeInfo;
     return info;
 }
 
-fn initSynapse(context: SynapseContext) -> SynapseInit {
-    var info: SynapseInfo;
-    return SynapseInit(context.source, info);
+fn initEdge(context: EdgeContext) -> EdgeInit {
+    var info: EdgeInfo;
+    return EdgeInit(context.source, info);
 }
 
-fn neuron(info: NeuronInfo, inbox: array<i32, CHANNELS>, context: NeuronContext) -> NeuronResult {
-    return NeuronResult(info, 0u);
+fn node(info: NodeInfo, inbox: array<i32, CHANNELS>, context: NodeContext) -> NodeResult {
+    return NodeResult(info, 0u);
 }
 
-fn synapse(info: SynapseInfo, neuron: NeuronInfo, output: u32, context: SynapseContext) -> SynapseResult {
-    return SynapseResult(Signal(0u, 0), info, context.destination);
+fn edge(info: EdgeInfo, node: NodeInfo, output: u32, context: EdgeContext) -> EdgeResult {
+    return EdgeResult(Signal(0u, 0), info, context.destination);
 }
 
-fn connect(info: NeuronInfo, output: u32, context: NeuronContext) -> Connection {
+fn connect(info: NodeInfo, output: u32, context: NodeContext) -> Connection {
     var connection: Connection;
     let x = getCoordinate(context.position, 0u);
     connection.wanted = x < 3u;
@@ -157,19 +157,19 @@ fn connect(info: NeuronInfo, output: u32, context: NeuronContext) -> Connection 
 "#;
 
 #[test]
-fn a_tick_leaves_the_synapses_its_neurons_ask_to_add() {
+fn a_tick_leaves_the_edges_its_nodes_ask_to_add() {
     use crate::domain::format::Shard;
     let gpu = Gpu::try_new(None).expect("GPU adapter");
     let model = Model::from_source(CONNECTING_MODEL, "connecting").expect("connecting model");
     assert!(model.connects, "the model declares connect");
     let dimensions = Dimensions::try_new(&[7, 11, 13]).unwrap();
-    // The second half of the network, so a neuron's index in the space isn't its index in
-    // the file; in chunks of 96, so the synapses of several dispatches add up.
+    // The second half of the network, so a node's index in the space isn't its index in
+    // the file; in chunks of 96, so the edges of several dispatches add up.
     let shape = Shape::try_new_shard(dimensions, 2, Shard::try_new(1, 2).unwrap(), 1)
         .and_then(|shape| shape.with_model(1, model.hash))
         .expect("shape");
     let count = shape.nodes as usize;
-    let empty = SynapseTargets::new(shape);
+    let empty = EdgeTargets::new(shape);
     let mut processor =
         ChunkProcessor::try_new(&gpu, shape, 96, testing::views(96), &model, 0).expect("processor");
     let mut nodes = vec![0u8; count * NODE];
@@ -213,13 +213,13 @@ fn a_tick_leaves_the_synapses_its_neurons_ask_to_add() {
     assert!(!model.connects, "the built-in model doesn't connect");
 }
 
-/// A synapse whose own result leads elsewhere gives a change of destination, named by its
+/// An edge whose own result leads elsewhere gives a change of destination, named by its
 /// source and index in the space, in the tick it moved in; one whose record the tick wrote
 /// with the destination it had gives none. Half `1/2` of a space of 2 × 4 run by the hop
-/// model, in chunks of 2: the synapses of the neurons whose coordinate 0 is 0, 4 and 6, lead
-/// two neurons on from tick 2, and 6's is in the second chunk.
+/// model, in chunks of 2: the edges of the nodes whose coordinate 0 is 0, 4 and 6, lead
+/// two nodes on from tick 2, and 6's is in the second chunk.
 #[test]
-fn take_destinations_names_the_synapses_that_moved() {
+fn take_destinations_names_the_edges_that_moved() {
     let gpu = Gpu::try_new(None).expect("GPU adapter");
     let hop = Model::from_source(
         include_str!(concat!(
@@ -234,7 +234,7 @@ fn take_destinations_names_the_synapses_that_moved() {
         .and_then(|shape| shape.with_model(1, 0))
         .expect("shape");
     assert_eq!(shape.first_node, 4);
-    let empty = SynapseTargets::new(shape);
+    let empty = EdgeTargets::new(shape);
     let mut processor =
         ChunkProcessor::try_new(&gpu, shape, 2, testing::views(2), &hop, 0).expect("processor");
     let edge = shape.edge_bytes() as usize;

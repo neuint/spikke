@@ -1,9 +1,9 @@
 //! Compaction: every list in record order from the heap's start, in place.
 
-use crate::domain::synapse_target::layout::{self, HEADS_START, LINK_BYTES};
-use crate::domain::synapse_target::targets::SynapseTargets;
+use crate::domain::edge_target::layout::{self, HEADS_START, LINK_BYTES};
+use crate::domain::edge_target::targets::EdgeTargets;
 
-impl SynapseTargets {
+impl EdgeTargets {
     /// Bytes of the heap the lists use: their entries.
     #[must_use]
     pub fn live_bytes(&self) -> u64 {
@@ -19,7 +19,7 @@ impl SynapseTargets {
     /// Writes the heap again with no holes: every list in record order, its entries in list
     /// order, one after the other from the heap's start; the heads point at their new places
     /// and the free pointer at the end of the last. The bytes depend on the lists alone, not on
-    /// the history that made them: they are [`SynapseTargets::view`] of every record. In place,
+    /// the history that made them: they are [`EdgeTargets::view`] of every record. In place,
     /// with nothing held but the section: each entry's link first gets the slot the entry goes
     /// to (and whether it ends its list), the entries are swapped into their slots, and the links
     /// are written last. The `located` map stays right: no entry changes its list.
@@ -87,13 +87,13 @@ mod tests {
 
     use std::ops::Range;
 
+    use crate::domain::edge_target::layout::{self, Entry};
+    use crate::domain::edge_target::moves::{Moves, OwnMove};
+    use crate::domain::edge_target::testing;
     use crate::domain::format::{Dimensions, Position, Shape};
-    use crate::domain::synapse_target::layout::{self, Entry};
-    use crate::domain::synapse_target::moves::{Moves, OwnMove};
-    use crate::domain::synapse_target::testing;
 
     /// The lists of every record of `targets`, in list order.
-    fn all_lists(targets: &SynapseTargets) -> Vec<Vec<Entry>> {
+    fn all_lists(targets: &EdgeTargets) -> Vec<Vec<Entry>> {
         (0..targets.node_count())
             .map(|record| targets.entries(record))
             .collect()
@@ -123,8 +123,7 @@ mod tests {
         assert_eq!(heads, [48, 76, 90, 0, 104]);
         assert_eq!(targets.read_u64(48 + 6), 62);
         assert_eq!(targets.read_u64(62 + 6), 0);
-        let again =
-            SynapseTargets::from_bytes(testing::shape(), targets.as_bytes().to_vec()).unwrap();
+        let again = EdgeTargets::from_bytes(testing::shape(), targets.as_bytes().to_vec()).unwrap();
         assert_eq!(again, targets);
         assert_eq!(again.holes_bytes(), 0);
     }
@@ -160,7 +159,7 @@ mod tests {
         assert_eq!(testing::firsts(&targets, 2), [(1, 0), (3, 0), (4, 1)]);
         // The lists are found where they are now.
         let fresh =
-            SynapseTargets::from_bytes(testing::small_file(), targets.as_bytes().to_vec()).unwrap();
+            EdgeTargets::from_bytes(testing::small_file(), targets.as_bytes().to_vec()).unwrap();
         targets.apply_barrier(&moved(&[(1, 0, 0)]), &[]);
         let mut again = fresh;
         again.apply_barrier(&moved(&[(1, 0, 0)]), &[]);
@@ -176,7 +175,7 @@ mod tests {
         one.apply_barrier(&testing::moves(&[testing::change(4, 1, None, 1)]), &[]);
         one.apply_barrier(&testing::moves(&[testing::change(4, 1, None, 2)]), &[]);
         // The same lists, appended in another order, and two holes elsewhere.
-        let mut other = SynapseTargets::new(testing::small_file());
+        let mut other = EdgeTargets::new(testing::small_file());
         other.append(2, &testing::pos(1), 0);
         other.append(1, &testing::pos(2), 0);
         other.append(0, &testing::pos(3), 0);
@@ -210,7 +209,7 @@ mod tests {
             let dimensions = Dimensions::try_new(&sizes).unwrap();
             let shape = Shape::try_new(dimensions, 3).unwrap();
             let nodes = shape.nodes;
-            let mut targets = SynapseTargets::new(shape);
+            let mut targets = EdgeTargets::new(shape);
             let mut held: Vec<(u64, Position, u32)> = Vec::new();
             for _ in 0..next(40) {
                 if !held.is_empty() && next(3) == 0 {
@@ -229,7 +228,7 @@ mod tests {
             assert_eq!(targets.as_bytes(), view, "round {round}");
             assert_eq!(all_lists(&targets), lists, "round {round}");
             assert_eq!(targets.holes_bytes(), 0);
-            let again = SynapseTargets::from_bytes(shape, targets.as_bytes().to_vec()).unwrap();
+            let again = EdgeTargets::from_bytes(shape, targets.as_bytes().to_vec()).unwrap();
             assert_eq!(again, targets);
         }
     }

@@ -2,9 +2,9 @@
 
 use crate::commands::ticks::tick_run::TickRun;
 use crate::domain::edge_changes::EdgeChanges;
+use crate::domain::edge_target::EdgeTargets;
 use crate::domain::format::Shape;
 use crate::domain::plan::Plan;
-use crate::domain::synapse_target::SynapseTargets;
 use crate::engine::barrier;
 use crate::engine::chunk_processor::{ChunkProcessor, OUTPUT_BYTES};
 use crate::engine::report;
@@ -33,7 +33,7 @@ impl Resident {
         plan: &Plan,
         nodes: &[u8],
         edges: &[u8],
-        targets: &SynapseTargets,
+        targets: &EdgeTargets,
     ) -> error::Result<Resident> {
         if plan.chunk_count != 1 {
             return Ok(Resident::NONE);
@@ -67,7 +67,7 @@ pub(super) fn tick_once_in_ram(
     plan: &Plan,
     nodes: &mut [u8],
     edges: &mut [u8],
-    targets: &SynapseTargets,
+    targets: &EdgeTargets,
     changes: &mut EdgeChanges,
     mut outputs: Option<&mut [u8]>,
     bar: &Progress,
@@ -184,7 +184,7 @@ pub(super) fn tick_in_ram(
             interrupt,
         )?;
         // A part run alone: what it sends to the others has nowhere to go, and nor have its
-        // edits of their synapses or the synapses it asks to add to them.
+        // edits of their edges or the edges it asks to add to them.
         drop(processor.take_sent());
         let (edits, moved) = (processor.take_edits(), processor.take_destinations());
         let barrier = barrier::route_barrier(edits, moved, processor.take_connects(), &[shape])?;

@@ -23,7 +23,7 @@ pub enum Method {
 pub struct Request<'a> {
     /// The method.
     pub method: Method,
-    /// Path and query, as sent: `/api/replicas/g.bin/bytes?section=neurons&first=0&count=8`.
+    /// Path and query, as sent: `/api/replicas/g.bin/bytes?section=nodes&first=0&count=8`.
     pub url: &'a str,
     /// The `Host` header.
     pub host: Option<&'a str>,

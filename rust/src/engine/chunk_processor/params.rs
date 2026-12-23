@@ -5,7 +5,7 @@ use bytemuck::{Pod, Zeroable};
 
 pub(super) const WORKGROUP_SIZE: u32 = 256;
 
-/// Nodes one shader invocation handles; `NEURONS_PER_INVOCATION` in `shaders/core/constants.wesl`.
+/// Nodes one shader invocation handles; `NODES_PER_INVOCATION` in `shaders/core/constants.wesl`.
 pub const NODES_PER_INVOCATION: u32 = 4;
 
 /// Bytes of a node's output in a tick: one little-endian u32.
@@ -77,7 +77,7 @@ pub struct Params {
     pub changed_count: u32,
     /// Edits the edit outbox has room for.
     pub edit_capacity: u32,
-    /// Synapses the connect outbox has room for.
+    /// Edges the connect outbox has room for.
     pub connect_capacity: u32,
 }
 

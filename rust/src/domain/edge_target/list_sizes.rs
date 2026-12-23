@@ -1,9 +1,9 @@
 //! How many bytes each record's list takes: what a run plans its views and its room from.
 
-use crate::domain::synapse_target::layout::{self, HEADS_START, LINK_BYTES};
-use crate::domain::synapse_target::targets::SynapseTargets;
+use crate::domain::edge_target::layout::{self, HEADS_START, LINK_BYTES};
+use crate::domain::edge_target::targets::EdgeTargets;
 
-/// How many bytes the list of each record of a file takes in a view ([`SynapseTargets::view`]),
+/// How many bytes the list of each record of a file takes in a view ([`EdgeTargets::view`]),
 /// as a prefix sum, and the length of its section: what a run plans the GPU's views and the
 /// host's room for the lists from (`plan::plan`). Made when a run starts, and dropped once it is
 /// planned.
@@ -16,12 +16,12 @@ pub struct ListSizes {
     section: u64,
 }
 
-impl From<&SynapseTargets> for ListSizes {
+impl From<&EdgeTargets> for ListSizes {
     /// The sizes of the lists `targets` holds.
-    fn from(targets: &SynapseTargets) -> ListSizes {
+    fn from(targets: &EdgeTargets) -> ListSizes {
         let entry: u64 = layout::entry_bytes(targets.dimensions);
         let next: u64 = targets.next_offset();
-        let mut before: Vec<u64> = Vec::with_capacity(SynapseTargets::index(targets.nodes + 1));
+        let mut before: Vec<u64> = Vec::with_capacity(EdgeTargets::index(targets.nodes + 1));
         let mut sum: u64 = 0;
         before.push(sum);
         for record in 0..targets.nodes {
@@ -90,7 +90,7 @@ impl ListSizes {
         }
         let start: u64 = first.min(records);
         let end: u64 = first.saturating_add(count).min(records);
-        let at = |record: u64| self.before[SynapseTargets::index(record)];
+        let at = |record: u64| self.before[EdgeTargets::index(record)];
         at(end) - at(start)
     }
 
@@ -115,7 +115,7 @@ impl ListSizes {
         if count == 0 {
             return 0;
         }
-        let width: usize = SynapseTargets::index(count);
+        let width: usize = EdgeTargets::index(count);
         let most: u64 = self
             .before
             .iter()
@@ -131,12 +131,12 @@ impl ListSizes {
 mod tests {
     use super::*;
 
-    use crate::domain::synapse_target::testing;
+    use crate::domain::edge_target::testing;
 
     #[test]
     fn list_sizes_give_the_largest_view() {
         // Lists of 0, 2, 2, 0 and 3 entries of 14 bytes: 0, 28, 28, 0 and 42 bytes.
-        let mut targets = SynapseTargets::new(testing::shape());
+        let mut targets = EdgeTargets::new(testing::shape());
         for (record, source, index) in [
             (1, 0, 0),
             (1, 2, 1),

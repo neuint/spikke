@@ -21,7 +21,7 @@ pub struct GraphFile {
     pub(super) shape: Shape,
     /// Ticks run so far, as in the header.
     pub(super) tick: u64,
-    /// Length of the `synapseTarget` section, as in the header.
+    /// Length of the `edgeTarget` section, as in the header.
     pub(super) targets: u64,
 }
 
@@ -48,20 +48,20 @@ impl GraphFile {
         Ok(())
     }
 
-    /// Length of the `synapseTarget` section from the header.
+    /// Length of the `edgeTarget` section from the header.
     #[must_use]
     pub fn targets_len(&self) -> u64 {
         self.targets
     }
 
-    /// Length of the whole file the header implies: the fixed sections and the `synapseTarget`
+    /// Length of the whole file the header implies: the fixed sections and the `edgeTarget`
     /// section.
     #[must_use]
     pub fn file_len(&self) -> u64 {
         self.shape.fixed_len() + self.targets
     }
 
-    /// Records in the header that the `synapseTarget` section is `targets` bytes, and gives the
+    /// Records in the header that the `edgeTarget` section is `targets` bytes, and gives the
     /// file the length that implies. Not synced. Call it only while the status is "being
     /// written": a file whose header and length disagree is refused.
     pub fn set_targets_len(&mut self, targets: u64) -> error::Result<()> {
@@ -69,7 +69,7 @@ impl GraphFile {
         let len: u64 = self.shape.fixed_len().saturating_add(targets);
         self.file
             .write_all_at(&targets.to_le_bytes(), TARGETS_OFFSET as u64)
-            .map_err(|e| format!("writing the synapseTarget length of {shown}: {e}"))?;
+            .map_err(|e| format!("writing the edgeTarget length of {shown}: {e}"))?;
         self.file
             .set_len(len)
             .map_err(|e| format!("setting length of {shown} to {len}: {e}"))?;
@@ -209,7 +209,7 @@ mod tests {
             .expect("last bytes of the section");
         assert!(file.write_at(Section::Targets, heads - 3, &[9; 4]).is_err());
         // Longer by two entries, then shorter again, as a run that adds and drops lists would.
-        let longer = heads + 2 * crate::domain::synapse_target::entry_bytes(s.dimensions);
+        let longer = heads + 2 * crate::domain::edge_target::entry_bytes(s.dimensions);
         file.set_targets_len(longer).expect("longer");
         assert_eq!(file.targets_len(), longer);
         assert_eq!(

@@ -7,9 +7,9 @@ use crate::commands::replica::client::asking::Client;
 use crate::commands::replica::server::PIECE_BYTES;
 use crate::commands::replica::words;
 use crate::domain::digest;
+use crate::domain::edge_target::EdgeTargets;
 use crate::domain::events;
 use crate::domain::format::{INBOX_VALUE_BYTES, NODE_BYTES};
-use crate::domain::synapse_target::SynapseTargets;
 use crate::domain::traffic::Kind;
 use crate::engine::graph_file::{GraphFile, Section};
 use crate::platform::error;
@@ -24,7 +24,7 @@ pub struct TakenInFile {
     pub inboxes: Vec<u8>,
     pub words: Vec<u32>,
     /// The lists as the tick started, `None` when they are those held already.
-    pub targets: Option<SynapseTargets>,
+    pub targets: Option<EdgeTargets>,
 }
 
 impl Client<'_> {

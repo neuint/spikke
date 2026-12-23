@@ -1,3 +1,3 @@
-export { BLINK_MS, MAX_SYNAPSES_DRAWN } from './constants';
-export type { ChangeMoments, Changes, Synapse, SynapseMoment } from './types';
-export { changedNeurons, changedSynapses } from './utils/compare';
+export { BLINK_MS, MAX_EDGES_DRAWN } from './constants';
+export type { ChangeMoments, Changes, Edge, EdgeMoment } from './types';
+export { changedEdges, changedNodes } from './utils/compare';

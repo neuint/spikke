@@ -105,7 +105,7 @@ impl<'gpu> ChunkProcessor<'gpu> {
 mod tests {
     use super::*;
 
-    use crate::domain::synapse_target::SynapseTargets;
+    use crate::domain::edge_target::EdgeTargets;
     use crate::engine::chunk_processor::testing::{self, NODE, NODES};
     use crate::platform::gpu::Gpu;
 
@@ -113,7 +113,7 @@ mod tests {
     fn inboxes_set_by_the_host_are_read_in_the_next_tick() {
         let gpu = Gpu::try_new(None).expect("GPU adapter");
         let (mut nodes, mut edges, _) = testing::run(&gpu, NODES, 0);
-        let empty = SynapseTargets::new(testing::shape());
+        let empty = EdgeTargets::new(testing::shape());
         let mut processor = ChunkProcessor::try_new(
             &gpu,
             testing::shape(),

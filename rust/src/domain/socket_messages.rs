@@ -1,10 +1,10 @@
 //! What a run's socket and its clients say to each other, as text: JSON, one message a frame.
 //!
 //! The run sends `{"type":"hello",…}` when a client connects (the network, its tick count, the
-//! model's channels and the `inputs` and `outputs` neurons as `[first, end]` runs), then
+//! model's channels and the `inputs` and `outputs` nodes as `[first, end]` runs), then
 //! `{"type":"outputs","tick":T,"outputs":[…]}` after every tick it keeps up with: the outputs
-//! of the `outputs` neurons in the order the network file names them, `T` the network's tick
-//! count after the tick that gave them. A client sends `{"signals":[[neuron, channel, amount],
+//! of the `outputs` nodes in the order the network file names them, `T` the network's tick
+//! count after the tick that gave them. A client sends `{"signals":[[node, channel, amount],
 //! …]}`; a message the run can't take is dropped whole and answered
 //! `{"type":"error","error":"…"}`.
 
@@ -54,7 +54,7 @@ pub fn error_reply(reason: &str) -> String {
     json!({ "type": "error", "error": reason }).to_string()
 }
 
-/// The signals of a client's message, all of them to neurons of `inputs` on one of `channels`
+/// The signals of a client's message, all of them to nodes of `inputs` on one of `channels`
 /// channels; otherwise why the message is refused.
 pub fn parse_signals(
     text: &str,
@@ -65,7 +65,7 @@ pub fn parse_signals(
         return Err("this run takes no signals: its network file names no inputs".to_string());
     }
     let message: Value = serde_json::from_str(text).map_err(|e| format!("not JSON: {e}"))?;
-    let shape = "a message is {\"signals\": [[neuron, channel, amount], …]}";
+    let shape = "a message is {\"signals\": [[node, channel, amount], …]}";
     let Some(listed) = message.get("signals").and_then(Value::as_array) else {
         return Err(shape.to_string());
     };
@@ -77,11 +77,9 @@ pub fn parse_signals(
         };
         let node = node
             .as_u64()
-            .ok_or(format!("signal {at}: a neuron is an index"))?;
+            .ok_or(format!("signal {at}: a node is an index"))?;
         if !inputs.contains(node) {
-            return Err(format!(
-                "signal {at}: neuron {node} is not one of the inputs"
-            ));
+            return Err(format!("signal {at}: node {node} is not one of the inputs"));
         }
         let channel = channel
             .as_u64()
@@ -103,7 +101,7 @@ pub fn parse_signals(
     Ok(signals)
 }
 
-/// The outputs of the `outputs` neurons in one tick, gathered from the parts of a network.
+/// The outputs of the `outputs` nodes in one tick, gathered from the parts of a network.
 #[derive(Clone, Debug)]
 pub struct OutputFrame {
     outputs: NodeSet,
@@ -111,7 +109,7 @@ pub struct OutputFrame {
 }
 
 impl OutputFrame {
-    /// A frame of the neurons of `outputs`, all 0 until filled.
+    /// A frame of the nodes of `outputs`, all 0 until filled.
     #[must_use]
     pub fn new(outputs: &NodeSet) -> OutputFrame {
         OutputFrame {
@@ -132,7 +130,7 @@ impl OutputFrame {
         self.words.is_empty()
     }
 
-    /// Takes the outputs of the `outputs` neurons among those of `bytes`: the outputs of
+    /// Takes the outputs of the `outputs` nodes among those of `bytes`: the outputs of
     /// consecutive nodes from `first_node`, 4 bytes each, little-endian.
     pub fn fill(&mut self, first_node: u64, bytes: &[u8]) {
         let held = first_node..first_node + (bytes.len() / OUTPUT_BYTES) as u64;

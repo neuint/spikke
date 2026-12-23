@@ -8,15 +8,15 @@ export {
   OUTPUT_BYTES,
 } from './constants';
 export { FieldKind, Section } from './enums';
-export type { Field, Neuron, Synapse } from './types';
-export { decodeNeuron, decodeSynapse, readI32, readU16, readU32 } from './utils/decode';
+export type { Edge, Field, Node } from './types';
+export { decodeEdge, decodeNode, readI32, readU16, readU32 } from './utils/decode';
 export {
   edgeBytes,
+  edgeFileOffset,
+  edgeFrom,
   edgeToBytes,
-  neuronFileOffset,
+  nodeFileOffset,
   recordBytes,
   recordFields,
   splitRecords,
-  synapseFileOffset,
-  synapseFrom,
 } from './utils/layout';

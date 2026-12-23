@@ -13,7 +13,7 @@ describe('getPieces', () => {
     });
     const result = await store.dispatch(
       bytesApi.endpoints.getPieces.initiate({
-        section: Section.Neurons,
+        section: Section.Nodes,
         recordBytes: 17,
         pieces: [
           piece('0a', 0),

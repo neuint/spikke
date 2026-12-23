@@ -2,12 +2,12 @@ import { useState } from 'react';
 import { Choice, Controls, Lab, Out } from '../../../components';
 import { Badge, Button } from '../../../ds';
 
-const NEURONS = 8;
+const NODES = 8;
 const NODE = 17;
-const WORDS = (NEURONS * NODE) / 4;
+const WORDS = (NODES * NODE) / 4;
 const TONES = ['t1', 't2', 't3', 't5'];
 
-/** Which invocation writes which word of the neuron buffer, and what is lost when two share one. */
+/** Which invocation writes which word of the node buffer, and what is lost when two share one. */
 export function WordsLab() {
   const [perInvocation, setPerInvocation] = useState(4);
   const [lost, setLost] = useState<Set<number> | null>(null);
@@ -31,7 +31,7 @@ export function WordsLab() {
     <Lab title="Try it: who owns which word">
       <Controls>
         <Choice
-          label="Neurons per invocation"
+          label="Nodes per invocation"
           value={perInvocation}
           onChange={next => {
             setPerInvocation(next);
@@ -50,15 +50,15 @@ export function WordsLab() {
             <div>
               {[0, 1, 2, 3].map(at => {
                 const byte = 4 * word + at;
-                const neuron = Math.floor(byte / NODE);
+                const node = Math.floor(byte / NODE);
                 const field = byte % NODE === 0 ? 'version' : `info byte ${(byte % NODE) - 1}`;
                 const gone = lost?.has(byte);
                 return (
                   <span
                     key={at}
                     className={`${TONES[owner(byte) % 4]}${byte % NODE === 0 ? ' version' : ''}${gone ? ' lost' : ''}`}
-                    title={`byte ${byte}: neuron ${neuron}, ${field}; invocation ${owner(byte)}`}>
-                    {lost ? (gone ? '✗' : '✓') : neuron}
+                    title={`byte ${byte}: node ${node}, ${field}; invocation ${owner(byte)}`}>
+                    {lost ? (gone ? '✗' : '✓') : node}
                   </span>
                 );
               })}
@@ -83,7 +83,7 @@ export function WordsLab() {
           <>
             <b>{lost.size ? `${lost.size} bytes lost. ` : 'Nothing lost. '}</b>
             {lost.size
-              ? "Every invocation wrote all 17 bytes of its neurons, as a real model will. In each red word two invocations read the old word, each changed its own bytes, and the one that wrote second put the other's old bytes back. Which one loses changes from run to run."
+              ? "Every invocation wrote all 17 bytes of its nodes, as a real model will. In each red word two invocations read the old word, each changed its own bytes, and the one that wrote second put the other's old bytes back. Which one loses changes from run to run."
               : 'Every invocation owns whole words, so no write can undo another. This is the layout spikke uses.'}
           </>
         ) : (
@@ -92,12 +92,11 @@ export function WordsLab() {
               {races} of {WORDS} words are written by two invocations.{' '}
             </b>
             {races
-              ? `With ${perInvocation} neuron${perInvocation > 1 ? 's' : ''} per invocation (${bytes} bytes) an invocation's bytes don't end on a word boundary.`
-              : `${perInvocation} neurons are ${bytes} bytes = ${bytes / 4} whole words: every word has one owner.`}{' '}
+              ? `With ${perInvocation} node${perInvocation > 1 ? 's' : ''} per invocation (${bytes} bytes) an invocation's bytes don't end on a word boundary.`
+              : `${perInvocation} nodes are ${bytes} bytes = ${bytes / 4} whole words: every word has one owner.`}{' '}
             <span className="soft">
-              Each box is a byte, labelled with its neuron. A tick writes every byte of a neuron:
-              its version and the info the model returns. The ownership rule is what makes that
-              safe.
+              Each box is a byte, labelled with its node. A tick writes every byte of a node: its
+              version and the info the model returns. The ownership rule is what makes that safe.
             </span>
           </>
         )}

@@ -9,7 +9,7 @@ use crate::platform::error;
 use crate::platform::gpu::GpuLimits;
 use crate::platform::system;
 
-/// The most bytes a `synapseTarget` section of `section` bytes when a run starts may take in the
+/// The most bytes an `edgeTarget` section of `section` bytes when a run starts may take in the
 /// run: itself and the room the plan reserves in RAM for it to grow ([`plan::section_room`]).
 #[must_use]
 pub fn section_cap(section: u64) -> u64 {
@@ -21,7 +21,7 @@ pub fn section_cap(section: u64) -> u64 {
 /// whatever the lists of the files: to the RAM budget the lists' reserve (`plan::list_reserve`:
 /// the section with its room, and what the barriers hold of it), to the GPU budget the view
 /// buffers of the chunks planned in the budgets given (`plan::view_capacity`); `create` of a part
-/// the most its section may take, every synapse of the network leading into it. The run then
+/// the most its section may take, every edge of the network leading into it. The run then
 /// checks that its chunks are those. The end-to-end tests set it for their runs; never set it in
 /// real runs.
 const CHUNK_BUDGETS: &str = "SPIKKE_TEST_CHUNK_BUDGETS";

@@ -157,28 +157,28 @@ export function wordAt(
   };
 }
 
-/** The neuron a record of `section` belongs to; a neuron has `edgesPerNode` synapses. */
-export function neuronOf(section: Section, record: number, edgesPerNode: number): number {
-  return section === Section.Synapses ? Math.floor(record / Math.max(1, edgesPerNode)) : record;
+/** The node a record of `section` belongs to; a node has `edgesPerNode` edges. */
+export function nodeOf(section: Section, record: number, edgesPerNode: number): number {
+  return section === Section.Edges ? Math.floor(record / Math.max(1, edgesPerNode)) : record;
 }
 
-/** In words what a word holds: "neuron 12", "neurons 12–13", "synapse 2 of neuron 7". */
+/** In words what a word holds: "node 12", "nodes 12–13", "edge 2 of node 7". */
 export function describeWord(word: Word, section: Section, edgesPerNode: number): string {
   const name = (record: number) => {
-    if (section !== Section.Synapses) return String(record);
-    const neuron = neuronOf(section, record, edgesPerNode);
-    return `${record - neuron * Math.max(1, edgesPerNode)} of neuron ${neuron}`;
+    if (section !== Section.Edges) return String(record);
+    const node = nodeOf(section, record, edgesPerNode);
+    return `${record - node * Math.max(1, edgesPerNode)} of node ${node}`;
   };
   const noun = {
-    [Section.Neurons]: 'neuron',
-    [Section.Synapses]: 'synapse',
-    [Section.Inboxes]: 'inbox of neuron',
-    [Section.Outputs]: 'output of neuron',
+    [Section.Nodes]: 'node',
+    [Section.Edges]: 'edge',
+    [Section.Inboxes]: 'inbox of node',
+    [Section.Outputs]: 'output of node',
   }[section];
   if (word.firstRecord === word.lastRecord) return `${noun} ${name(word.firstRecord)}`;
-  return section === Section.Synapses
-    ? `synapses ${name(word.firstRecord)} and ${name(word.lastRecord)}`
-    : `neurons ${word.firstRecord}–${word.lastRecord}`;
+  return section === Section.Edges
+    ? `edges ${name(word.firstRecord)} and ${name(word.lastRecord)}`
+    : `nodes ${word.firstRecord}–${word.lastRecord}`;
 }
 
 /** Bytes of a section as they were read: from byte `first` of the section on. */

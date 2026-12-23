@@ -1,26 +1,26 @@
 //! Building the section of a new file, entry after entry, without walking a list for each.
 
+use crate::domain::edge_target::barrier::Linked;
+use crate::domain::edge_target::layout::{self, HEADS_START, LINK_BYTES};
+use crate::domain::edge_target::targets::EdgeTargets;
 use crate::domain::format::{Position, Shape};
-use crate::domain::synapse_target::barrier::Linked;
-use crate::domain::synapse_target::layout::{self, HEADS_START, LINK_BYTES};
-use crate::domain::synapse_target::targets::SynapseTargets;
 use crate::platform::error;
 
 /// Builds the section of a new file, entry after entry in the order they are appended, without
-/// walking a list for each one: it keeps where every list ends. A node that every synapse leads
-/// to would otherwise make building take the square of the synapses. The section grows to at
+/// walking a list for each one: it keeps where every list ends. A node that every edge leads
+/// to would otherwise make building take the square of the edges. The section grows to at
 /// most a limit, the RAM the plan leaves it; past it an append is an error.
 pub struct TargetsBuilder {
-    targets: SynapseTargets,
+    targets: EdgeTargets,
     /// For each record, the byte of the link that is 0 at the end of its list.
     tails: Vec<u64>,
     /// The most bytes the section may take.
     limit: u64,
 }
 
-/// The `synapseTarget` section of a new file of `shape` whose nodes have as many synapses leading
+/// The `edgeTarget` section of a new file of `shape` whose nodes have as many edges leading
 /// to them as from them: its heads and `EDGES` entries a node. Exact for a whole network, where
-/// every synapse leads into the file; a part's share of the network's otherwise.
+/// every edge leads into the file; a part's share of the network's otherwise.
 #[must_use]
 pub fn new_section_bytes(shape: Shape) -> u64 {
     layout::heads_bytes(shape.nodes).saturating_add(
@@ -35,7 +35,7 @@ impl TargetsBuilder {
     /// [`new_section_bytes`] is made at once, the whole network's lists, and the rest of a
     /// part's, if they are more, as they grow.
     pub fn try_new(shape: Shape, limit: u64) -> error::Result<TargetsBuilder> {
-        let mut targets = SynapseTargets::new(shape);
+        let mut targets = EdgeTargets::new(shape);
         let heads: u64 = targets.used_bytes();
         if heads > limit {
             return Err(section_past(heads, limit).into());
@@ -43,7 +43,7 @@ impl TargetsBuilder {
         let expected: u64 = new_section_bytes(shape).min(limit);
         targets
             .bytes
-            .reserve_exact(SynapseTargets::index(expected - heads));
+            .reserve_exact(EdgeTargets::index(expected - heads));
         Ok(TargetsBuilder {
             targets,
             tails: (0..shape.nodes)
@@ -53,14 +53,14 @@ impl TargetsBuilder {
         })
     }
 
-    /// Adds `source` and the synapse `index` to the end of the list of node `record` of the
-    /// file, as [`SynapseTargets::append`] does. An error when the section would pass its limit.
+    /// Adds `source` and the edge `index` to the end of the list of node `record` of the
+    /// file, as [`EdgeTargets::append`] does. An error when the section would pass its limit.
     ///
     /// # Panics
     ///
     /// If `record` isn't a node of the file.
     pub fn append(&mut self, record: u64, source: &Position, index: u32) -> error::Result<()> {
-        let slot: usize = SynapseTargets::index(record);
+        let slot: usize = EdgeTargets::index(record);
         assert!(
             slot < self.tails.len(),
             "record {record} is past the file's {} nodes",
@@ -73,9 +73,9 @@ impl TargetsBuilder {
         }
         // Grown by doubling, never past the limit.
         let bytes: &mut Vec<u8> = &mut self.targets.bytes;
-        if bytes.capacity() < SynapseTargets::index(grown) {
+        if bytes.capacity() < EdgeTargets::index(grown) {
             let more: u64 = used.max(grown - used).min(self.limit - used);
-            bytes.reserve_exact(SynapseTargets::index(more));
+            bytes.reserve_exact(EdgeTargets::index(more));
         }
         let linked: Linked = self
             .targets
@@ -86,7 +86,7 @@ impl TargetsBuilder {
 
     /// The section built.
     #[must_use]
-    pub fn finish(self) -> SynapseTargets {
+    pub fn finish(self) -> EdgeTargets {
         self.targets
     }
 }
@@ -95,7 +95,7 @@ impl TargetsBuilder {
 /// budget leaves it.
 fn section_past(bytes: u64, limit: u64) -> String {
     format!(
-        "the synapseTarget section of the new file grows to {bytes} bytes, past the {limit} the \
+        "the edgeTarget section of the new file grows to {bytes} bytes, past the {limit} the \
          RAM budget leaves it once its chunks are planned (pass --ram-budget, or split the \
          network into more shards with --shard)"
     )
@@ -105,7 +105,7 @@ fn section_past(bytes: u64, limit: u64) -> String {
 mod tests {
     use super::*;
 
-    use crate::domain::synapse_target::testing;
+    use crate::domain::edge_target::testing;
 
     #[test]
     fn the_builder_gives_the_bytes_of_appends_in_the_same_order() {
@@ -122,7 +122,7 @@ mod tests {
         }
         let targets = builder.finish();
         assert_eq!(targets, testing::built());
-        assert!(SynapseTargets::from_bytes(testing::shape(), targets.as_bytes().to_vec()).is_ok());
+        assert!(EdgeTargets::from_bytes(testing::shape(), targets.as_bytes().to_vec()).is_ok());
     }
 
     #[test]
@@ -135,14 +135,12 @@ mod tests {
 
     #[test]
     fn the_builder_grows_to_its_limit_and_no_further() {
-        // A whole network of 5 nodes of 2 synapses: 48 bytes of heads and 10 entries of 14.
+        // A whole network of 5 nodes of 2 edges: 48 bytes of heads and 10 entries of 14.
         assert_eq!(new_section_bytes(testing::shape()), 48 + 10 * 14);
         let mut whole = TargetsBuilder::try_new(testing::shape(), 188).unwrap();
         assert_eq!(whole.targets.bytes.capacity(), 188, "made at once");
-        for synapse in 0..10u32 {
-            whole
-                .append(0, &testing::pos(synapse / 2), synapse % 2)
-                .unwrap();
+        for edge in 0..10u32 {
+            whole.append(0, &testing::pos(edge / 2), edge % 2).unwrap();
         }
         assert_eq!(whole.targets.bytes.capacity(), 188, "never grown");
         // A part's share is made at once; past it the section grows as it goes, to its limit
@@ -156,14 +154,14 @@ mod tests {
             "its share, short of its limit"
         );
         let mut growing = TargetsBuilder::try_new(part, 1000).unwrap();
-        for synapse in 0..10 {
+        for edge in 0..10 {
             growing
-                .append(1, &testing::pos(synapse % 5), synapse / 5)
+                .append(1, &testing::pos(edge % 5), edge / 5)
                 .unwrap();
             assert!(growing.targets.bytes.capacity() <= 1000);
         }
-        for synapse in 0..3 {
-            builder.append(1, &testing::pos(synapse), 0).unwrap();
+        for edge in 0..3 {
+            builder.append(1, &testing::pos(edge), 0).unwrap();
             assert!(builder.targets.bytes.capacity() <= 74);
         }
         let message = builder
@@ -172,7 +170,7 @@ mod tests {
             .to_string();
         assert_eq!(
             message,
-            "the synapseTarget section of the new file grows to 88 bytes, past the 74 the RAM \
+            "the edgeTarget section of the new file grows to 88 bytes, past the 74 the RAM \
              budget leaves it once its chunks are planned (pass --ram-budget, or split the \
              network into more shards with --shard)"
         );

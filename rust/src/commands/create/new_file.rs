@@ -7,10 +7,10 @@ use std::time::Instant;
 
 use crate::commands::create::fill;
 use crate::commands::create::lists;
+use crate::domain::edge_target::{self, ListSizes};
 use crate::domain::format::{Shape, Shard};
 use crate::domain::model::Model;
 use crate::domain::plan::{self, Asks, Budgets, Tier};
-use crate::domain::synapse_target::{self, ListSizes};
 use crate::engine::chunk_processor::ChunkProcessor;
 use crate::engine::options::Options;
 use crate::engine::planning::{self, Setup};
@@ -60,7 +60,7 @@ pub(super) fn create_next(
     // GPU work, and again once the lists are known.
     planning::check_free_disk(
         out,
-        shape.fixed_len() + synapse_target::heads_bytes(shape.nodes),
+        shape.fixed_len() + edge_target::heads_bytes(shape.nodes),
     )?;
 
     setup.print(out, shape, options, 0);
@@ -128,21 +128,21 @@ pub(super) fn check_new_path(out: &Path) -> error::Result<()> {
 
 /// The bytes of the lists the chunks of a new file of `shape` are planned beside. No lists are
 /// read: the section is built in RAM, from the GPU's chunks, and the chunks get what it leaves
-/// of the RAM budget. A whole network's is known before any GPU work (every synapse leads into
+/// of the RAM budget. A whole network's is known before any GPU work (every edge leads into
 /// the file); a part's is planned at its share of the network's, and checked as it grows against
 /// what the chunks leave.
 fn section_to_plan_for(shape: Shape) -> u64 {
     if planning::chunk_budgets() && shape.shard != Shard::WHOLE {
         // The budgets are those of the chunks: the lists get the most a part's may take on top,
-        // every synapse of the network leading into it.
+        // every edge of the network leading into it.
         let network = shape
             .dimensions
             .node_count()
             .saturating_mul(shape.edges_per_node);
-        return synapse_target::heads_bytes(shape.nodes)
-            .saturating_add(network.saturating_mul(synapse_target::entry_bytes(shape.dimensions)));
+        return edge_target::heads_bytes(shape.nodes)
+            .saturating_add(network.saturating_mul(edge_target::entry_bytes(shape.dimensions)));
     }
-    synapse_target::new_section_bytes(shape)
+    edge_target::new_section_bytes(shape)
 }
 
 /// Warns when a run of the new file `out` of `shape`, run by a model that asks for `asks`, would
@@ -160,7 +160,7 @@ fn warn_if_no_run_fits(
     let reserve = plan::list_reserve(section, shape, &barrier, limits);
     if reserve > budgets.ram_bytes {
         println!(
-            "WARNING: a run of {} keeps {} for its incoming lists (synapseTarget), more than the \
+            "WARNING: a run of {} keeps {} for its incoming lists (edgeTarget), more than the \
              RAM budget of {}: run it with a larger --ram-budget, or create the network in shards \
              with --shard",
             out.display(),

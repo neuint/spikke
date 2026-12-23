@@ -6,7 +6,7 @@
 //!
 //! - `from_network`: `create NETWORK`: which shards, where, and with what, then a new file each.
 //! - `new_file`: the command: checks, the plan, the lists, then the records.
-//! - `lists`: the incoming lists of the new file, from where every synapse of the space leads.
+//! - `lists`: the incoming lists of the new file, from where every edge of the space leads.
 //! - `fill`: the records: in RAM and then written, or chunk by chunk into the file.
 
 mod fill;

@@ -11,7 +11,7 @@ use crate::engine::sections::IO_SLICE_BYTES;
 use crate::platform::error;
 use crate::platform::size;
 
-/// Index in the file of `shape` of the edge record that `edit` changes, a synapse the file holds.
+/// Index in the file of `shape` of the edge record that `edit` changes, of an edge the file holds.
 fn edit_record(edit: &Edit, shape: Shape) -> u64 {
     (edit.source - shape.first_node) * shape.edges_per_node + u64::from(edit.index)
 }
@@ -26,7 +26,7 @@ pub fn apply_edits_in_ram(
 ) -> Vec<u64> {
     let size = shape.edge_bytes();
     let mut records: Vec<u64> = Vec::new();
-    // Sorted, the edits of one synapse are next to each other.
+    // Sorted, the edits of one edge are next to each other.
     for same in edits.chunk_by(|a, b| (a.source, a.index) == (b.source, b.index)) {
         let record = edit_record(&same[0], shape);
         let bytes = &mut edges[size::to_usize(record * size)..size::to_usize((record + 1) * size)];
@@ -134,7 +134,7 @@ mod tests {
         let mut file = GraphFile::create_new(
             &path,
             shape,
-            crate::domain::synapse_target::heads_bytes(shape.nodes),
+            crate::domain::edge_target::heads_bytes(shape.nodes),
         )
         .expect("create");
         let edges = testing::pattern(shape.edge_section_bytes(), 3);

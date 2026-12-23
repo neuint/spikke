@@ -1,11 +1,11 @@
 import type { Position, Sizes } from '../types';
 
-/** Number of neurons in the space. Exact up to 2^53. */
+/** Number of nodes in the space. Exact up to 2^53. */
 export function nodeCount(sizes: Sizes): number {
   return sizes.reduce((total, size) => total * size, 1);
 }
 
-/** Position of neuron `index`: mixed radix, dimension 0 least significant, as in domain/format/. */
+/** Position of node `index`: mixed radix, dimension 0 least significant, as in domain/format/. */
 export function positionOf(sizes: Sizes, index: number): Position {
   const position: Position = sizes.map(() => 0);
   let rest = index;

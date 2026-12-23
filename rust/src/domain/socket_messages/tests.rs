@@ -57,9 +57,9 @@ fn a_message_the_run_cannot_take_says_why() {
         (r#"{"signals": [[1, 0]]}"#, "signal 0: a message is"),
         (
             r#"{"signals": [[1, 0, 1], [4, 0, 1]]}"#,
-            "signal 1: neuron 4 is not one of the inputs",
+            "signal 1: node 4 is not one of the inputs",
         ),
-        (r#"{"signals": [[-1, 0, 1]]}"#, "a neuron is an index"),
+        (r#"{"signals": [[-1, 0, 1]]}"#, "a node is an index"),
         (r#"{"signals": [[1, 2, 1]]}"#, "channels are 0 to 1"),
         (r#"{"signals": [[1, 0, 2147483648]]}"#, "32-bit integer"),
         (r#"{"signals": [[1, 0, 1.5]]}"#, "32-bit integer"),
@@ -73,7 +73,7 @@ fn a_message_the_run_cannot_take_says_why() {
 }
 
 #[test]
-fn hello_names_the_network_and_its_neurons() {
+fn hello_names_the_network_and_its_nodes() {
     let live = LiveIo {
         inputs: set(vec![Range { start: 0, end: 4 }]),
         outputs: set(vec![9..10, 2..3]),

@@ -32,14 +32,14 @@ export function StitchLab() {
     const stepX = (W - 16) / columns;
     const stepY = (H - 16) / (TOTAL / columns);
     context.clearRect(0, 0, W, H);
-    for (let neuron = 0; neuron < TOTAL; neuron++) {
-      const part = held.find(p => neuron >= p.first && neuron < p.first + p.count);
-      const inRange = neuron >= first && neuron < first + count;
+    for (let node = 0; node < TOTAL; node++) {
+      const part = held.find(p => node >= p.first && node < p.first + p.count);
+      const inRange = node >= first && node < first + count;
       context.globalAlpha = inRange ? 1 : 0.35;
       context.beginPath();
       context.arc(
-        8 + ((neuron % columns) + 0.5) * stepX,
-        8 + (Math.floor(neuron / columns) + 0.5) * stepY,
+        8 + ((node % columns) + 0.5) * stepX,
+        8 + (Math.floor(node / columns) + 0.5) * stepY,
         inRange ? 5 : 3.5,
         0,
         7,
@@ -60,7 +60,7 @@ export function StitchLab() {
     const part = piece.part;
     if (!part) return `gap      ${piece.count} records nobody holds: zeros keep their place`;
     const from = part.first + piece.first;
-    return `ask ${part.machine}  GET /api/replicas/${part.name}/bytes?machine=${part.machine}&section=neurons&first=${piece.first}&count=${piece.count}     (neurons ${from}–${from + piece.count - 1})`;
+    return `ask ${part.machine}  GET /api/replicas/${part.name}/bytes?machine=${part.machine}&section=nodes&first=${piece.first}&count=${piece.count}     (nodes ${from}–${from + piece.count - 1})`;
   });
   return (
     <Lab title="Try it: take machines away">
@@ -83,7 +83,7 @@ export function StitchLab() {
             className={answers[part.shard] ? MACHINES[part.shard].tone : 'gone'}
             style={{ flex: 1 }}>
             {answers[part.shard]
-              ? `shard ${part.shard} on ${part.machine} · neurons ${part.first}–${part.first + part.count - 1}`
+              ? `shard ${part.shard} on ${part.machine} · nodes ${part.first}–${part.first + part.count - 1}`
               : `shard ${part.shard}: nobody answers`}
           </div>
         ))}
@@ -93,7 +93,7 @@ export function StitchLab() {
         <Slider
           size="small"
           className="w-l"
-          label="Read neurons from"
+          label="Read nodes from"
           min={0}
           max={TOTAL - 1}
           value={first}
@@ -110,7 +110,7 @@ export function StitchLab() {
         />
       </Controls>
       <Out>
-        {`neurons ${first}–${first + count - 1} of the network become ${lines.length} piece${lines.length === 1 ? '' : 's'}:\n${lines.join('\n')}`}
+        {`nodes ${first}–${first + count - 1} of the network become ${lines.length} piece${lines.length === 1 ? '' : 's'}:\n${lines.join('\n')}`}
       </Out>
     </Lab>
   );

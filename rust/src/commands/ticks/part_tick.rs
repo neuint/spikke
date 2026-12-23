@@ -3,9 +3,9 @@
 use crate::commands::ticks::in_ram;
 use crate::commands::ticks::part::Part;
 use crate::commands::ticks::tick_run::Feeds;
+use crate::domain::edge_target::{Connect, OwnMove};
 use crate::domain::edit::Edit;
 use crate::domain::format::Shape;
-use crate::domain::synapse_target::{Connect, OwnMove};
 use crate::engine::chunk_processor::{OUTPUT_BYTES, Sent};
 use crate::engine::sections::{self, ChunkBytes};
 use crate::engine::watch::Watch;
@@ -16,13 +16,13 @@ use crate::platform::size;
 
 /// What a tick of every part left for the barrier.
 pub(super) struct Results {
-    /// What the synapses sent to nodes of other parts.
+    /// What the edges sent to nodes of other parts.
     pub(super) sent: Vec<Sent>,
-    /// The edits of synapses the neurons asked for.
+    /// The edits of edges the nodes asked for.
     pub(super) edits: Vec<Edit>,
-    /// The synapses whose own result leads elsewhere.
+    /// The edges whose own result leads elsewhere.
     pub(super) moved: Vec<OwnMove>,
-    /// The synapses the neurons asked to add.
+    /// The edges the nodes asked to add.
     pub(super) connects: Vec<Connect>,
 }
 

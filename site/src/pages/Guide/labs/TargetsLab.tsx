@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Choice, Controls, Lab, Out } from '../../../components';
 import { Badge, Button } from '../../../ds';
-import { headsBytes, NO_INDEX, type SynapseTargets } from '../../../model/targets';
+import { type EdgeTargets, headsBytes, NO_INDEX } from '../../../model/targets';
 import { NODES, targetsSteps } from './targetsSteps';
 
 const STEPS = targetsSteps();
@@ -10,7 +10,7 @@ type Shown = 'section' | 'chunk 0' | 'chunk 1';
 
 /** The cells of a section (or a view): the free pointer, the heads, and the heap, entry by entry
  * with the holes between them. `hot` names the bytes a step wrote. */
-function Cells({ targets, hot }: { targets: SynapseTargets; hot: number[] }) {
+function Cells({ targets, hot }: { targets: EdgeTargets; hot: number[] }) {
   const heat = (from: number, to: number) => (hot.some(at => at >= from && at < to) ? ' hot' : '');
   const used = targets.used();
   const live = new Set<number>();
@@ -59,14 +59,14 @@ function Cells({ targets, hot }: { targets: SynapseTargets; hot: number[] }) {
   return <div className="parts heap">{cells}</div>;
 }
 
-/** The synapseTarget section of five neurons, step by step: appends, a move, a connect, and a
+/** The edgeTarget section of five nodes, step by step: appends, a move, a connect, and a
  * barrier whose holes outweigh the entries, so it compacts; and the view of a chunk. */
 export function TargetsLab() {
   const [at, setAt] = useState(6);
   const [shown, setShown] = useState<Shown>('section');
   const step = STEPS[at];
   const { targets } = step;
-  // Chunks of 4 neurons, as a run makes them: the view of neurons 0–3, and of neuron 4.
+  // Chunks of 4 nodes, as a run makes them: the view of nodes 0–3, and of node 4.
   const view =
     shown === 'section'
       ? null
@@ -85,14 +85,14 @@ export function TargetsLab() {
       })
       .join('  →  ');
     const head = String(shownTargets.read(shownTargets.headOf(record))).padStart(3);
-    return `neuron ${shownTargets.firstNode + record}   head ${head}   ${list || '(empty)'}`;
+    return `node ${shownTargets.firstNode + record}   head ${head}   ${list || '(empty)'}`;
   });
   const first = view ? view.firstNode : 0;
   const where = view
-    ? `In the view of ${view.nodes === 1 ? `neuron ${first}` : `neurons ${first}–${first + view.nodes - 1}`}: heads and @ are bytes of the view, not of the section`
+    ? `In the view of ${view.nodes === 1 ? `node ${first}` : `nodes ${first}–${first + view.nodes - 1}`}: heads and @ are bytes of the view, not of the section`
     : 'In the section: heads and @ are bytes of the section';
   return (
-    <Lab title="Try it: the lists of five neurons">
+    <Lab title="Try it: the lists of five nodes">
       <Controls>
         <Button size="small" variant="bordered" onClick={() => setAt(0)}>
           Start
@@ -110,8 +110,8 @@ export function TargetsLab() {
           label="Show"
           options={[
             { value: 'section', label: 'the section' },
-            { value: 'chunk 0', label: 'the view of neurons 0–3' },
-            { value: 'chunk 1', label: 'the view of neuron 4' },
+            { value: 'chunk 0', label: 'the view of nodes 0–3' },
+            { value: 'chunk 1', label: 'the view of node 4' },
           ]}
           value={shown}
           onChange={setShown}
@@ -122,8 +122,8 @@ export function TargetsLab() {
       <div className="legend">
         <Badge type="secondary">free pointer</Badge>
         <Badge type="primary">head: the first entry's byte, 0 for none</Badge>
-        <Badge type="warning">entry: source, synapse index, next</Badge>
-        <Badge type="highlight">a synapse added by connect: index NO_INDEX</Badge>
+        <Badge type="warning">entry: source, edge index, next</Badge>
+        <Badge type="highlight">an edge added by connect: index NO_INDEX</Badge>
         <Badge type="secondary">hole: an entry removed, zeros</Badge>
       </div>
       <Out>
@@ -134,7 +134,7 @@ export function TargetsLab() {
           '',
           `section ${targets.used()} bytes: heads ${headsBytes(NODES)}, entries ${targets.liveBytes()}, holes ${targets.holesBytes()}`,
           view
-            ? `the view: ${view.used()} bytes, its length in bytes 0..8, a head for each neuron of the chunk, its lists with no hole; a byte the model reads is one of the view`
+            ? `the view: ${view.used()} bytes, its length in bytes 0..8, a head for each node of the chunk, its lists with no hole; a byte the model reads is one of the view`
             : '',
         ].join('\n')}
       </Out>

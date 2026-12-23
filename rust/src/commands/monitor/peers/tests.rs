@@ -93,7 +93,7 @@ fn passes_requests_for_a_peers_file_on() {
         testing::graph(dir.path(), "their name.bin"),
     );
     let monitor = linked(&[own], &[theirs]);
-    let url = "/api/replicas/their%20name.bin/bytes?machine=there&section=neurons&first=1&count=1";
+    let url = "/api/replicas/their%20name.bin/bytes?machine=there&section=nodes&first=1&count=1";
     let response = monitor.respond(&testing::get(url));
     assert_eq!(response.status, 200);
     assert_eq!(response.content_type, BYTES);
@@ -102,9 +102,9 @@ fn passes_requests_for_a_peers_file_on() {
     let url = "/api/replicas/their%20name.bin/bytes?section=outputs&first=0&count=1&machine=there";
     assert_eq!(monitor.respond(&testing::get(url)).status, 404);
     // Without the machine, or with this machine's name, the file is looked for here.
-    let local = "/api/replicas/own.bin/bytes?machine=here&section=neurons&first=0&count=1";
+    let local = "/api/replicas/own.bin/bytes?machine=here&section=nodes&first=0&count=1";
     assert_eq!(monitor.respond(&testing::get(local)).status, 200);
-    let url = "/api/replicas/their%20name.bin/bytes?section=neurons&first=0&count=1";
+    let url = "/api/replicas/their%20name.bin/bytes?section=nodes&first=0&count=1";
     assert_eq!(monitor.respond(&testing::get(url)).status, 404);
 }
 
@@ -115,7 +115,7 @@ fn a_peer_that_fails_is_reported_and_never_trusted_with_the_page() {
     let monitor = linked(&[own], &[]);
     let bytes = |machine: &str| {
         let url =
-            format!("/api/replicas/x.bin/bytes?machine={machine}&section=neurons&first=0&count=1");
+            format!("/api/replicas/x.bin/bytes?machine={machine}&section=nodes&first=0&count=1");
         monitor.respond(&testing::get(&url))
     };
     let gone = bytes("gone");
@@ -175,13 +175,13 @@ fn peers_are_answered_about_own_files_only() {
         "peers' files aren't passed on"
     );
     assert_eq!(monitor.respond_peer("/peer/hello").status, 200);
-    let url = "/peer/replicas/own.bin/bytes?section=synapses&first=0&count=1";
+    let url = "/peer/replicas/own.bin/bytes?section=edges&first=0&count=1";
     assert_eq!(
         monitor.respond_peer(url).body,
         (191..=200).rev().collect::<Vec<u8>>()
     );
     // A peer can't reach further through this machine, nor into the browser's side.
-    let url = "/peer/replicas/theirs.bin/bytes?machine=there&section=neurons&first=0&count=1";
+    let url = "/peer/replicas/theirs.bin/bytes?machine=there&section=nodes&first=0&count=1";
     assert_eq!(monitor.respond_peer(url).status, 404);
     assert_eq!(monitor.respond_peer("/api/replicas").status, 404);
     assert_eq!(monitor.respond_peer("/").status, 404);
@@ -195,6 +195,6 @@ fn a_monitor_alone_is_the_machine_local() {
     let machines = testing::body_json(&monitor.respond(&testing::get("/api/machines")));
     assert_eq!(machines.as_array().expect("a list").len(), 1);
     assert_eq!(machines[0]["name"], "local");
-    let url = "/api/replicas/own.bin/bytes?machine=elsewhere&section=neurons&first=0&count=1";
+    let url = "/api/replicas/own.bin/bytes?machine=elsewhere&section=nodes&first=0&count=1";
     assert_eq!(monitor.respond(&testing::get(url)).status, 404);
 }

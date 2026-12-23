@@ -36,7 +36,7 @@ function sectionsOf(detail: RecordsDetail): Section[] {
     { name: 'edges', bytes: space.total * edges * space.edge },
     // An inbox value for each channel of the model, which the file's header holds.
     { name: 'inboxes', bytes: null },
-    // A new file of a whole network: the free pointer, a head per node, an entry per synapse.
+    // A new file of a whole network: the free pointer, a head per node, an entry per edge.
     {
       name: 'lists',
       bytes: 8n + 8n * space.total + space.total * edges * (space.edge + 6n),
@@ -63,7 +63,7 @@ export function recordsPicture(detail: RecordsDetail): Drawn {
   const phases: Phase[] = [
     {
       label: 'set-up',
-      note: `A ${detail.space} file with ${plural(detail.edges, 'edge')} per node: header, node records, edge records, inboxes and the lists of incoming synapses (synapseTarget).`,
+      note: `A ${detail.space} file with ${plural(detail.edges, 'edge')} per node: header, node records, edge records, inboxes and the lists of incoming edges (edgeTarget).`,
       seconds: 2.2,
     },
     { label: focus, note: FOCUS_NOTE[focus] ?? `The test looks at the ${focus}.`, seconds: 4.4 },

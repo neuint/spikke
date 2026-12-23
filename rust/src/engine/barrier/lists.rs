@@ -1,9 +1,9 @@
-//! The incoming lists at the barrier: they follow the synapses that moved and get those that
+//! The incoming lists at the barrier: they follow the edges that moved and get those that
 //! were added, go back to the GPU, and end the run when they outgrow the room planned for them.
 
 use std::ops::Range;
 
-use crate::domain::synapse_target::{self, Connect, Moves, SynapseTargets};
+use crate::domain::edge_target::{self, Connect, EdgeTargets, Moves};
 use crate::engine::chunk_processor::ChunkProcessor;
 use crate::platform::error;
 
@@ -24,7 +24,7 @@ pub enum Outgrown {
 /// What [`move_lists`] did to the lists of a file at a barrier.
 #[derive(Debug, Default)]
 pub struct Moved {
-    /// The byte ranges of the section it changed (see [`synapse_target::Applied::written`]):
+    /// The byte ranges of the section it changed (see [`edge_target::Applied::written`]):
     /// none when no list did, the whole section when the barrier compacted it.
     pub written: Vec<Range<u64>>,
     /// Whether the lists grew past the room the run planned for them: the section past its room
@@ -39,7 +39,7 @@ pub struct Moved {
 /// first: of lists past both, it is what a run of other budgets would have stopped at too.
 pub fn outgrown_lists(
     processor: &ChunkProcessor,
-    targets: &SynapseTargets,
+    targets: &EdgeTargets,
     section_cap: u64,
 ) -> Option<Outgrown> {
     if targets.used_bytes() > section_cap {
@@ -54,16 +54,16 @@ pub fn outgrown_lists(
 }
 
 /// The chunk of `chunk_nodes` nodes (the last one may be shorter) whose view of `targets` is the
-/// longest, the first of those, and the length of that view (`SynapseTargets::view`): walked
+/// longest, the first of those, and the length of that view (`EdgeTargets::view`): walked
 /// list by list, with nothing held but the sums.
-fn largest_chunk_view(targets: &SynapseTargets, chunk_nodes: u64) -> (Range<u64>, u64) {
+fn largest_chunk_view(targets: &EdgeTargets, chunk_nodes: u64) -> (Range<u64>, u64) {
     let nodes = targets.node_count();
     let mut largest: (Range<u64>, u64) = (0..0, 0);
     let mut first = 0u64;
     while first < nodes {
         let chunk = first..(first + chunk_nodes).min(nodes);
         let count = chunk.end - chunk.start;
-        let bytes = synapse_target::heads_bytes(count) + targets.list_bytes(chunk.start, count);
+        let bytes = edge_target::heads_bytes(count) + targets.list_bytes(chunk.start, count);
         if bytes > largest.1 {
             largest = (chunk.clone(), bytes);
         }
@@ -78,7 +78,7 @@ fn largest_chunk_view(targets: &SynapseTargets, chunk_nodes: u64) -> (Range<u64>
 /// and for a file of one chunk that view itself ([`upload_lists`]). Only replicas run past lists
 /// that outgrew their room, for at most one tick: no replica passes a barrier without every shard,
 /// and one that is behind its group leaves the run where its lists outgrew.
-pub fn fit_lists(processor: &mut ChunkProcessor, targets: &SynapseTargets) -> error::Result<()> {
+pub fn fit_lists(processor: &mut ChunkProcessor, targets: &EdgeTargets) -> error::Result<()> {
     let (_, bytes) = largest_chunk_view(targets, processor.chunk_nodes());
     if !processor.has_room_for(bytes) {
         processor.grow_view(bytes)?;
@@ -89,7 +89,7 @@ pub fn fit_lists(processor: &mut ChunkProcessor, targets: &SynapseTargets) -> er
 /// Puts the lists `targets` on the GPU for the ticks that follow, if the file of `processor` is
 /// one chunk that stays there: its view of every record. A streamed chunk takes its own view
 /// with its records (`ChunkProcessor::tick_chunk`).
-pub fn upload_lists(processor: &mut ChunkProcessor, targets: &SynapseTargets) -> error::Result<()> {
+pub fn upload_lists(processor: &mut ChunkProcessor, targets: &EdgeTargets) -> error::Result<()> {
     if processor.chunk_nodes() < targets.node_count() {
         return Ok(());
     }
@@ -97,17 +97,17 @@ pub fn upload_lists(processor: &mut ChunkProcessor, targets: &SynapseTargets) ->
 }
 
 /// Makes the lists of a file follow `moves`, the tick's changes of destination
-/// ([`destination_changes`]), and adds `connects`, the synapses the tick's neurons asked to add
+/// ([`destination_changes`]), and adds `connects`, the edges the tick's nodes asked to add
 /// that lead into the file (a part's of [`route_barrier`]), at the barrier: after the edits and
 /// before `end_tick`, so the next tick reads them. On the host, then, when they are still in the
 /// room the run planned for them (`section_cap` bytes of RAM, and the GPU's view buffer for every
 /// chunk: [`outgrown_lists`]), on the GPU for a file of one chunk ([`upload_lists`]); a streamed
 /// chunk takes them with its records. A barrier whose holes outweigh the entries in use compacts
-/// the lists (`SynapseTargets::apply_barrier`), and then the whole section is written: a
+/// the lists (`EdgeTargets::apply_barrier`), and then the whole section is written: a
 /// compaction is never put off, so it comes at the same tick in every tier.
 pub fn move_lists(
     processor: &mut ChunkProcessor,
-    targets: &mut SynapseTargets,
+    targets: &mut EdgeTargets,
     section_cap: u64,
     moves: &Moves,
     connects: &[Connect],
@@ -151,7 +151,7 @@ pub fn outgrown(tick: u64, why: &Outgrown) -> String {
         ),
     };
     format!(
-        "the incoming lists (synapseTarget) {past} at tick {tick}: run again to go on; the next \
+        "the incoming lists (edgeTarget) {past} at tick {tick}: run again to go on; the next \
          run plans for the lists as they are"
     )
 }

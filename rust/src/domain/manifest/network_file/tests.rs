@@ -76,7 +76,7 @@ fn the_settings_of_a_run_have_defaults_and_bounds() {
 
 #[test]
 fn a_file_without_an_id_or_replicas_is_a_network_to_create() {
-    let text = "space: 7x11x13\nedges: 3\nshards:\n  - neurons: 900\n  -\n  - {}\n";
+    let text = "space: 7x11x13\nedges: 3\nshards:\n  - nodes: 900\n  -\n  - {}\n";
     let manifest = parse(text);
     assert_eq!(manifest.ranges(), [0..900, 900..950, 950..1001]);
     assert!(manifest.replicas.is_empty());
@@ -121,7 +121,7 @@ fn the_hash_covers_what_replicas_must_agree_on() {
         ("edges: 3", "edges: 4"),
         (
             "shards: [{}, {quorum: 1}]",
-            "shards: [{neurons: 501}, {quorum: 1}]",
+            "shards: [{nodes: 501}, {quorum: 1}]",
         ),
         ("quorum: 2", "quorum: 3"),
         ("checkpoint: 100", "checkpoint: 101"),
@@ -158,9 +158,9 @@ fn the_hash_covers_what_replicas_must_agree_on() {
     assert_eq!(sized("3"), sized("[{}, {}, {}]"));
     assert_eq!(
         sized("3"),
-        sized("[{neurons: 333}, {neurons: 334}, {neurons: 334}]")
+        sized("[{nodes: 333}, {nodes: 334}, {nodes: 334}]")
     );
-    assert_ne!(sized("3"), sized("[{neurons: 334}, {}, {}]"));
+    assert_ne!(sized("3"), sized("[{nodes: 334}, {}, {}]"));
 }
 
 #[test]

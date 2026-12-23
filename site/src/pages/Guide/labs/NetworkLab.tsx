@@ -75,7 +75,7 @@ export function NetworkLab() {
           className="drawing"
           viewBox="0 0 940 150"
           role="img"
-          aria-label="Which neuron had an output in which tick"
+          aria-label="Which node had an output in which tick"
         />
       </div>
     </Lab>

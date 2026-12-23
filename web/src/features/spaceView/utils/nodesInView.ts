@@ -1,7 +1,7 @@
 import type { Position, ProjectionMatrix, Sizes, Slice } from '@domain/space';
 import { type Camera, type ScenePoint, screenOf } from './scene';
 
-/** How far outside the view a neuron is still drawn, in pixels: a dot on the edge shows in part. */
+/** How far outside the view a node is still drawn, in pixels: a dot on the edge shows in part. */
 export const VIEW_MARGIN = 8;
 
 /** A move on the screen: where a point goes, and how much further away it gets. */
@@ -13,13 +13,13 @@ type Reach = { minX: number; maxX: number; minY: number; maxY: number };
 const NONE: Reach = { minX: 0, maxX: 0, minY: 0, maxY: 0 };
 
 /**
- * Every neuron on the slice whose point is in the view (within `VIEW_MARGIN`), or null when
+ * Every node on the slice whose point is in the view (within `VIEW_MARGIN`), or null when
  * there are more than `limit`. Without perspective the screen is linear in the coordinates, so
- * the coordinates of each dimension that can still put a neuron on the screen are a range, given
+ * the coordinates of each dimension that can still put a node on the screen are a range, given
  * those of the dimensions above it and how far the ones below can move it: the space is never
- * walked neuron by neuron, only what is in view, and finding them costs what drawing them does.
+ * walked node by node, only what is in view, and finding them costs what drawing them does.
  */
-export function neuronsInView(
+export function nodesInView(
   sizes: Sizes,
   matrix: ProjectionMatrix,
   slice: Slice,
@@ -65,7 +65,7 @@ export function neuronsInView(
   const right = width + VIEW_MARGIN;
   const top = -VIEW_MARGIN;
   const bottom = height + VIEW_MARGIN;
-  // Adds the neurons in view whose coordinates above `dimension` are given, the point and index
+  // Adds the nodes in view whose coordinates above `dimension` are given, the point and index
   // they make so far; false once there are more than the limit.
   const visit = (dimension: number, at: Move, index: number): boolean => {
     const step = steps[dimension];

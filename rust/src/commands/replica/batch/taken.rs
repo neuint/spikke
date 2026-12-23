@@ -1,22 +1,22 @@
 //! What a shard takes from the batches committed to it in a tick: the signals into its
-//! inboxes, the edits of its synapses, and the changes of its lists.
+//! inboxes, the edits of its edges, and the changes of its lists.
 
 use std::error::Error;
 use std::ops::Range;
 
 use crate::commands::replica::batch::records::BatchRecords;
+use crate::domain::edge_target::{Connect, DestinationChange, Moves, OwnMove};
 use crate::domain::edit::{self, Edit};
 use crate::domain::format::Shape;
-use crate::domain::synapse_target::{Connect, DestinationChange, Moves, OwnMove};
 use crate::engine::chunk_processor::Incoming;
 use crate::platform::error;
 
 /// What the committed batches a shard of `shape` takes in a tick, `taken` (each with the shard
-/// that sent it), change of its lists: every change of destination of the network's synapses,
-/// in the order they apply in, and the synapses to add that lead into the shard, in the order
+/// that sent it), change of its lists: every change of destination of the network's edges,
+/// in the order they apply in, and the edges to add that lead into the shard, in the order
 /// they are added in. `ranges` are the node ranges of every shard. An error if a batch holds a
-/// change its shard can't have made (of a synapse that isn't its own, unless one of its neurons
-/// asked for it), of a synapse that doesn't exist or to a node outside the space, or a synapse
+/// change its shard can't have made (of an edge that isn't its own, unless one of its nodes
+/// asked for it), of an edge that doesn't exist or to a node outside the space, or an edge
 /// to add that doesn't come from its shard or lead into this one: a committed batch is what a
 /// quorum voted, but the lists can't follow those.
 pub fn list_changes(
@@ -45,7 +45,7 @@ pub fn list_changes(
                 || change.destination >= nodes
             {
                 return Err(refused(format!(
-                    "moves synapse {} of node {} to node {}",
+                    "moves edge {} of node {} to node {}",
                     change.index, change.source, change.destination
                 )));
             }
@@ -53,7 +53,7 @@ pub fn list_changes(
         for connect in &records.connects {
             if !sender.contains(&connect.source) || !held.contains(&connect.to) {
                 return Err(refused(format!(
-                    "adds a synapse from node {} to node {}",
+                    "adds an edge from node {} to node {}",
                     connect.source, connect.to
                 )));
             }
@@ -93,8 +93,8 @@ pub fn add_to_inboxes(inboxes: &mut [u8], channels: u32, signals: &[Incoming]) {
 }
 
 /// The edits of the batches a shard of `shape` takes in a tick, `edits`, in the order they are
-/// applied in. An error if one isn't of a synapse the shard holds: a committed batch is what a
-/// quorum voted, but an edit of a synapse elsewhere can't be applied here.
+/// applied in. An error if one isn't of an edge the shard holds: a committed batch is what a
+/// quorum voted, but an edit of an edge elsewhere can't be applied here.
 pub fn edits_of_shard(mut edits: Vec<Edit>, shape: Shape) -> error::Result<Vec<Edit>> {
     let held = shape.first_node..shape.first_node + shape.nodes;
     if let Some(away) = edits
@@ -102,7 +102,7 @@ pub fn edits_of_shard(mut edits: Vec<Edit>, shape: Shape) -> error::Result<Vec<E
         .find(|edit| !edit::is_valid(edit, shape) || !held.contains(&edit.source))
     {
         return Err(format!(
-            "a committed batch edits synapse {} of node {}, which isn't one of this shard's",
+            "a committed batch edits edge {} of node {}, which isn't one of this shard's",
             away.index, away.source
         )
         .into());

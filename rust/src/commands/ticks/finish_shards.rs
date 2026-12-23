@@ -10,8 +10,8 @@ use crate::commands::ticks::part::Part;
 use crate::commands::ticks::shards::ShardRun;
 use crate::commands::ticks::tick_parts;
 use crate::commands::ticks::tick_run::{Feeds, TickRun};
+use crate::domain::edge_target::EdgeTargets;
 use crate::domain::format::{Shape, Status};
-use crate::domain::synapse_target::SynapseTargets;
 use crate::engine::barrier;
 use crate::engine::chunk_processor::ChunkProcessor;
 use crate::engine::report;
@@ -60,7 +60,7 @@ pub(super) fn finish_shards(run: ShardRun) -> error::Result<()> {
     overwrite_held(&mut parts, ticks, interrupt)?;
     println!(
         "done: {} parts overwritten in {}: {ticks} ticks, now at tick {last_tick}, {} \
-         signals between parts, all {} nodes processed, {} synapse record(s) written (GPU time {})",
+         signals between parts, all {} nodes processed, {} edge record(s) written (GPU time {})",
         parts.len(),
         progress::human_duration(start.elapsed()),
         ticked.signals,
@@ -159,7 +159,7 @@ fn overwrite_held(parts: &mut [Part], ticks: u64, interrupt: &Interrupt) -> erro
 /// inboxes, read back from the GPU, its lists and the tick count.
 fn state_to_save<'run, 'gpu>(
     processor: &'run mut ChunkProcessor<'gpu>,
-    targets: &'run mut SynapseTargets,
+    targets: &'run mut EdgeTargets,
     section_cap: u64,
     ticks: u64,
     shape: Shape,

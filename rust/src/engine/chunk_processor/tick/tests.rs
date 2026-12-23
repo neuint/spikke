@@ -61,7 +61,7 @@ fn the_gpu_digest_of_every_tick_is_the_hosts_in_any_chunks() {
 }
 
 #[test]
-fn the_gpu_digest_covers_the_synapses_of_every_model() {
+fn the_gpu_digest_covers_the_edges_of_every_model() {
     digests_match(&Model::load(None).expect("built-in model"));
     let source = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -77,7 +77,7 @@ fn digests_match(model: &Model) {
     let count = shape.nodes as usize;
     let mut results: Vec<Vec<Vec<u32>>> = Vec::new();
     for chunk in [count, 1000, 96] {
-        let empty = SynapseTargets::new(shape);
+        let empty = EdgeTargets::new(shape);
         let mut processor = ChunkProcessor::try_new(
             &gpu,
             shape,
@@ -136,7 +136,7 @@ fn the_built_in_model_gives_the_same_bytes_in_any_chunks() {
     let shape = Shape::try_new(Dimensions::try_new(&[7, 11, 13]).unwrap(), 3).expect("shape");
     let mut results: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
     for chunk in [NODES, 96] {
-        let empty = SynapseTargets::new(shape);
+        let empty = EdgeTargets::new(shape);
         let mut processor = ChunkProcessor::try_new(
             &gpu,
             shape,
@@ -168,10 +168,7 @@ fn the_built_in_model_gives_the_same_bytes_in_any_chunks() {
         }
         let mut inboxes = vec![0u8; NODES * 4];
         processor.read_inboxes(&mut inboxes).expect("inboxes");
-        assert!(
-            inboxes.iter().any(|&b| b != 0),
-            "no neuron fired in 4 ticks"
-        );
+        assert!(inboxes.iter().any(|&b| b != 0), "no node fired in 4 ticks");
         nodes.extend_from_slice(&inboxes);
         results.push((nodes, edges));
     }

@@ -1,42 +1,42 @@
-// A model for tests of synapses that move, with results that have a closed form. Neuron `n`
-// leads to neuron `n + 1` (wrapping around the space), one synapse each. Only neuron 0 (the one
-// whose coordinate 0 is 0) fires: its output is 1, and its synapse sends 1 on channel 0. From
-// tick 2 on that synapse leads to neuron `n + 2`; every other synapse stays where it leads, and
-// no synapse changes its info.
+// A model for tests of edges that move, with results that have a closed form. Node `n`
+// leads to node `n + 1` (wrapping around the space), one edge each. Only node 0 (the one
+// whose coordinate 0 is 0) fires: its output is 1, and its edge sends 1 on channel 0. From
+// tick 2 on that edge leads to node `n + 2`; every other edge stays where it leads, and
+// no edge changes its info.
 //
-// Neuron info: bytes 0..4 the sum of everything it read.
+// Node info: bytes 0..4 the sum of everything it read.
 
-import package::core::structs::{NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
-import package::core::api::{getCoordinate, getNeuronI32, setNeuronI32};
+import package::core::structs::{NodeContext, NodeInfo, NodeResult, Signal, EdgeContext, EdgeInfo, EdgeInit, EdgeResult};
+import package::core::api::{getCoordinate, getNodeI32, setNodeI32};
 import package::core::navigate::positionAfter;
 
 const CHANNELS: u32 = 1u;
 
-fn initNeuron(context: NeuronContext) -> NeuronInfo {
-    var info: NeuronInfo;
+fn initNode(context: NodeContext) -> NodeInfo {
+    var info: NodeInfo;
     return info;
 }
 
-fn initSynapse(context: SynapseContext) -> SynapseInit {
-    var info: SynapseInfo;
-    return SynapseInit(positionAfter(context.source, 1u), info);
+fn initEdge(context: EdgeContext) -> EdgeInit {
+    var info: EdgeInfo;
+    return EdgeInit(positionAfter(context.source, 1u), info);
 }
 
-fn neuron(info: NeuronInfo, inbox: array<i32, CHANNELS>, context: NeuronContext) -> NeuronResult {
+fn node(info: NodeInfo, inbox: array<i32, CHANNELS>, context: NodeContext) -> NodeResult {
     var next = info;
     var received = inbox;
-    setNeuronI32(&next, 0u, getNeuronI32(info, 0u) + received[0]);
+    setNodeI32(&next, 0u, getNodeI32(info, 0u) + received[0]);
     var output = 0u;
     if (getCoordinate(context.position, 0u) == 0u) {
         output = 1u;
     }
-    return NeuronResult(next, output);
+    return NodeResult(next, output);
 }
 
-fn synapse(info: SynapseInfo, neuron: NeuronInfo, output: u32, context: SynapseContext) -> SynapseResult {
+fn edge(info: EdgeInfo, node: NodeInfo, output: u32, context: EdgeContext) -> EdgeResult {
     var destination = context.destination;
     if (getCoordinate(context.source, 0u) == 0u && context.tick >= 2u) {
         destination = positionAfter(context.source, 2u);
     }
-    return SynapseResult(Signal(0u, i32(output)), info, destination);
+    return EdgeResult(Signal(0u, i32(output)), info, destination);
 }

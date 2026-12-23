@@ -15,7 +15,7 @@ import {
 
 // A model and its set-up files: `create` asks the model for each new record and passes it through
 // the set-up files in the order given, which set the version byte and the info. Then the ticks:
-// the edges send into the inbox (one value a channel), and the neuron reads it and changes its
+// the edges send into the inbox (one value a channel), and the node reads it and changes its
 // info. The version byte is the user's: a tick never writes it.
 
 const BOX_W = 180;
@@ -39,7 +39,7 @@ export function modelPicture(detail: ModelDetail): Drawn {
   if (ticking) {
     phases.push({
       label: plural(detail.ticks, 'tick'),
-      note: `In each tick the edges send into the next inbox, ${plural(detail.channels, 'channel')} a node, and each neuron reads its inbox and changes its info. The version byte is read, never written.`,
+      note: `In each tick the edges send into the next inbox, ${plural(detail.channels, 'channel')} a node, and each node reads its inbox and changes its info. The version byte is read, never written.`,
       seconds: 2.6 * cycles,
     });
   }
@@ -138,7 +138,7 @@ export function modelPicture(detail: ModelDetail): Drawn {
                 />
               ))}
               <text className="t-soft" x={20} y={206}>
-                the edges send here; the neuron reads it next tick
+                the edges send here; the node reads it next tick
               </text>
               <Box
                 x={460}
@@ -146,7 +146,7 @@ export function modelPicture(detail: ModelDetail): Drawn {
                 w={220}
                 h={36}
                 className={frame.phase >= 1 && local > 0.6 ? 'acc' : 'box'}
-                title="neuron: inbox → info"
+                title="node: inbox → info"
               />
               {frame.phase === 1 && local < 0.45 && (
                 <Packet

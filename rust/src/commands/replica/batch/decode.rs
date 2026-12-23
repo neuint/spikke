@@ -5,12 +5,12 @@ use crate::commands::replica::batch::records::{
     BY_EDIT, BatchRecords, CONNECT_RECORD_BYTES, DESTINATION_RECORD_BYTES, EDIT_RECORD_BYTES,
     SETS_DESTINATION, SETS_INFO, SIGNAL_RECORD_BYTES,
 };
+use crate::domain::edge_target::{Connect, DestinationChange};
 use crate::domain::edit::Edit;
-use crate::domain::synapse_target::{Connect, DestinationChange};
 use crate::engine::chunk_processor::Incoming;
 
-/// The change of destination of a record. `None` if the record has flags it can't have, or a
-/// synapse's own result names who asked: one change has one record.
+/// The change of destination of a record. `None` if the record has flags it can't have, or an
+/// edge's own result names who asked: one change has one record.
 fn decode_destination(record: &[u8; DESTINATION_RECORD_BYTES]) -> Option<DestinationChange> {
     let mut reader = Reader(record);
     let source = u64::from_le_bytes(reader.take()?);
@@ -179,7 +179,7 @@ mod tests {
             odd[at..at + 4].copy_from_slice(&u32::MAX.to_le_bytes());
             assert!(records_of(&odd).is_none(), "count at {at}");
         }
-        // A change with flags it can't have, or a synapse's own result that names who asked.
+        // A change with flags it can't have, or an edge's own result that names who asked.
         let first = destinations_at + 4;
         let flags = first + 12;
         let mut odd = whole.clone();
@@ -188,7 +188,7 @@ mod tests {
         let mut odd = whole.clone();
         assert_eq!(odd[flags], 1, "the first change is the edit, by source");
         let own = first + DESTINATION_RECORD_BYTES;
-        assert_eq!(odd[own + 12], 0, "the second is a synapse's own result");
+        assert_eq!(odd[own + 12], 0, "the second is an edge's own result");
         odd[own + 13] = 1;
         assert!(records_of(&odd).is_none(), "a requester of its own result");
 
@@ -211,20 +211,20 @@ mod tests {
         // A connect into another shard than the one that takes it.
         let taken = [(1, records(&batches[0]))];
         assert!(taken::list_changes(Vec::from(taken), shape(1), &ranges).is_err());
-        // A synapse that doesn't exist, or a destination outside the space. A tick can't name
-        // the first (an own result is the synapse's index in the space), so the record is
+        // An edge that doesn't exist, or a destination outside the space. A tick can't name
+        // the first (an own result is the edge's index in the space), so the record is
         // changed after.
         let one = |change: DestinationChange| {
             testing::batches_of_changes(&[], Vec::new(), &[change], &[], &ranges).expect("batches")
         };
-        let mut no_synapse = one(destinations[0]).swap_remove(0);
-        no_synapse[first + 8..first + 12].copy_from_slice(&2u32.to_le_bytes());
+        let mut no_edge = one(destinations[0]).swap_remove(0);
+        no_edge[first + 8..first + 12].copy_from_slice(&2u32.to_le_bytes());
         let outside = one(DestinationChange {
             destination: 50,
             ..destinations[0]
         })
         .swap_remove(0);
-        for bad in [no_synapse, outside] {
+        for bad in [no_edge, outside] {
             let taken = [(1, records(&bad))];
             assert!(taken::list_changes(Vec::from(taken), shape(0), &ranges).is_err());
         }

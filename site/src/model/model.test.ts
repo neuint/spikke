@@ -1,6 +1,6 @@
 import { dispatch } from './dispatch';
 import { encodeHeader, HEADER_FIELDS } from './header';
-import { neuronRun, neuronTick } from './neuron';
+import { nodeRun, nodeTick } from './node';
 import {
   CONNECT_HOST_BYTES,
   CONNECT_LIST_BYTES,
@@ -26,12 +26,12 @@ import {
 import { human, parseSize } from './sizes';
 import { edgeBytes, parseSpace, positionOf, shardRange, shardRanges } from './space';
 import { type Part, pieces } from './stitch';
-import { entryBytes, finalDestinations, headsBytes, NO_INDEX, SynapseTargets } from './targets';
+import { EdgeTargets, entryBytes, finalDestinations, headsBytes, NO_INDEX } from './targets';
 
 const G = 1n << 30n;
 
 describe('space', () => {
-  it('counts the dimensions in use and sizes a synapse by them', () => {
+  it('counts the dimensions in use and sizes an edge by them', () => {
     expect(parseSpace('1000')).toMatchObject({ used: 1, total: 1000n, edge: 8n });
     expect(parseSpace('64x64')).toMatchObject({ used: 2, edge: 10n });
     expect(parseSpace('7x11x13')).toMatchObject({ used: 3, total: 1001n, edge: 12n });
@@ -46,7 +46,7 @@ describe('space', () => {
     expect(() => parseSpace('0x4')).toThrow(/outside 1\.\.=65536/);
     expect(() => parseSpace('65537')).toThrow(/outside/);
     expect(() => parseSpace('abc')).toThrow(/sizes joined by 'x'/);
-    // Any number of dimensions, while the network has fewer than 2^64 neurons.
+    // Any number of dimensions, while the network has fewer than 2^64 nodes.
     const six = parseSpace('2x2x2x2x2x2');
     expect([six.used, six.total, six.edge]).toEqual([6, 64n, 18n]);
     expect(parseSpace(Array(63).fill(2).join('x')).total).toBe(1n << 63n);
@@ -92,16 +92,16 @@ describe('space', () => {
 
   it('refuses sizes no space can hold, in the words of spikke', () => {
     expect(() => shardRanges(1001n, [600n, 300n])).toThrow(
-      'the shards hold 900 neurons and the space has 1001: they must add up to it (a shard without `neurons` takes what is left)',
+      'the shards hold 900 nodes and the space has 1001: they must add up to it (a shard without `nodes` takes what is left)',
     );
     expect(() => shardRanges(1001n, [600n, 500n, null])).toThrow(
-      'the shards hold 1100 neurons and the space has 1001',
+      'the shards hold 1100 nodes and the space has 1001',
     );
     expect(() => shardRanges(1001n, [0n, null])).toThrow(
-      'shard 0 would hold no neurons: every shard holds at least 1',
+      'shard 0 would hold no nodes: every shard holds at least 1',
     );
     expect(() => shardRanges(1001n, [1000n, null, null])).toThrow(
-      '1 neurons are left for 2 shard(s) without `neurons`: every shard holds at least 1',
+      '1 nodes are left for 2 shard(s) without `nodes`: every shard holds at least 1',
     );
   });
 });
@@ -128,8 +128,8 @@ describe('header', () => {
     expect(header.bytes[36]).toBe(12);
     // Three dimensions; their sizes after the fixed fields, then 1 for the rest of the room.
     expect(header.bytes.slice(40, 52)).toEqual([3, ...Array(11).fill(0)]);
-    // The synapseTarget length of a new file: the free pointer, a head for each of 1001 nodes and
-    // an 18-byte entry for each of their 3003 synapses, 62070 bytes.
+    // The edgeTarget length of a new file: the free pointer, a head for each of 1001 nodes and
+    // an 18-byte entry for each of their 3003 edges, 62070 bytes.
     expect(header.bytes.slice(52, 60)).toEqual([0x76, 0xf2, 0, 0, 0, 0, 0, 0]);
     expect(header.bytes.slice(104, 120)).toEqual([
       7, 0, 0, 0, 11, 0, 0, 0, 13, 0, 0, 0, 1, 0, 0, 0,
@@ -138,14 +138,14 @@ describe('header', () => {
     expect(header.bytes.slice(72, 80)).toEqual([0xa8, 0xd6, 0x04, 0x7b, 0xe1, 0xc2, 0xa9, 0x3f]);
     expect(header.bytes.length).toBe(360);
     expect(header.bytes.slice(8, 12)).toEqual([9, 0, 0, 0]);
-    // A new file: one channel, tick 0, and the whole network starts at neuron 0.
+    // A new file: one channel, tick 0, and the whole network starts at node 0.
     expect(header.bytes.slice(68, 72)).toEqual([1, 0, 0, 0]);
     expect(header.bytes.slice(80, 96)).toEqual(Array(16).fill(0));
     const run = encodeHeader(parseSpace('7x11x13'), 3n, 0, 1, '1', 0, 258n, 3, 'ab');
     expect(run.bytes.slice(68, 72)).toEqual([3, 0, 0, 0]);
     expect(run.bytes.slice(80, 88)).toEqual([2, 1, 0, 0, 0, 0, 0, 0]);
     expect(run.bytes[96]).toBe(0xab);
-    // Shard 1 of 3 of 1001 neurons starts at neuron 333 and says so.
+    // Shard 1 of 3 of 1001 nodes starts at node 333 and says so.
     const part = encodeHeader(parseSpace('7x11x13'), 3n, 1, 3, '1', 0);
     expect(part.bytes.slice(88, 96)).toEqual([0x4d, 0x01, 0, 0, 0, 0, 0, 0]);
     // Every byte of the header belongs to one field.
@@ -155,7 +155,7 @@ describe('header', () => {
       at = field.to;
     }
     expect(at).toBe(360);
-    expect(HEADER_FIELDS.find(field => field.name === 'first neuron')).toMatchObject({
+    expect(HEADER_FIELDS.find(field => field.name === 'first node')).toMatchObject({
       from: 88,
       to: 96,
     });
@@ -213,7 +213,7 @@ describe('plan', () => {
     expect(got).toMatchObject({ tier: 'file', cap: 6_754_460n, chunks: 149n });
   });
 
-  it('leaves room on the GPU for the synapses a tick changes', () => {
+  it('leaves room on the GPU for the edges a tick changes', () => {
     const space = parseSpace('7x11x13');
     const at = (gpu: bigint) =>
       plan({
@@ -224,8 +224,8 @@ describe('plan', () => {
         ...radeon,
         ...budgets(gpu, 8n * G),
       });
-    // 17 + 3·12 bytes and 3·4 for the list of the synapses a tick changes, and in a small chunk
-    // a staging record of 12 bytes for each synapse.
+    // 17 + 3·12 bytes and 3·4 for the list of the edges a tick changes, and in a small chunk
+    // a staging record of 12 bytes for each edge.
     expect(at(101n * 60n)).toMatchObject({ gpuPerNode: 65n, cap: 60n });
     expect(at(101n * 60n - 1n)).toMatchObject({ cap: 56n });
     expect(at(100n).error).toMatch(/one node needs 101 bytes/);
@@ -246,12 +246,12 @@ describe('plan', () => {
         ...radeon,
         ...budgets(gpu, 8n * G),
       });
-    // 77 bytes per neuron of a small chunk, and two edit records of 8 words with CHANGES = 2.
+    // 77 bytes per node of a small chunk, and two edit records of 8 words with CHANGES = 2.
     expect(at(141n * 400n, 2n)).toMatchObject({ gpuPerNode: 117n, cap: 400n });
     expect(at(141n * 400n - 1n, 2n)).toMatchObject({ cap: 396n });
     expect(at(141n * 400n, 0n)).toMatchObject({ cap: 732n });
     expect(at(140n, 2n).error).toMatch(/one node needs 141 bytes/);
-    // The edit outbox is one buffer: the binding cap bounds it like the synapses.
+    // The edit outbox is one buffer: the binding cap bounds it like the edges.
     const small = plan({
       nodes: space.total,
       edges: 3n,
@@ -266,7 +266,7 @@ describe('plan', () => {
     expect(small).toMatchObject({ cap: 12n });
   });
 
-  it('leaves room on the GPU for the synapses a model with connect adds', () => {
+  it('leaves room on the GPU for the edges a model with connect adds', () => {
     // The case of `a_model_that_connects_leaves_room_for_its_connects` in rust/src/domain/plan/.
     const space = parseSpace('1000');
     const at = (gpu: bigint, changes: bigint, connects: boolean) =>
@@ -280,7 +280,7 @@ describe('plan', () => {
         ...radeon,
         ...budgets(gpu, 8n * G),
       });
-    // 77 bytes per neuron of a small chunk, and a connect record of 2 words with connect.
+    // 77 bytes per node of a small chunk, and a connect record of 2 words with connect.
     expect(at(85n * 400n, 0n, true)).toMatchObject({ gpuPerNode: 61n, cap: 400n });
     expect(at(85n * 400n - 1n, 0n, true)).toMatchObject({ cap: 396n });
     expect(at(85n * 400n, 0n, false)).toMatchObject({ cap: 440n });
@@ -289,7 +289,7 @@ describe('plan', () => {
     expect(at(116n, 1n, true).error).toMatch(/one node needs 117 bytes/);
   });
 
-  it('holds a tick of synapses to add in host memory, in every tier', () => {
+  it('holds a tick of edges to add in host memory, in every tier', () => {
     // The case of `a_tick_of_connects_is_held_in_host_memory` in rust/src/domain/plan/.
     expect(CONNECT_HOST_BYTES).toBe(56n);
     const space = parseSpace('1000');
@@ -311,15 +311,15 @@ describe('plan', () => {
     expect(at(whole + 56_000n, 0n)).toMatchObject({ tier: 'gpu' });
     const four = 4n * 3n * 41n;
     expect(at(four, 0n).error).toBe(
-      "a tick's synapses to add (connect) and one node need 56000 + 123 bytes of host memory, more than the RAM budget of 492 (pass --ram-budget)",
+      "a tick's edges to add (connect) and one node need 56000 + 123 bytes of host memory, more than the RAM budget of 492 (pass --ram-budget)",
     );
     expect(at(four + 56_000n, 0n)).toMatchObject({ tier: 'file', cap: 4n });
     expect(at(four + 56_000n, 1n).error).toMatch(
-      /a tick's edits of synapses \(CHANGES = 1\), its synapses to add \(connect\) and one node need 104000 \+ 123 bytes/,
+      /a tick's edits of edges \(CHANGES = 1\), its edges to add \(connect\) and one node need 104000 \+ 123 bytes/,
     );
     expect(at(four + 104_000n, 1n)).toMatchObject({ tier: 'file', cap: 4n });
     expect(at(24_600n, 0n, 12_300n).error).toMatch(
-      /what a barrier holds of it, kept for the run, a tick's synapses to add \(connect\) and one node need 24600 \+ 56000 \+ 123 bytes/,
+      /what a barrier holds of it, kept for the run, a tick's edges to add \(connect\) and one node need 24600 \+ 56000 \+ 123 bytes/,
     );
   });
 
@@ -335,16 +335,16 @@ describe('plan', () => {
         ...radeon,
         ...budgets(3n * G, ram),
       });
-    // 41 bytes per neuron, 41 000 for the graph; 1000 · 48 bytes of edits with CHANGES = 1.
+    // 41 bytes per node, 41 000 for the graph; 1000 · 48 bytes of edits with CHANGES = 1.
     const whole = 41_000n + 1000n * 2n * 41n;
     expect(at(whole, 0n)).toMatchObject({ tier: 'gpu', edits: 0n });
     expect(at(whole, 1n)).toMatchObject({ tier: 'file', cap: 608n, edits: 48_000n });
     expect(at(whole + 48_000n, 1n)).toMatchObject({ tier: 'gpu' });
-    // A budget for 4 neurons of the file tier refuses a model with change.
+    // A budget for 4 nodes of the file tier refuses a model with change.
     const four = 4n * 3n * 41n;
     expect(at(four, 0n)).toMatchObject({ tier: 'file', cap: 4n });
     expect(at(four, 1n).error).toBe(
-      "a tick's edits of synapses (CHANGES = 1) and one node need 48000 + 123 bytes of host memory, more than the RAM budget of 492 (pass --ram-budget)",
+      "a tick's edits of edges (CHANGES = 1) and one node need 48000 + 123 bytes of host memory, more than the RAM budget of 492 (pass --ram-budget)",
     );
     expect(at(four + 48_000n, 1n)).toMatchObject({ tier: 'file', cap: 4n });
   });
@@ -365,7 +365,7 @@ describe('plan', () => {
       });
     const [gpu, ram] = [77n * 400n, 41_000n + 400n * 2n * 41n];
     expect(at(gpu, ram)).toMatchObject({ tier: 'ram', cap: 400n, views: 0n });
-    // A list of one entry of 14 bytes for each neuron: a section of 8 + 8000 + 14 000 bytes, kept
+    // A list of one entry of 14 bytes for each node: a section of 8 + 8000 + 14 000 bytes, kept
     // whole in RAM with room to double; the GPU holds the view of a chunk of 400, 8 + 3200 + 5600
     // bytes, and as much again.
     const lists = uniformLists(1000n, 14n);
@@ -392,7 +392,7 @@ describe('plan', () => {
       views: 2n * (8n + 22n * 240n),
     });
     expect(at(gpu, reserved - 1n, lists).error).toBe(
-      'the synapseTarget section, room for it to double and what a barrier holds of it, kept in RAM for the run, need 44016 bytes of host memory, more than the RAM budget of 44015 (pass --ram-budget, or split the network into shards with --shard)',
+      'the edgeTarget section, room for it to double and what a barrier holds of it, kept in RAM for the run, need 44016 bytes of host memory, more than the RAM budget of 44015 (pass --ram-budget, or split the network into shards with --shard)',
     );
     const one = 2n * (8n + 8n + 14n);
     expect(at(one + 76n, ram, lists).error).toBe(
@@ -400,14 +400,14 @@ describe('plan', () => {
     );
     expect(at(one + 77n, ram, lists)).toMatchObject({ cap: 1n });
     expect(at(gpu, reserved, lists).error).toBe(
-      'the synapseTarget section, room for it to double and what a barrier holds of it, kept for the run, and one node need 44016 + 123 bytes of host memory, more than the RAM budget of 44016 (pass --ram-budget)',
+      'the edgeTarget section, room for it to double and what a barrier holds of it, kept for the run, and one node need 44016 + 123 bytes of host memory, more than the RAM budget of 44016 (pass --ram-budget)',
     );
     expect(at(gpu, reserved, lists, 1n).error).toMatch(/need 44016 \+ 48000 \+ 123 bytes/);
   });
 
   it('holds the largest view of a chunk on the GPU, not the section', () => {
-    // `the_gpu_budget_holds_the_largest_view_not_the_section` in rust/src/domain/plan/: every synapse
-    // in the list of neuron 0, 600 entries of 14 bytes, and none elsewhere.
+    // `the_gpu_budget_holds_the_largest_view_not_the_section` in rust/src/domain/plan/: every edge
+    // in the list of node 0, 600 entries of 14 bytes, and none elsewhere.
     const space = parseSpace('1000');
     const perRecord: bigint[] = Array(1000).fill(0n);
     perRecord[0] = 8400n;
@@ -488,7 +488,7 @@ describe('plan', () => {
     });
     expect(at(gpu + views, ram + 2n * section, lists)).toMatchObject({ tier: 'file' });
     expect(at(gpu, 4n * section - 1n, lists).error).toBe(
-      'the synapseTarget section, room for it to double and what a barrier holds of it, kept in RAM for the run, need 88032 bytes of host memory (its GPU copy is RAM too), more than the RAM budget of 88031 (pass --ram-budget, or split the network into shards with --shard)',
+      'the edgeTarget section, room for it to double and what a barrier holds of it, kept in RAM for the run, need 88032 bytes of host memory (its GPU copy is RAM too), more than the RAM budget of 88031 (pass --ram-budget, or split the network into shards with --shard)',
     );
     expect(at(gpu, 4n * section, lists).error).toMatch(/need 88032 \+ 176 bytes/);
   });
@@ -515,13 +515,13 @@ describe('plan', () => {
       }).error,
     );
     expect(sectionsInRamError([400n, 800n], true, 1199n)).toBe(
-      'the synapseTarget sections of the parts, room for them to double and what a barrier holds of them, kept in RAM for the run, need 1200 bytes, more than the budget of 1199 (pass --ram-budget)',
+      'the edgeTarget sections of the parts, room for them to double and what a barrier holds of them, kept in RAM for the run, need 1200 bytes, more than the budget of 1199 (pass --ram-budget)',
     );
   });
 
   it('keeps room for what a barrier holds of the lists', () => {
-    // `a_run_keeps_room_for_what_its_barriers_hold` in rust/src/domain/plan/: 1000 neurons of 3
-    // synapses in a line, a section of 22 008 bytes.
+    // `a_run_keeps_room_for_what_its_barriers_hold` in rust/src/domain/plan/: 1000 nodes of 3
+    // edges in a line, a section of 22 008 bytes.
     expect([MOVE_HOST_BYTES, EDITED_HOST_BYTES, CONNECT_LIST_BYTES]).toEqual([208n, 96n, 144n]);
     expect([LOCATED_ENTRY_BYTES, DENSE_LOCATED_BYTES, DESTINATION_RECORD_BYTES]).toEqual([
       88n,
@@ -567,7 +567,7 @@ describe('plan', () => {
     const kept = bound + ((bound - 8008n) / 14n) * 88n + 6000n * 208n + 2000n * 96n + 1_584_000n;
     expect(listReserve(22_008n, { ...line, part: true }, replica)).toBe(kept);
     expect(sectionsInRamError([kept], false, kept - 1n, 3n)).toBe(
-      `the synapseTarget section, room for it to double and what a barrier holds of it, and the changes of destination of the batches of the last 3 ticks (the network file's log), kept in RAM for the run, need ${kept} bytes of host memory, more than the RAM budget of ${kept - 1n} (pass --ram-budget, or set a shorter log in the network file)`,
+      `the edgeTarget section, room for it to double and what a barrier holds of it, and the changes of destination of the batches of the last 3 ticks (the network file's log), kept in RAM for the run, need ${kept} bytes of host memory, more than the RAM budget of ${kept - 1n} (pass --ram-budget, or set a shorter log in the network file)`,
     );
     // The chunks get what the lists leave (`the_plan_gives_the_chunks_what_the_barriers_leave`).
     const at = (ram: bigint) =>
@@ -586,7 +586,7 @@ describe('plan', () => {
   });
 
   it('plans the chunks of create in what the section leaves', () => {
-    // `create_plans_its_chunks_in_what_the_section_leaves` in rust/src/domain/plan/: every synapse of
+    // `create_plans_its_chunks_in_what_the_section_leaves` in rust/src/domain/plan/: every edge of
     // a whole network leads into the file, an entry of 14 bytes each.
     const section = 8n + 8n * 1000n + 3000n * 14n;
     const at = (ram: bigint) =>
@@ -605,15 +605,15 @@ describe('plan', () => {
     expect(at(whole)).toMatchObject({ tier: 'gpu', sectionRam: section });
     expect(at(whole - 1n)).toMatchObject({ tier: 'file' });
     expect(at(section - 1n).error).toBe(
-      `the synapseTarget section of the new file, built in RAM, needs ${section} bytes of host memory, more than the RAM budget of ${section - 1n} (pass --ram-budget, or split the network into shards with --shard)`,
+      `the edgeTarget section of the new file, built in RAM, needs ${section} bytes of host memory, more than the RAM budget of ${section - 1n} (pass --ram-budget, or split the network into shards with --shard)`,
     );
     expect(at(section + 122n).error).toBe(
-      `the synapseTarget section the new file is built with, and one node need ${section} + 123 bytes of host memory, more than the RAM budget of ${section + 122n} (pass --ram-budget)`,
+      `the edgeTarget section the new file is built with, and one node need ${section} + 123 bytes of host memory, more than the RAM budget of ${section + 122n} (pass --ram-budget)`,
     );
   });
 
   it('finds the largest view of uneven lists, the last chunk short', () => {
-    // `list_sizes_give_the_largest_view` in rust/src/domain/synapse_target/: lists of 0, 2, 2, 0 and 3
+    // `list_sizes_give_the_largest_view` in rust/src/domain/edge_target/: lists of 0, 2, 2, 0 and 3
     // entries of 14 bytes.
     const lists = listSizes([0n, 28n, 28n, 0n, 42n]);
     expect([0n, 1n, 2n, 3n, 4n, 5n, 9n].map(lists.largestView)).toEqual([
@@ -686,7 +686,7 @@ describe('stitch', () => {
     ]);
   });
 
-  it('leaves a gap where nobody holds the neurons', () => {
+  it('leaves a gap where nobody holds the nodes', () => {
     const held = [parts[0], parts[2]];
     expect(pieces(held, 384, 100, 200).map(piece => [piece.part?.machine, piece.count])).toEqual([
       ['fra', 28],
@@ -696,11 +696,11 @@ describe('stitch', () => {
   });
 });
 
-describe('synapseTarget', () => {
-  // The walkthrough of rust/src/domain/synapse_target/: a space of 5 neurons in one dimension, so an
+describe('edgeTarget', () => {
+  // The walkthrough of rust/src/domain/edge_target/: a space of 5 nodes in one dimension, so an
   // entry is 2 + 4 + 8 = 14 bytes, and these appends (source, target, index).
   const built = () => {
-    const targets = new SynapseTargets([5], 5);
+    const targets = new EdgeTargets([5], 5);
     const appends: [number, number, number][] = [
       [3, 0, 0],
       [1, 2, 0],
@@ -712,7 +712,7 @@ describe('synapseTarget', () => {
     const linked = appends.map(([source, to, index]) => targets.append(to, source, index));
     return { targets, linked };
   };
-  const firsts = (targets: SynapseTargets, record: number) =>
+  const firsts = (targets: EdgeTargets, record: number) =>
     targets.entries(record).map(entry => [entry.source, entry.index]);
 
   it('links each list in the order of its appends', () => {
@@ -749,7 +749,7 @@ describe('synapseTarget', () => {
     expect([targets.liveBytes(), targets.holesBytes()]).toEqual([4 * 14, 2 * 14]);
   });
 
-  it('takes the last change of a synapse in the order of the edits', () => {
+  it('takes the last change of an edge in the order of the edits', () => {
     const changes = [
       { source: 4, index: 1, destination: 3 },
       { source: 4, index: 1, by: [2, 0] as [number, number], destination: 1 },
@@ -760,8 +760,8 @@ describe('synapseTarget', () => {
   });
 
   it('compacts at a barrier whose holes outweigh the entries, and not before', () => {
-    // `a_barrier_compacts_when_holes_outweigh_entries`: the first 3 neurons of the space.
-    const targets = new SynapseTargets([5], 3);
+    // `a_barrier_compacts_when_holes_outweigh_entries`: the first 3 nodes of the space.
+    const targets = new EdgeTargets([5], 3);
     for (const [source, to, index] of [
       [3, 0, 0],
       [4, 0, 1],
@@ -800,7 +800,7 @@ describe('synapseTarget', () => {
       [3, 0],
       [4, 1],
     ]);
-    // A move out of the file only removes, and a connect joins after its source's synapses.
+    // A move out of the file only removes, and a connect joins after its source's edges.
     const used = targets.used();
     targets.applyBarrier(moves([[1, 0, 4]]), [{ source: 3, to: 2 }]);
     expect(targets.used()).toBe(used + 14);
@@ -815,7 +815,7 @@ describe('synapseTarget', () => {
     const { targets } = built();
     targets.remove(0, 4, 1);
     targets.append(2, 4, NO_INDEX);
-    const view = new SynapseTargets([5], 3, 1);
+    const view = new EdgeTargets([5], 3, 1);
     view.bytes = targets.view(1, 3);
     expect(view.used()).toBe(8 + 8 * 3 + 3 * 14);
     expect(view.bytes.length).toBe(view.used());
@@ -829,33 +829,33 @@ describe('synapseTarget', () => {
   });
 });
 
-describe('neuron', () => {
+describe('node', () => {
   it('leaks a quarter, adds the drive and what arrived', () => {
-    expect(neuronTick(40, 64, 10, 0)).toEqual({ potential: 40, fired: false });
-    expect(neuronTick(40, 64, 10, 13)).toEqual({ potential: 53, fired: false });
-    expect(neuronTick(7, 64, 0, 0)).toEqual({ potential: 6, fired: false });
+    expect(nodeTick(40, 64, 10, 0)).toEqual({ potential: 40, fired: false });
+    expect(nodeTick(40, 64, 10, 13)).toEqual({ potential: 53, fired: false });
+    expect(nodeTick(7, 64, 0, 0)).toEqual({ potential: 6, fired: false });
   });
 
   it('fires at the threshold and starts again from 0', () => {
-    expect(neuronTick(40, 64, 10, 24)).toEqual({ potential: 0, fired: true });
-    expect(neuronTick(40, 64, 10, 23)).toEqual({ potential: 63, fired: false });
+    expect(nodeTick(40, 64, 10, 24)).toEqual({ potential: 0, fired: true });
+    expect(nodeTick(40, 64, 10, 23)).toEqual({ potential: 63, fired: false });
   });
 
   it('divides towards zero, as the shader does, below 0 too', () => {
-    expect(neuronTick(-7, 64, 0, 0)).toEqual({ potential: -6, fired: false });
-    expect(neuronTick(-40, 64, 10, 0)).toEqual({ potential: -20, fired: false });
+    expect(nodeTick(-7, 64, 0, 0)).toEqual({ potential: -6, fired: false });
+    expect(nodeTick(-40, 64, 10, 0)).toEqual({ potential: -20, fired: false });
   });
 
   it('settles at four times the drive when nothing arrives', () => {
     for (const drive of [0, 1, 7, 15]) {
-      const run = neuronRun(0, 64, drive, 0, 200);
+      const run = nodeRun(0, 64, drive, 0, 200);
       expect(run[199]).toEqual({ potential: 4 * drive, fired: false });
       expect(run.some(tick => tick.fired)).toBe(false);
     }
   });
 
   it('fires by itself exactly when its drive is 16 or more: 8 of the 24 drives', () => {
-    const alone = (drive: number) => neuronRun(0, 64, drive, 0, 200).some(tick => tick.fired);
+    const alone = (drive: number) => nodeRun(0, 64, drive, 0, 200).some(tick => tick.fired);
     const firing = Array.from({ length: 24 }, (_, drive) => drive).filter(alone);
     expect(firing).toEqual([16, 17, 18, 19, 20, 21, 22, 23]);
   });

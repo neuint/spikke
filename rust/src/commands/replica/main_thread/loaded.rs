@@ -10,8 +10,8 @@ use crate::commands::replica::main_thread::balance::Balance;
 use crate::commands::replica::main_thread::replica_run::{Feeds, ReplicaRun};
 use crate::domain::balance::WINDOW;
 use crate::domain::edge_changes::EdgeChanges;
+use crate::domain::edge_target::EdgeTargets;
 use crate::domain::plan::Plan;
-use crate::domain::synapse_target::SynapseTargets;
 use crate::engine::chunk_processor::{ChunkProcessor, OUTPUT_BYTES};
 use crate::engine::graph_file::GraphFile;
 use crate::platform::identity::Identity;
@@ -23,7 +23,7 @@ pub struct Loaded<'gpu> {
     pub file: GraphFile,
     pub plan: Plan,
     pub processor: ChunkProcessor<'gpu>,
-    pub targets: SynapseTargets,
+    pub targets: EdgeTargets,
     /// The most bytes `targets` may take in the run (`planning::section_cap`).
     pub section_cap: u64,
     /// The longest lists the run takes from another replica (`Client::lists_bound`).

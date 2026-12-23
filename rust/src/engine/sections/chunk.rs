@@ -153,7 +153,7 @@ mod tests {
         let mut file = GraphFile::create_new(
             &path,
             shape,
-            crate::domain::synapse_target::heads_bytes(shape.nodes),
+            crate::domain::edge_target::heads_bytes(shape.nodes),
         )
         .expect("create");
         // The records of a chunk of 40 edges, from record 90 of the file on.

@@ -26,27 +26,27 @@ const value = (rows: ReturnType<typeof describeRecord>, label: string) =>
   rows.find(row => row.label === label)?.value;
 
 describe('describeRecord', () => {
-  it("derives a neuron's position and file offset from its index", () => {
-    const rows = describeRecord(REPLICA, Section.Neurons, 7, [3, ...new Array(16).fill(0)]);
+  it("derives a node's position and file offset from its index", () => {
+    const rows = describeRecord(REPLICA, Section.Nodes, 7, [3, ...new Array(16).fill(0)]);
     expect(value(rows, 'Position (from the index)')).toBe('(2, 1)');
     expect(value(rows, 'File offset')).toBe(String(360 + 7 * 17));
     expect(value(rows, 'Version')).toBe('3');
   });
 
-  it('derives a synapse\'s "from" and decodes its "to"', () => {
-    // to = (4, 1) = neuron 9
+  it('derives an edge\'s "from" and decodes its "to"', () => {
+    // to = (4, 1) = node 9
     const record = [1, 4, 0, 1, 0, 1, 2, 3, 4, 5];
-    const rows = describeRecord(REPLICA, Section.Synapses, 11, record);
+    const rows = describeRecord(REPLICA, Section.Edges, 11, record);
     const from = rows.find(row => row.label.startsWith('From'));
-    expect(from?.neuronIndex).toBe(3);
+    expect(from?.nodeIndex).toBe(3);
     const to = rows.find(row => row.label === 'To');
-    expect(to?.neuronIndex).toBe(9);
+    expect(to?.nodeIndex).toBe(9);
     expect(value(rows, 'File offset')).toBe(String(360 + 10 * 17 + 11 * 10));
   });
 
-  it('reports a target outside the space instead of a wrong neuron', () => {
+  it('reports a target outside the space instead of a wrong node', () => {
     const record = [1, 9, 0, 0, 0, 0, 0, 0, 0, 0];
-    const rows = describeRecord(REPLICA, Section.Synapses, 0, record);
+    const rows = describeRecord(REPLICA, Section.Edges, 0, record);
     expect(value(rows, 'To')).toContain('outside the space');
   });
 
@@ -56,21 +56,21 @@ describe('describeRecord', () => {
     expect(value(rows, 'Channel 1 (i32)')).toBe('-3');
   });
 
-  it('counts the neurons of a shard from where the shard starts in the space', () => {
-    // The second half of the 5 × 2 space: record 2 of the part is neuron 7.
+  it('counts the nodes of a shard from where the shard starts in the space', () => {
+    // The second half of the 5 × 2 space: record 2 of the part is node 7.
     const part: Replica = { ...REPLICA, shard: 1, shardCount: 2, firstNode: 5, nodeCount: 5 };
-    const rows = describeRecord(part, Section.Neurons, 2, [3, ...new Array(16).fill(0)]);
-    expect(value(rows, 'Neuron index')).toBe('7');
+    const rows = describeRecord(part, Section.Nodes, 2, [3, ...new Array(16).fill(0)]);
+    expect(value(rows, 'Node index')).toBe('7');
     expect(value(rows, 'Record in this part')).toBe('2 of shard 1 on fra');
     expect(value(rows, 'Position (from the index)')).toBe('(2, 1)');
     // The file holds only the part: offsets count its own records.
     expect(value(rows, 'File offset')).toBe(String(360 + 2 * 17));
 
-    // Record 4 of the part's synapses is synapse 1 of its neuron 1, which is neuron 6.
+    // Record 4 of the part's edges is edge 1 of its node 1, which is node 6.
     const record = [1, 4, 0, 1, 0, 1, 2, 3, 4, 5];
-    const synapse = describeRecord(part, Section.Synapses, 4, record);
-    expect(value(synapse, 'Synapse index')).toBe('19');
-    expect(synapse.find(row => row.label.startsWith('From'))?.neuronIndex).toBe(6);
-    expect(value(synapse, 'File offset')).toBe(String(360 + 5 * 17 + 4 * 10));
+    const edge = describeRecord(part, Section.Edges, 4, record);
+    expect(value(edge, 'Edge index')).toBe('19');
+    expect(edge.find(row => row.label.startsWith('From'))?.nodeIndex).toBe(6);
+    expect(value(edge, 'File offset')).toBe(String(360 + 5 * 17 + 4 * 10));
   });
 });

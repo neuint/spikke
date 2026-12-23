@@ -19,7 +19,7 @@ import { useMemo } from 'react';
 function titleOf(replica: Replica): string {
   if (replica.shardCount <= 1) return replica.name;
   const end = replica.firstNode + replica.nodeCount;
-  return `${replica.name} on ${replica.machine} · shard ${replica.shard} of ${replica.shardCount}, neurons ${replica.firstNode}–${end - 1}`;
+  return `${replica.name} on ${replica.machine} · shard ${replica.shard} of ${replica.shardCount}, nodes ${replica.firstNode}–${end - 1}`;
 }
 
 export function useBytesPage() {
@@ -27,7 +27,7 @@ export function useBytesPage() {
   const { section, first, count, selected } = useAppSelector(selectByteInspector);
   const { replica, network, select } = useSelectedReplica();
   const channels = replica?.channels ?? 1;
-  // A synapse stores a coordinate for each dimension of the space, so its size follows from them.
+  // An edge stores a coordinate for each dimension of the space, so its size follows from them.
   const dimensions = replica?.sizes.length ?? 1;
   const size = recordBytes(section, channels, dimensions);
 
@@ -68,13 +68,13 @@ export function useBytesPage() {
     onSection: (next: Section) => dispatch(setSection(next)),
     onRange: (range: { first: number; count: number }) => dispatch(setRange(range)),
     onSelect: (index: number) => dispatch(selectRecord(index)),
-    // A neuron is named by its place in the whole network: it is opened in the part that holds
-    // it, which may be another file on another machine. A neuron nobody holds can't be opened.
-    onOpenNeuron: (neuron: number) => {
-      const part = network ? partHolding(network, neuron) : replica;
+    // A node is named by its place in the whole network: it is opened in the part that holds
+    // it, which may be another file on another machine. A node nobody holds can't be opened.
+    onOpenNode: (node: number) => {
+      const part = network ? partHolding(network, node) : replica;
       if (!part) return;
       if (replica && replicaKey(part) !== replicaKey(replica)) select(replicaKey(part));
-      dispatch(openRecord({ section: Section.Neurons, index: neuron - part.firstNode }));
+      dispatch(openRecord({ section: Section.Nodes, index: node - part.firstNode }));
     },
   };
 }

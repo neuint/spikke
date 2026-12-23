@@ -1,10 +1,10 @@
 //! The shader's constants and its space arithmetic against the host's.
 
+use crate::domain::edge_target::NO_INDEX;
 use crate::domain::format::{
     COORDINATE_BYTES, EDGE_INFO_BYTES, EDGE_VERSION_BYTES, NODE_BYTES, NODE_INFO_BYTES,
     NODE_VERSION_BYTES,
 };
-use crate::domain::synapse_target::NO_INDEX;
 use crate::engine::chunk_processor::NODES_PER_INVOCATION;
 use crate::engine::shader_tests::harness::{
     self, DIMENSIONS, EDGE_INFO_WORDS, Inputs, NODE_INFO_WORDS,
@@ -12,7 +12,7 @@ use crate::engine::shader_tests::harness::{
 
 #[test]
 fn constants_match_the_host_layout() {
-    // One space for each number of dimensions: the synapse sizes follow from it.
+    // One space for each number of dimensions: the edge sizes follow from it.
     let spaces: [&[u32]; 5] = [&[9], &[9, 9], &[9, 9, 9], &[9, 9, 9, 9], &[9, 9, 9, 9, 9]];
     for sizes in spaces {
         let space = harness::dimensions(sizes);
@@ -20,16 +20,16 @@ fn constants_match_the_host_layout() {
         let names = [
             "DIMENSIONS_COUNT",
             "COORDINATE_SIZE",
-            "NEURON_VERSION_SIZE",
-            "NEURON_INFO_SIZE",
-            "NEURON_SIZE",
-            "SYNAPSE_VERSION_SIZE",
-            "SYNAPSE_INFO_SIZE",
-            "NEURONS_PER_INVOCATION",
-            "getSynapseToSize()",
-            "getSynapseSize()",
-            "NEURON_INFO_WORDS",
-            "SYNAPSE_INFO_WORDS",
+            "NODE_VERSION_SIZE",
+            "NODE_INFO_SIZE",
+            "NODE_SIZE",
+            "EDGE_VERSION_SIZE",
+            "EDGE_INFO_SIZE",
+            "NODES_PER_INVOCATION",
+            "getEdgeToSize()",
+            "getEdgeSize()",
+            "NODE_INFO_WORDS",
+            "EDGE_INFO_WORDS",
             "NO_INDEX",
         ];
         let host = [
@@ -86,7 +86,7 @@ fn reads_bytes_u16_and_u32_across_word_boundaries() {
 }
 
 #[test]
-fn neuron_index_is_mixed_radix_with_dimension_0_first() {
+fn node_index_is_mixed_radix_with_dimension_0_first() {
     let space = harness::dimensions(&[7, 11, 13, 3, 2]);
     let indices: Vec<u64> = vec![0, 1, 6, 7, 76, 77, 1000, 1001, 3003, 6005];
     let cases: Vec<u32> = indices
@@ -98,7 +98,7 @@ fn neuron_index_is_mixed_radix_with_dimension_0_first() {
         ..Inputs::new(space)
     };
     let out = harness::run(
-        "neuronIndex",
+        "nodeIndex",
         &inputs,
         indices.len(),
         harness::groups(indices.len()),
@@ -108,7 +108,7 @@ fn neuron_index_is_mixed_radix_with_dimension_0_first() {
 }
 
 #[test]
-fn neuron_index_wraps_modulo_2_pow_32() {
+fn node_index_wraps_modulo_2_pow_32() {
     let space = harness::dimensions(&[65_536, 65_536, 65_536]);
     // Index 1 + 65536 + 2^32 and 65535 + 65535 · 2^16 + 65535 · 2^32 = 2^48 - 1.
     let cases: Vec<u32> = [[1, 1, 1, 0, 0], [65_535, 65_535, 65_535, 0, 0]]
@@ -118,7 +118,7 @@ fn neuron_index_wraps_modulo_2_pow_32() {
         cases: &cases,
         ..Inputs::new(space)
     };
-    let out = harness::run("neuronIndex", &inputs, 2, 1);
+    let out = harness::run("nodeIndex", &inputs, 2, 1);
     assert_eq!(out.results, [65_537, u32::MAX]);
 }
 

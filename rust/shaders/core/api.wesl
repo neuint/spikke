@@ -2,44 +2,44 @@
 //
 // A model is one module, `model.wesl`, that declares:
 //
-//   const CHANNELS: u32 = 1u;                  // inbox values per neuron, 1 to 16
-//   fn initNeuron(context: NeuronContext) -> NeuronInfo
-//   fn initSynapse(context: SynapseContext) -> SynapseInit
-//   fn neuron(info: NeuronInfo, inbox: array<i32, CHANNELS>, context: NeuronContext) -> NeuronResult
-//   fn synapse(info: SynapseInfo, neuron: NeuronInfo, output: u32, context: SynapseContext) -> SynapseResult
+//   const CHANNELS: u32 = 1u;                  // inbox values per node, 1 to 16
+//   fn initNode(context: NodeContext) -> NodeInfo
+//   fn initEdge(context: EdgeContext) -> EdgeInit
+//   fn node(info: NodeInfo, inbox: array<i32, CHANNELS>, context: NodeContext) -> NodeResult
+//   fn edge(info: EdgeInfo, node: NodeInfo, output: u32, context: EdgeContext) -> EdgeResult
 //
-// `initNeuron` and `initSynapse` run once, when the network is created. In every tick `neuron`
-// runs for every neuron, with what it was sent in the tick before; then `synapse` runs for every
-// synapse of every neuron, whatever its output: `neuron` is the neuron's new info and `output`
-// its output in this tick, and `info` and `context` are the synapse as it was when the tick
-// began. It returns what the synapse sends now, and its info and destination from the next tick
+// `initNode` and `initEdge` run once, when the network is created. In every tick `node`
+// runs for every node, with what it was sent in the tick before; then `edge` runs for every
+// edge of every node, whatever its output: `node` is the node's new info and `output`
+// its output in this tick, and `info` and `context` are the edge as it was when the tick
+// began. It returns what the edge sends now, and its info and destination from the next tick
 // on. The four functions must be pure: the same arguments give the same result, on every
 // machine. Use integers; floats differ between GPUs.
 //
-// A model may also edit any synapse of the network, by declaring:
+// A model may also edit any edge of the network, by declaring:
 //
-//   const CHANGES: u32 = 2u;                   // edits a neuron may ask for in a tick, 1 to 16
-//   fn change(info: NeuronInfo, output: u32, context: NeuronContext, k: u32) -> SynapseChange
+//   const CHANGES: u32 = 2u;                   // edits a node may ask for in a tick, 1 to 16
+//   fn change(info: NodeInfo, output: u32, context: NodeContext, k: u32) -> EdgeChange
 //
-// See `changing.wesl` for when it runs and `SynapseChange` in `structs.wesl` for what it does.
-// And it may add a synapse of each neuron's own in every tick, by declaring:
+// See `changing.wesl` for when it runs and `EdgeChange` in `structs.wesl` for what it does.
+// And it may add an edge of each node's own in every tick, by declaring:
 //
-//   fn connect(info: NeuronInfo, output: u32, context: NeuronContext) -> Connection
+//   fn connect(info: NodeInfo, output: u32, context: NodeContext) -> Connection
 //
 // See `connecting.wesl` for when it runs and `Connection` in `structs.wesl` for what it does.
 //
-// `neuron` and `change` may read which synapses lead to their neuron (`NeuronContext`): start
+// `node` and `change` may read which edges lead to their node (`NodeContext`): start
 // at `context.firstIncoming`, read `incomingSource(at)` and `incomingIndex(at)`, then
 // `at = nextIncoming(at)`, until `at` is 0. The bytes of the entries are those of the view of
 // the chunk's lists, which differ by tier and chunk size, and hold for one tick only: a barrier
 // may compact the lists and move every entry. So a list position is a cursor that holds only
-// within the tick and for the neuron that read it: keep it in no info or output, and do no
+// within the tick and for the node that read it: keep it in no info or output, and do no
 // arithmetic on it other than passing it to the helpers below, or a run's bytes differ by tier.
 
 import package::core::constants::{COORDINATE_SIZE, DIMENSIONS_COUNT, INCOMING_INDEX_SIZE};
-import package::core::structs::{NeuronInfo, Position, SynapseInfo};
+import package::core::structs::{NodeInfo, Position, EdgeInfo};
 import package::core::bindings::{dimensions, params};
-import package::core::navigate::{getSynapseToSize, getTargetsU16, getTargetsU32};
+import package::core::navigate::{getEdgeToSize, getTargetsU16, getTargetsU32};
 
 // Mixes `b` into `a`: every bit of either changes about half the bits of the result.
 fn mix(a: u32, b: u32) -> u32 {
@@ -92,12 +92,12 @@ fn setCoordinate(position: ptr<function, Position>, d: u32, value: u32) {
     }
 }
 
-// A neuron's info is four words and a synapse's two, four bytes to a word (`NeuronInfo` and
-// `SynapseInfo` in `structs.wesl`): use a word as it is (`info[1]` is the u32 in bytes 4..8), or
+// A node's info is four words and an edge's two, four bytes to a word (`NodeInfo` and
+// `EdgeInfo` in `structs.wesl`): use a word as it is (`info[1]` is the u32 in bytes 4..8), or
 // read and write single bytes and integers at any byte with the functions below.
 
-// Little-endian i32 in bytes `at..at + 4` of a neuron's info; it may straddle two words.
-fn getNeuronI32(info: NeuronInfo, at: u32) -> i32 {
+// Little-endian i32 in bytes `at..at + 4` of a node's info; it may straddle two words.
+fn getNodeI32(info: NodeInfo, at: u32) -> i32 {
     var words = info;
     let shift = (at % 4u) * 8u;
     if (shift == 0u) {
@@ -106,8 +106,8 @@ fn getNeuronI32(info: NeuronInfo, at: u32) -> i32 {
     return bitcast<i32>((words[at / 4u] >> shift) | (words[at / 4u + 1u] << (32u - shift)));
 }
 
-// Writes `value` as a little-endian i32 into bytes `at..at + 4` of a neuron's info.
-fn setNeuronI32(info: ptr<function, NeuronInfo>, at: u32, value: i32) {
+// Writes `value` as a little-endian i32 into bytes `at..at + 4` of a node's info.
+fn setNodeI32(info: ptr<function, NodeInfo>, at: u32, value: i32) {
     let bits = bitcast<u32>(value);
     let shift = (at % 4u) * 8u;
     if (shift == 0u) {
@@ -120,56 +120,56 @@ fn setNeuronI32(info: ptr<function, NeuronInfo>, at: u32, value: i32) {
     (*info)[at / 4u + 1u] = ((*info)[at / 4u + 1u] & ~before) | (bits >> (32u - shift));
 }
 
-// Byte `at` of a neuron's info.
-fn getNeuronU8(info: NeuronInfo, at: u32) -> u32 {
+// Byte `at` of a node's info.
+fn getNodeU8(info: NodeInfo, at: u32) -> u32 {
     var words = info;
     return (words[at / 4u] >> ((at % 4u) * 8u)) & 0xFFu;
 }
 
-// Sets byte `at` of a neuron's info to the low 8 bits of `value`.
-fn setNeuronU8(info: ptr<function, NeuronInfo>, at: u32, value: u32) {
+// Sets byte `at` of a node's info to the low 8 bits of `value`.
+fn setNodeU8(info: ptr<function, NodeInfo>, at: u32, value: u32) {
     let shift = (at % 4u) * 8u;
     (*info)[at / 4u] = ((*info)[at / 4u] & ~(0xFFu << shift)) | ((value & 0xFFu) << shift);
 }
 
-// Little-endian i16 in bytes `at..at + 2` of a synapse's info.
-fn getSynapseI16(info: SynapseInfo, at: u32) -> i32 {
-    let bits = getSynapseU8(info, at) | (getSynapseU8(info, at + 1u) << 8u);
+// Little-endian i16 in bytes `at..at + 2` of an edge's info.
+fn getEdgeI16(info: EdgeInfo, at: u32) -> i32 {
+    let bits = getEdgeU8(info, at) | (getEdgeU8(info, at + 1u) << 8u);
     // Sign-extends the 16 bits.
     return bitcast<i32>(bits << 16u) >> 16u;
 }
 
-// Writes `value` as a little-endian i16 into bytes `at..at + 2` of a synapse's info.
-fn setSynapseI16(info: ptr<function, SynapseInfo>, at: u32, value: i32) {
+// Writes `value` as a little-endian i16 into bytes `at..at + 2` of an edge's info.
+fn setEdgeI16(info: ptr<function, EdgeInfo>, at: u32, value: i32) {
     let bits = bitcast<u32>(value);
-    setSynapseU8(info, at, bits);
-    setSynapseU8(info, at + 1u, bits >> 8u);
+    setEdgeU8(info, at, bits);
+    setEdgeU8(info, at + 1u, bits >> 8u);
 }
 
-// Byte `at` of a synapse's info.
-fn getSynapseU8(info: SynapseInfo, at: u32) -> u32 {
+// Byte `at` of an edge's info.
+fn getEdgeU8(info: EdgeInfo, at: u32) -> u32 {
     var words = info;
     return (words[at / 4u] >> ((at % 4u) * 8u)) & 0xFFu;
 }
 
-// Sets byte `at` of a synapse's info to the low 8 bits of `value`.
-fn setSynapseU8(info: ptr<function, SynapseInfo>, at: u32, value: u32) {
+// Sets byte `at` of an edge's info to the low 8 bits of `value`.
+fn setEdgeU8(info: ptr<function, EdgeInfo>, at: u32, value: u32) {
     let shift = (at % 4u) * 8u;
     (*info)[at / 4u] = ((*info)[at / 4u] & ~(0xFFu << shift)) | ((value & 0xFFu) << shift);
 }
 
-// The list of the synapses that lead to a neuron, as the tick began: `at` is the byte of one of
-// its entries, from `NeuronContext.firstIncoming` or `nextIncoming`. A cursor for this tick and
-// this neuron only, whose value differs by tier and chunk: keep it in no info or output, and do
+// The list of the edges that lead to a node, as the tick began: `at` is the byte of one of
+// its entries, from `NodeContext.firstIncoming` or `nextIncoming`. A cursor for this tick and
+// this node only, whose value differs by tier and chunk: keep it in no info or output, and do
 // nothing with it but pass it to `nextIncoming`, `incomingSource` and `incomingIndex`.
 
 // The byte of the entry after the one at `at` in its list; 0 at the end of the list.
 fn nextIncoming(at: u32) -> u32 {
     // The low word of the link: a view fits one binding, less than 4 GiB.
-    return getTargetsU32(at + getSynapseToSize() + INCOMING_INDEX_SIZE);
+    return getTargetsU32(at + getEdgeToSize() + INCOMING_INDEX_SIZE);
 }
 
-// The neuron the synapse of the entry at `at` comes from.
+// The node the edge of the entry at `at` comes from.
 fn incomingSource(at: u32) -> Position {
     var position: Position;
     for (var d = 0u; d < params.dimensionCount; d++) {
@@ -178,8 +178,8 @@ fn incomingSource(at: u32) -> Position {
     return position;
 }
 
-// Which of its source's synapses the entry at `at` is, from 0; `NO_INDEX` (`constants.wesl`)
+// Which of its source's edges the entry at `at` is, from 0; `NO_INDEX` (`constants.wesl`)
 // for one added by `connect`.
 fn incomingIndex(at: u32) -> u32 {
-    return getTargetsU32(at + getSynapseToSize());
+    return getTargetsU32(at + getEdgeToSize());
 }

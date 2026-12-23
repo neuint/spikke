@@ -5,9 +5,9 @@ use std::time::Duration;
 
 use wgpu::{Buffer, ComputePipeline};
 
+use crate::domain::edge_target::{Connect, OwnMove};
 use crate::domain::edit::Edit;
 use crate::domain::format::{NODE_BYTES, Shape};
-use crate::domain::synapse_target::{Connect, OwnMove};
 use crate::engine::chunk_processor::params::{NODES_PER_INVOCATION, Params, Sent, WORKGROUP_SIZE};
 use crate::platform::error::Result;
 use crate::platform::gpu::{self, Gpu};
@@ -50,16 +50,16 @@ pub struct ChunkProcessor<'gpu> {
     pub(super) outbox_capacity: u32,
     /// Signals from other shards, on their way into `next_inbox`.
     pub(super) incoming: Buffer,
-    /// Edits of synapses the neurons asked for, as the shader leaves them: a count, then records.
+    /// Edits of edges the nodes asked for, as the shader leaves them: a count, then records.
     pub(super) edit_outbox: Buffer,
     /// Edits the edit outbox has room for: the model's `CHANGES` for every node of a chunk.
     pub(super) edit_capacity: u32,
-    /// Synapses the nodes asked to add, as the shader leaves them: a count, then records.
+    /// Edges the nodes asked to add, as the shader leaves them: a count, then records.
     pub(super) connect_outbox: Buffer,
-    /// Synapses the connect outbox has room for: one for every node of a chunk, or none for a
+    /// Edges the connect outbox has room for: one for every node of a chunk, or none for a
     /// model without `connect`.
     pub(super) connect_capacity: u32,
-    /// The view of the lists of the chunk being run (`SynapseTargets::view`), which `tick` reads
+    /// The view of the lists of the chunk being run (`EdgeTargets::view`), which `tick` reads
     /// (see [`ChunkProcessor::set_view`]).
     pub(super) view: Buffer,
     /// The most bytes a view may take: the buffer the plan made room for (`plan::view_capacity`).
@@ -77,16 +77,16 @@ pub struct ChunkProcessor<'gpu> {
     pub(super) packed: Buffer,
     /// The records `packed` holds (see [`plan::staging_records`]).
     pub(super) packed_records: u64,
-    /// Where the synapses of a `destinations` dispatch lead, made on the first one: only
+    /// Where the edges of a `destinations` dispatch lead, made on the first one: only
     /// `create` asks.
     pub(super) destination_words: Option<Buffer>,
     /// What the current tick sent to other shards so far.
     pub(super) sent: Vec<Sent>,
-    /// The edits of synapses the current tick asked for so far.
+    /// The edits of edges the current tick asked for so far.
     pub(super) edits: Vec<Edit>,
-    /// The synapses the current tick asked to add so far.
+    /// The edges the current tick asked to add so far.
     pub(super) connects: Vec<Connect>,
-    /// The synapses of the file whose own results so far in the current tick lead elsewhere.
+    /// The edges of the file whose own results so far in the current tick lead elsewhere.
     pub(super) moved: Vec<OwnMove>,
     pub(super) loaded: Option<Loaded>,
     /// The tick the next dispatch runs.

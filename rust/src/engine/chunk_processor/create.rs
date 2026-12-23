@@ -1,5 +1,5 @@
 //! The steps that make a new file: `create` fills a chunk's records, `destinations` reads
-//! where its synapses lead.
+//! where its edges lead.
 
 use bytemuck::Zeroable;
 
@@ -34,10 +34,10 @@ impl<'gpu> ChunkProcessor<'gpu> {
         self.gpu.read_into(&self.edges, edges)
     }
 
-    /// Where the synapses of the nodes `first_node..first_node + count` of the space lead when
+    /// Where the edges of the nodes `first_node..first_node + count` of the space lead when
     /// `create` makes them: the index in the space of each one's destination, by node and then
-    /// by synapse. `first_node` is an index in the space, not in the file: a new file lists the
-    /// synapses of every shard that lead into it. `count` is at most a chunk; the GPU computes
+    /// by edge. `first_node` is an index in the space, not in the file: a new file lists the
+    /// edges of every shard that lead into it. `count` is at most a chunk; the GPU computes
     /// them in as many dispatches as its largest binding needs. Adds the dispatches' GPU time to
     /// [`ChunkProcessor::gpu_time`].
     pub fn destinations(&mut self, first_node: u64, count: u64) -> Result<Vec<u64>> {
@@ -62,7 +62,7 @@ impl<'gpu> ChunkProcessor<'gpu> {
         let batch = (binding / node_bytes).min(self.chunk_nodes);
         if batch == 0 {
             return Err(format!(
-                "where the {} synapses of one node lead takes {node_bytes} bytes, past the {binding} \
+                "where the {} edges of one node lead takes {node_bytes} bytes, past the {binding} \
                  one binding of this GPU holds",
                 self.shape.edges_per_node
             )
@@ -110,7 +110,7 @@ impl<'gpu> ChunkProcessor<'gpu> {
             let coordinates: Vec<u32> = bytemuck::pod_collect_to_vec(&bytes);
             for to in coordinates.chunks_exact(used as usize) {
                 let index = self.shape.dimensions.index_of(to).ok_or_else(|| {
-                    format!("a new synapse leads to {to:?}, which is outside the space")
+                    format!("a new edge leads to {to:?}, which is outside the space")
                 })?;
                 destinations.push(index);
             }
@@ -149,30 +149,30 @@ mod tests {
         }
     }
 
-    /// A model whose synapse `i` leads `i + 1 + 100 · v` neurons on, `v` being the version the
-    /// set-up file gives its neuron: where a synapse leads depends on the set-up files too.
+    /// A model whose edge `i` leads `i + 1 + 100 · v` nodes on, `v` being the version the
+    /// set-up file gives its node: where an edge leads depends on the set-up files too.
     const VERSIONED_MODEL: &str = "
-        import package::core::structs::{NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
+        import package::core::structs::{NodeContext, NodeInfo, NodeResult, Signal, EdgeContext, EdgeInfo, EdgeInit, EdgeResult};
         import package::core::navigate::positionAfter;
         const CHANNELS: u32 = 1u;
-        fn initNeuron(context: NeuronContext) -> NeuronInfo {
-            var info: NeuronInfo;
+        fn initNode(context: NodeContext) -> NodeInfo {
+            var info: NodeInfo;
             return info;
         }
-        fn initSynapse(context: SynapseContext) -> SynapseInit {
-            var info: SynapseInfo;
-            return SynapseInit(positionAfter(context.source, context.index + 1u + 100u * context.neuronVersion), info);
+        fn initEdge(context: EdgeContext) -> EdgeInit {
+            var info: EdgeInfo;
+            return EdgeInit(positionAfter(context.source, context.index + 1u + 100u * context.nodeVersion), info);
         }
-        fn neuron(info: NeuronInfo, inbox: array<i32, CHANNELS>, context: NeuronContext) -> NeuronResult {
-            return NeuronResult(info, 0u);
+        fn node(info: NodeInfo, inbox: array<i32, CHANNELS>, context: NodeContext) -> NodeResult {
+            return NodeResult(info, 0u);
         }
-        fn synapse(info: SynapseInfo, neuron: NeuronInfo, output: u32, context: SynapseContext) -> SynapseResult {
-            return SynapseResult(Signal(0u, 0), info, context.destination);
+        fn edge(info: EdgeInfo, node: NodeInfo, output: u32, context: EdgeContext) -> EdgeResult {
+            return EdgeResult(Signal(0u, 0), info, context.destination);
         }
     ";
 
-    /// Where `create` leads each synapse of `shape`, made in one chunk: the index in the space
-    /// of every synapse's "to", by node and then by synapse.
+    /// Where `create` leads each edge of `shape`, made in one chunk: the index in the space
+    /// of every edge's "to", by node and then by edge.
     fn created_destinations(gpu: &Gpu, shape: Shape, model: &Model) -> Vec<u64> {
         let nodes = shape.nodes as usize;
         let edge = shape.edge_bytes() as usize;
@@ -201,7 +201,7 @@ mod tests {
     }
 
     #[test]
-    fn destinations_are_where_create_leads_the_synapses_anywhere_in_the_space() {
+    fn destinations_are_where_create_leads_the_edges_anywhere_in_the_space() {
         let gpu = Gpu::try_new(None).expect("GPU adapter");
         let setup = crate::domain::model::SetupSource {
             name: "kinds_setup".to_string(),
@@ -224,9 +224,9 @@ mod tests {
             let whole = created_destinations(&gpu, shape_of(Shard::WHOLE), &model);
             assert!(
                 whole.iter().any(|&to| to != whole[0]),
-                "the synapses lead to different neurons"
+                "the edges lead to different nodes"
             );
-            // The last of three parts, in chunks of 96 nodes, asks where the synapses of every
+            // The last of three parts, in chunks of 96 nodes, asks where the edges of every
             // part lead: in chunks of 96 too, and of 1.
             let part = shape_of(Shard::try_new(2, 3).unwrap());
             let mut processor =

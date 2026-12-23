@@ -7,19 +7,19 @@ use crate::commands::replica::batch::records::{
     BY_EDIT, CONNECT_RECORD_BYTES, DESTINATION_RECORD_BYTES, EDIT_RECORD_BYTES, EMPTY_BATCH,
     SETS_DESTINATION, SETS_INFO, SIGNAL_RECORD_BYTES,
 };
+use crate::domain::edge_target::{self, Connect, DestinationChange, Moves};
 use crate::domain::edit::{self, Edit};
-use crate::domain::synapse_target::{self, Connect, DestinationChange, Moves};
 use crate::engine::chunk_processor::Sent;
 use crate::platform::error;
 
 /// What a tick sent to each shard, as the bytes of one batch per shard: four sections, each a
 /// `u32` LE count and its records. Signals: a node and channel that was sent anything (the
 /// node's index in its file, the channel, the sum), in the order of node and then channel.
-/// Edits: those of `edits` whose synapse the shard holds, in [`Edit`]'s order. Changes of
+/// Edits: those of `edits` whose edge the shard holds, in [`Edit`]'s order. Changes of
 /// destination: all of `destinations`, in the order they apply in (`Moves::in_order`, `edges`
-/// the network's `EDGES`), to every shard. Synapses to add: those of
+/// the network's `EDGES`), to every shard. Edges to add: those of
 /// `connects` that lead into the shard, sorted. A shard's batch to itself holds the edits of its
-/// own synapses. The same signals, edits and changes give the same bytes in whatever order the
+/// own edges. The same signals, edits and changes give the same bytes in whatever order the
 /// GPU sent them.
 pub fn batches_of(
     sent: &[Sent],
@@ -44,7 +44,7 @@ pub fn batches_of(
         .find(|edit| !ranges.iter().any(|range| range.contains(&edit.source)))
     {
         return Err(format!(
-            "an edit of a synapse of node {} belongs to no shard",
+            "an edit of an edge of node {} belongs to no shard",
             away.source
         )
         .into());
@@ -56,7 +56,7 @@ pub fn batches_of(
     for change in destinations.in_order(edges) {
         encode_destination(&change, &mut moves);
     }
-    let added = synapse_target::route_connects(connects, ranges)?;
+    let added = edge_target::route_connects(connects, ranges)?;
     Ok(sums
         .into_iter()
         .zip(routed)

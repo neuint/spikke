@@ -1,12 +1,12 @@
 //! The largest chunk a budget holds: its buffers within the GPU budget and every binding
 //! within the GPU's limits, with the view of its lists.
 
+use crate::domain::edge_target::ListSizes;
 use crate::domain::format::{NODE_BYTES, Shape};
 use crate::domain::plan::asks::Asks;
 use crate::domain::plan::budgets::Budgets;
 use crate::domain::plan::list_room::SECTION_RESERVE;
 use crate::domain::plan::node_bytes;
-use crate::domain::synapse_target::ListSizes;
 use crate::platform::gpu::GpuLimits;
 
 /// Chunks hold a multiple of this many nodes (except a single chunk, or chunks that can't hold

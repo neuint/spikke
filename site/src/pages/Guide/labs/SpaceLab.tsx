@@ -16,7 +16,7 @@ import { parseSpace, positionOf, type Space } from '../../../model/space';
 
 type Geometry = { ox: number; oy: number; step: number; width: number; height: number };
 
-/** A neuron's number and its position are the same thing: count and watch the wheels turn. */
+/** A node's number and its position are the same thing: count and watch the wheels turn. */
 export function SpaceLab() {
   const [text, setText] = useState('7x11x13');
   const [space, setSpace] = useState<Space>(() => parseSpace('7x11x13'));
@@ -33,7 +33,7 @@ export function SpaceLab() {
     const parsed = attempt(() => {
       const next = parseSpace(value);
       if (next.total > BigInt(Number.MAX_SAFE_INTEGER)) {
-        throw new Error('too many neurons for this demo (the format itself allows it)');
+        throw new Error('too many nodes for this demo (the format itself allows it)');
       }
       return next;
     });
@@ -132,7 +132,7 @@ export function SpaceLab() {
         <Slider
           size="small"
           className="w-l"
-          label={`Neuron index (0 to ${num(last)})`}
+          label={`Node index (0 to ${num(last)})`}
           min={0}
           max={last}
           value={index}
@@ -159,30 +159,30 @@ export function SpaceLab() {
         ))}
       </div>
       <Out error={error}>
-        neuron {num(index)} = {formula} → position ({used.join(', ')})
+        node {num(index)} = {formula} → position ({used.join(', ')})
       </Out>
       <div className="split" style={{ marginTop: 10 }}>
         <div>
           <canvas ref={canvas} width={440} height={300} onClick={pick} />
           <Soft>
-            The plane of dimensions 0 and 1 that the neuron is on. Click a point to go to it.
+            The plane of dimensions 0 and 1 that the node is on. Click a point to go to it.
           </Soft>
         </div>
         <ul>
           <li>
-            <b>Space:</b> {num(space.total)} neurons, numbered 0 to {num(last)}.
+            <b>Space:</b> {num(space.total)} nodes, numbered 0 to {num(last)}.
           </li>
           {space.used > 2 && (
             <li>
               <b>This plane:</b> dimensions 2 and up are at (
-              {position.slice(2, space.used).join(', ')}). The plane holds {num(plane)} neurons; the
+              {position.slice(2, space.used).join(', ')}). The plane holds {num(plane)} nodes; the
               next plane starts {num(plane)} later.
             </li>
           )}
           <li>
             <b>One step on:</b>{' '}
             {index >= last
-              ? 'this is the last neuron.'
+              ? 'this is the last node.'
               : carries.length
                 ? `dimension ${carries.join(' and ')} ${carries.length > 1 ? 'wrap' : 'wraps'} to 0 and ${carries.length > 1 ? 'carry' : 'carries'} into dimension ${carries[carries.length - 1] + 1}.`
                 : 'only dimension 0 moves.'}

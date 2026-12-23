@@ -5,8 +5,8 @@ use crate::platform::hash::{self, Hash};
 /// What a result's digest starts with.
 const RESULT_LABEL: &[u8] = b"spikke result 3";
 
-/// What one shard sent another in one tick (the signals, the edits of the other's synapses, the
-/// changes of destination of every shard's lists and the synapses to add that lead into the
+/// What one shard sent another in one tick (the signals, the edits of the other's edges, the
+/// changes of destination of every shard's lists and the edges to add that lead into the
 /// other), by what names it: the hash of its bytes, and their number. The layout of a batch
 /// is `commands/replica`'s (`batches_of`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,15 +33,15 @@ impl Batch {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Components {
     /// The batch to each shard of the network, in shard order. The one to the replica's own
-    /// shard holds the edits of its own synapses, which are applied at the barrier with those
+    /// shard holds the edits of its own edges, which are applied at the barrier with those
     /// the other shards ask for.
     pub batches: Vec<Batch>,
     /// SHA-256 of the digest words of the node records after the tick.
     pub nodes: Hash,
     /// SHA-256 of the digest words of what the shard's own edges sent in the tick.
     pub inboxes: Hash,
-    /// SHA-256 of the digest words of the edge records after the tick, as the synapses left
-    /// them: before the barrier, which applies the edits the batches carry.
+    /// SHA-256 of the digest words of the edge records after the tick, as the edges' own
+    /// results left them: before the barrier, which applies the edits the batches carry.
     pub edges: Hash,
     /// SHA-256 of the digest words of the shard's lists (`digest::target_words`) as they were
     /// when the tick started: no tick changes them, the barrier does.

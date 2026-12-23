@@ -21,7 +21,7 @@ const SOURCE: &str = include_str!(concat!(env!("OUT_DIR"), "/navigate_test.wgsl"
 /// `@workgroup_size` of the entry points that run one case per invocation.
 const WORKGROUP_SIZE: u32 = 64;
 
-/// What `getLocalNeuronIndex` returns for a position outside the chunk.
+/// What `getLocalNodeIndex` returns for a position outside the chunk.
 pub(super) const NOT_IN_CHUNK: u32 = u32::MAX;
 
 pub(super) const NODE: usize = NODE_BYTES as usize;
@@ -39,12 +39,12 @@ pub(super) struct Inputs<'data> {
     pub(super) dimensions: Dimensions,
     pub(super) first_position: Position,
     pub(super) cases: &'data [u32],
-    /// The `synapseTarget` section, bound at 16 for the entry points that read it.
+    /// The `edgeTarget` section, bound at 16 for the entry points that read it.
     pub(super) targets: Option<&'data [u8]>,
 }
 
 impl<'data> Inputs<'data> {
-    /// Inputs with one zero word of nodes and edges, no cases, no `synapseTarget`, and the
+    /// Inputs with one zero word of nodes and edges, no cases, no `edgeTarget`, and the
     /// first position at the origin of `dimensions`.
     pub(super) fn new(dimensions: Dimensions) -> Inputs<'data> {
         Inputs {

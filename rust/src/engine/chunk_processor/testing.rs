@@ -1,8 +1,8 @@
 //! What the tests of this folder share.
 
+use crate::domain::edge_target::{self, EdgeTargets};
 use crate::domain::format::{Dimensions, NODE_BYTES, Shape};
 use crate::domain::model::Model;
-use crate::domain::synapse_target::{self, SynapseTargets};
 use crate::engine::chunk_processor::params::TEST_MODEL;
 use crate::engine::chunk_processor::processor::ChunkProcessor;
 use crate::platform::gpu::Gpu;
@@ -33,7 +33,7 @@ pub(super) fn i32_at(bytes: &[u8], at: usize) -> i32 {
 /// records and inboxes.
 pub(super) fn run(gpu: &Gpu, chunk: usize, ticks: u64) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
     let shape = shape();
-    let empty = SynapseTargets::new(shape);
+    let empty = EdgeTargets::new(shape);
     let mut processor =
         ChunkProcessor::try_new(gpu, shape, chunk as u64, views(chunk as u64), &model(), 0)
             .expect("processor");
@@ -72,5 +72,5 @@ pub(super) fn run(gpu: &Gpu, chunk: usize, ticks: u64) -> (Vec<u8>, Vec<u8>, Vec
 
 /// Room for the view of a chunk of `chunk_nodes` nodes without lists: its heads.
 pub(super) fn views(chunk_nodes: u64) -> u64 {
-    synapse_target::heads_bytes(chunk_nodes)
+    edge_target::heads_bytes(chunk_nodes)
 }

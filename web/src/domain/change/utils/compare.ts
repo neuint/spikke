@@ -1,11 +1,11 @@
 import { COORDINATE_BYTES, EDGE_INFO_BYTES, edgeBytes, NODE_BYTES, readU16 } from '@domain/record';
 import { indexOf, isInside, type Position, type Sizes } from '@domain/space';
-import type { Synapse } from '../types';
+import type { Edge } from '../types';
 
 /** The record byte of node info byte 0: byte 0 of a record is its version, which no tick writes. */
 const NODE_INFO_AT = 1;
 
-/** The record byte of the first coordinate of a synapse's `to`, after its version. */
+/** The record byte of the first coordinate of an edge's `to`, after its version. */
 const EDGE_TO_AT = 1;
 
 /** Whole records both reads hold. */
@@ -18,10 +18,10 @@ function differs(before: number[], after: number[], at: number, bytes: readonly 
 }
 
 /**
- * The neurons whose node record differs between two reads in one of `infoBytes` (info bytes,
- * 0 to 15). Both reads are node records from neuron `first` of the network on.
+ * The nodes whose record differs between two reads in one of `infoBytes` (info bytes,
+ * 0 to 15). Both reads are node records from node `first` of the network on.
  */
-export function changedNeurons(
+export function changedNodes(
   before: number[],
   after: number[],
   first: number,
@@ -38,7 +38,7 @@ export function changedNeurons(
   return changed;
 }
 
-/** Where the synapse record at `at` leads, or null when that is outside the space. */
+/** Where the edge record at `at` leads, or null when that is outside the space. */
 function targetOf(record: number[], at: number, sizes: Sizes): number | null {
   const to: Position = sizes.map((_, dimension) =>
     readU16(record, at + EDGE_TO_AT + COORDINATE_BYTES * dimension),
@@ -47,12 +47,12 @@ function targetOf(record: number[], at: number, sizes: Sizes): number | null {
 }
 
 /**
- * What changed of the synapses between two reads, each from its source to the target it leads
+ * What changed of the edges between two reads, each from its source to the target it leads
  * to now (left out when that is outside the space): those that differ in one of `infoBytes`
- * (info bytes, 0 to 4), and, with `watchTo`, those whose `to` differs. Both reads are synapse
- * records from the first synapse of neuron `first` of the network on.
+ * (info bytes, 0 to 4), and, with `watchTo`, those whose `to` differs. Both reads are edge
+ * records from the first edge of node `first` of the network on.
  */
-export function changedSynapses(
+export function changedEdges(
   before: number[],
   after: number[],
   first: number,
@@ -60,12 +60,12 @@ export function changedSynapses(
   edgesPerNode: number,
   infoBytes: readonly number[],
   watchTo: boolean,
-): { synapses: Synapse[]; moves: Synapse[] } {
+): { edges: Edge[]; moves: Edge[] } {
   const size = edgeBytes(sizes.length);
   const infoAt = size - EDGE_INFO_BYTES;
   const toBytes = Array.from({ length: COORDINATE_BYTES * sizes.length }, (_, byte) => byte);
-  const synapses: Synapse[] = [];
-  const moves: Synapse[] = [];
+  const edges: Edge[] = [];
+  const moves: Edge[] = [];
   const records = sharedRecords(before, after, size);
   for (let record = 0; record < records; record++) {
     const at = record * size;
@@ -74,9 +74,9 @@ export function changedSynapses(
     if (!infoChanged && !moved) continue;
     const target = targetOf(after, at, sizes);
     if (target === null) continue;
-    const synapse = { source: first + Math.floor(record / edgesPerNode), target };
-    if (infoChanged) synapses.push(synapse);
-    if (moved) moves.push(synapse);
+    const edge = { source: first + Math.floor(record / edgesPerNode), target };
+    if (infoChanged) edges.push(edge);
+    if (moved) moves.push(edge);
   }
-  return { synapses, moves };
+  return { edges, moves };
 }

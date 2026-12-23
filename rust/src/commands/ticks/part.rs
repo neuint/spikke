@@ -5,9 +5,9 @@ use std::path::PathBuf;
 use crate::commands::ticks::in_ram::Resident;
 use crate::commands::ticks::tick_run::Feeds;
 use crate::domain::edge_changes::EdgeChanges;
+use crate::domain::edge_target::EdgeTargets;
 use crate::domain::model::Model;
 use crate::domain::plan::{Budgets, KeptLists, Plan, Tier};
-use crate::domain::synapse_target::SynapseTargets;
 use crate::engine::chunk_processor::{ChunkProcessor, OUTPUT_BYTES};
 use crate::engine::graph_file::{GraphFile, Section};
 use crate::engine::options::Options;
@@ -26,9 +26,9 @@ pub(super) struct Part<'gpu> {
     pub(super) file: GraphFile,
     pub(super) plan: Plan,
     pub(super) processor: ChunkProcessor<'gpu>,
-    /// The part's lists (`synapseTarget`), held whole in RAM for the run; the GPU holds the view
+    /// The part's lists (`edgeTarget`), held whole in RAM for the run; the GPU holds the view
     /// of a chunk's.
-    pub(super) targets: SynapseTargets,
+    pub(super) targets: EdgeTargets,
     /// The most bytes `targets` may take in the run ([`section_cap`]).
     pub(super) section_cap: u64,
     pub(super) nodes: Vec<u8>,
@@ -52,7 +52,7 @@ pub(super) struct Part<'gpu> {
 pub(super) struct Planned<'run> {
     pub(super) path: PathBuf,
     pub(super) file: GraphFile,
-    pub(super) targets: SynapseTargets,
+    pub(super) targets: EdgeTargets,
     pub(super) plan: Plan,
     /// The budgets `plan` was made in.
     pub(super) budgets: Budgets,

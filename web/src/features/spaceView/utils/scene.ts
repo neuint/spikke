@@ -90,7 +90,7 @@ function extentOf(sizes: Sizes): number {
 
 /**
  * Where a point of the space is on the screen, `zoom` pixels a unit. There is no perspective:
- * depth only orders the drawing, so neurons that differ only along the direction the camera
+ * depth only orders the drawing, so nodes that differ only along the direction the camera
  * looks are drawn at one place, at one size.
  */
 function toScreen(point: Point3, camera: Camera, zoom: number, width: number, height: number) {
@@ -134,10 +134,10 @@ function drawnAlong(sizes: Sizes, slice: Slice, steps: number[]): number[] {
 }
 
 /**
- * How far apart the drawn neurons are along each dimension: 1 everywhere while the slice has
- * at most `limit` neurons; else the step of the dimension with the most coordinates drawn is
- * doubled until it has. The drawn neurons are a grid that spans every dimension: every
- * `k`-th neuron by index wouldn't, since a `k` that divides the first size draws only a few of
+ * How far apart the drawn nodes are along each dimension: 1 everywhere while the slice has
+ * at most `limit` nodes; else the step of the dimension with the most coordinates drawn is
+ * doubled until it has. The drawn nodes are a grid that spans every dimension: every
+ * `k`-th node by index wouldn't, since a `k` that divides the first size draws only a few of
  * its coordinates (every 16th of a 64 × 64 × 16 space is on the planes x = 0, 16, 32, 48).
  */
 export function stepsFor(sizes: Sizes, slice: Slice, limit: number): number[] {
@@ -150,8 +150,8 @@ export function stepsFor(sizes: Sizes, slice: Slice, limit: number): number[] {
   }
 }
 
-/** The screen position of one neuron, wherever the slice is. */
-export function placeNeuron(
+/** The screen position of one node, wherever the slice is. */
+export function placeNode(
   sizes: Sizes,
   matrix: ProjectionMatrix,
   camera: Camera,
@@ -166,7 +166,7 @@ export function placeNeuron(
 }
 
 /**
- * Screen positions of the drawn neurons, all on the slice, furthest first: at most `limit` of
+ * Screen positions of the drawn nodes, all on the slice, furthest first: at most `limit` of
  * them, a grid over the whole space (see `stepsFor`).
  */
 export function buildScene(
@@ -199,16 +199,16 @@ export function buildScene(
   return points.sort((a, b) => b.depth - a.depth);
 }
 
-/** A run of neurons, `first` up to but not including `end`. */
-export type NeuronRange = { first: number; end: number };
+/** A run of nodes, `first` up to but not including `end`. */
+export type NodeRange = { first: number; end: number };
 
 /** Whether `index` is in one of `ranges`. */
-export function isInRanges(ranges: NeuronRange[], index: number): boolean {
+export function isInRanges(ranges: NodeRange[], index: number): boolean {
   return ranges.some(range => index >= range.first && index < range.end);
 }
 
-/** The neuron nearest to a screen point, within `radius` pixels. */
-export function pickNeuron(
+/** The node nearest to a screen point, within `radius` pixels. */
+export function pickNode(
   points: ScenePoint[],
   x: number,
   y: number,

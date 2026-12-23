@@ -18,7 +18,7 @@ use crate::platform::error;
 impl ReplicaRun<'_> {
     /// The barrier of tick `tick`, whose result of this shard is in place: waits for the tick
     /// of every other shard to be committed, takes what every shard sent (its own the edits of
-    /// its own synapses), delivers the signals, applies the edits, makes the lists follow, and
+    /// its own edges), delivers the signals, applies the edits, makes the lists follow, and
     /// ends the tick. `false` if the network went on without this replica and what it needs is
     /// gone.
     pub(super) fn barrier(&mut self, tick: u64) -> error::Result<bool> {
@@ -96,7 +96,7 @@ impl ReplicaRun<'_> {
             let shape = self.client.shared.shape;
             self.processor.deliver(&inputs.incoming(tick + 1, shape))?;
         }
-        // After what the synapses made of themselves in the tick, and read from the next on.
+        // After what the edges made of themselves in the tick, and read from the next on.
         self.apply_edits(edits)?;
         self.move_lists(taken)?;
         self.result = None;
@@ -113,7 +113,7 @@ impl ReplicaRun<'_> {
     }
 
     /// Applies `edits`, those of the committed batches to this shard in the tick at the
-    /// barrier, to its synapses: in RAM (and on the GPU when the shard stays there), or in the
+    /// barrier, to its edges: in RAM (and on the GPU when the shard stays there), or in the
     /// file in the `file` tier, which is "being written" from the tick on.
     fn apply_edits(&mut self, edits: Vec<Edit>) -> error::Result<()> {
         if edits.is_empty() {
@@ -134,7 +134,7 @@ impl ReplicaRun<'_> {
         Ok(())
     }
 
-    /// Makes the lists follow the tick's changes of destination, and adds the synapses to add that
+    /// Makes the lists follow the tick's changes of destination, and adds the edges to add that
     /// lead into this shard, of the committed batches `taken` (each with the shard that sent it),
     /// at the barrier: after the edits and before `end_tick`. In RAM, and for the GPU while they
     /// are within the room this run planned for them; past it the run ends after this barrier

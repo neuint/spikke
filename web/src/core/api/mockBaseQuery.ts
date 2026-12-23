@@ -3,7 +3,7 @@ import type { BaseQueryFn } from '@reduxjs/toolkit/query';
 // Stands in for `spikke monitor`: the same requests, answered with generated data.
 // Core must not import from other layers, so the few record sizes it needs are repeated here.
 const NODE_BYTES = 17;
-// A synapse: version byte, a u16 of its target for each dimension of the space, 5 info bytes.
+// An edge: version byte, a u16 of its target for each dimension of the space, 5 info bytes.
 const EDGE_INFO_BYTES = 5;
 
 type MockReplica = {
@@ -27,7 +27,7 @@ type MockReplica = {
 };
 
 // Three machines, as the monitor on `fra` sees them: itself, a peer that answers and one that
-// doesn't. They hold a running network in two parts of different sizes (600 and 300 neurons, as
+// doesn't. They hold a running network in two parts of different sizes (600 and 300 nodes, as
 // a network file's `shards` gives them), a network in three parts of which the middle one is on
 // the machine that doesn't answer, and a whole network in one file.
 const MACHINES = [
@@ -157,14 +157,14 @@ function nodeCount(replica: MockReplica): number {
 // `record` counts within the replica's own section; the data is generated from the record's
 // place in the whole network, so the parts of a network fit together.
 function recordBytes(replica: MockReplica, section: string, record: number): number[] {
-  const perNeuron = section === 'synapses' ? replica.edgesPerNode : 1;
-  const index = replica.firstNode * perNeuron + record;
+  const perNode = section === 'edges' ? replica.edgesPerNode : 1;
+  const index = replica.firstNode * perNode + record;
   const tick = replica.tick + Math.floor((Date.now() - startedAt) / 1000);
   // In a run some records change every tick, so the page has changes to show: info bytes 0–3
-  // of every fifth neuron, info byte 0 of every seventh synapse and the "to" of one synapse in 61.
+  // of every fifth node, info byte 0 of every seventh edge and the "to" of one edge in 61.
   const changes = (every: number, salt: number) =>
     replica.running && hash(index, salt) % every === 0;
-  if (section === 'neurons') {
+  if (section === 'nodes') {
     const bytes = [1];
     const changing = changes(5, 7);
     for (let i = 0; i < NODE_BYTES - 1; i++) {
@@ -172,7 +172,7 @@ function recordBytes(replica: MockReplica, section: string, record: number): num
     }
     return bytes;
   }
-  if (section === 'synapses') {
+  if (section === 'edges') {
     let to = changes(61, 9)
       ? hash(index + tick, 99) % nodeCount(replica)
       : hash(index, 99) % nodeCount(replica);
@@ -296,13 +296,13 @@ export const mockBaseQuery: BaseQueryFn<string | { url: string }> = async reques
     return { data: events(replica, Number(params.get('after') ?? 0)) };
   }
   if (parts[2] === 'bytes') {
-    const section = params.get('section') ?? 'neurons';
+    const section = params.get('section') ?? 'nodes';
     const first = Number(params.get('first') ?? 0);
-    const perNeuron = section === 'synapses' ? replica.edgesPerNode : 1;
+    const perNode = section === 'edges' ? replica.edgesPerNode : 1;
     // As the monitor does: records past the end of the part are left out.
     const count = Math.min(
       Number(params.get('count') ?? 0),
-      Math.max(0, replica.nodeCount * perNeuron - first),
+      Math.max(0, replica.nodeCount * perNode - first),
     );
     const bytes: number[] = [];
     for (let i = 0; i < count; i++) bytes.push(...recordBytes(replica, section, first + i));

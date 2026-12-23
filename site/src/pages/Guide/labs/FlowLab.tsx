@@ -123,7 +123,7 @@ function build(command: Command, tier: Tier): Step[] {
       file[chunk] = 'new';
       snap(
         `Write chunk ${chunk}`,
-        'Its neuron range and its synapse range are written, in 64 MiB slices.',
+        'Its node range and its edge range are written, in 64 MiB slices.',
         lastOr(chunk),
       );
     }
@@ -139,7 +139,7 @@ function build(command: Command, tier: Tier): Step[] {
       file[chunk] = 'new';
       snap(
         `Write chunk ${chunk} back`,
-        'Its place in the file now holds the new neuron records. RAM is free for the next chunk.',
+        'Its place in the file now holds the new node records. RAM is free for the next chunk.',
         chunk === CHUNKS - 1 ? null : inTickFile,
       );
     }

@@ -56,31 +56,26 @@ export function networkOf(networks: Network[], replica: Replica): Network | unde
   );
 }
 
-/** The part that holds neuron `neuron`, if a reachable machine has it. */
-export function partHolding(network: Network, neuron: number): Replica | undefined {
+/** The part that holds node `node`, if a reachable machine has it. */
+export function partHolding(network: Network, node: number): Replica | undefined {
   return network.parts.find(
-    part => neuron >= part.firstNode && neuron < part.firstNode + part.nodeCount,
+    part => node >= part.firstNode && node < part.firstNode + part.nodeCount,
   );
 }
 
 /**
  * Splits records `first .. first + count` of a network-wide section into the runs each part
- * holds, with gaps where nobody holds them. A section has `perNeuron` records per neuron (1, or
- * the edges per neuron for synapses). Records past the end of the network are left out.
+ * holds, with gaps where nobody holds them. A section has `perNode` records per node (1, or
+ * the edges per node for the edge section). Records past the end of the network are left out.
  */
-export function piecesOf(
-  network: Network,
-  perNeuron: number,
-  first: number,
-  count: number,
-): Piece[] {
-  const end = Math.min(first + count, network.nodeCount * perNeuron);
+export function piecesOf(network: Network, perNode: number, first: number, count: number): Piece[] {
+  const end = Math.min(first + count, network.nodeCount * perNode);
   const pieces: Piece[] = [];
   let at = first;
   for (const part of network.parts) {
     if (at >= end) break;
-    const partFirst = part.firstNode * perNeuron;
-    const partEnd = partFirst + part.nodeCount * perNeuron;
+    const partFirst = part.firstNode * perNode;
+    const partEnd = partFirst + part.nodeCount * perNode;
     if (partEnd <= at) continue;
     if (partFirst > at) {
       const gapEnd = Math.min(partFirst, end);
@@ -96,7 +91,7 @@ export function piecesOf(
   return pieces;
 }
 
-/** The runs of neurons no reachable machine holds: `first` up to but not including `end`. */
+/** The runs of nodes no reachable machine holds: `first` up to but not including `end`. */
 export function gapsOf(network: Network): { first: number; end: number }[] {
   const gaps: { first: number; end: number }[] = [];
   let at = 0;

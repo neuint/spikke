@@ -6,8 +6,8 @@ use serde_json::Value;
 
 use crate::commands::monitor::http::{Method, Request, Response};
 use crate::commands::monitor::service::Monitor;
+use crate::domain::edge_target::heads_bytes;
 use crate::domain::format::{Dimensions, Shape, Status};
-use crate::domain::synapse_target::heads_bytes;
 use crate::engine::graph_file::{GraphFile, Section};
 
 pub(super) const TOKEN: &str = "secret";

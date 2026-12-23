@@ -7,7 +7,7 @@ use crate::domain::balance::window::Window;
 /// The replicas and shards of a run, as a `Place` borrows them.
 pub(super) struct Run {
     pub(super) shard_of: Vec<u32>,
-    pub(super) neurons: Vec<u64>,
+    pub(super) nodes: Vec<u64>,
 }
 
 impl Run {
@@ -17,24 +17,24 @@ impl Run {
             shard: self.shard_of[replica],
             replica,
             shard_of: &self.shard_of,
-            neurons: &self.neurons,
+            nodes: &self.nodes,
         }
     }
 }
 
-/// Three shards of 300, 300 and 400 neurons with one replica each.
+/// Three shards of 300, 300 and 400 nodes with one replica each.
 pub(super) fn one_each() -> Run {
     Run {
         shard_of: vec![0, 1, 2],
-        neurons: vec![300, 300, 400],
+        nodes: vec![300, 300, 400],
     }
 }
 
-/// Two replicas of shard 0 and one of shard 1, 500 neurons a shard.
+/// Two replicas of shard 0 and one of shard 1, 500 nodes a shard.
 pub(super) fn group() -> Run {
     Run {
         shard_of: vec![0, 0, 1],
-        neurons: vec![500, 500],
+        nodes: vec![500, 500],
     }
 }
 

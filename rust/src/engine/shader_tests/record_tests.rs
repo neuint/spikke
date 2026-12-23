@@ -9,7 +9,7 @@ use crate::engine::shader_tests::harness::{
 };
 
 #[test]
-fn reads_neuron_versions_info_and_positions() {
+fn reads_node_versions_info_and_positions() {
     let space = harness::dimensions(&[300, 2, 1000]);
     // Odd count, so records start at every byte offset within a word; the chunk starts at node
     // 599, so positions carry into dimensions 1 and 2.
@@ -30,26 +30,22 @@ fn reads_neuron_versions_info_and_positions() {
         first_position: harness::position_of(space, first),
         ..Inputs::new(space)
     };
-    let per_neuron = 1 + NODE_INFO_WORDS + DIMENSIONS;
-    let out = harness::run("neuronRecords", &inputs, per_neuron * count, 1);
+    let per_node = 1 + NODE_INFO_WORDS + DIMENSIONS;
+    let out = harness::run("nodeRecords", &inputs, per_node * count, 1);
     for (k, record) in nodes.chunks_exact(NODE).enumerate() {
-        let got = &out.results[per_neuron * k..per_neuron * (k + 1)];
+        let got = &out.results[per_node * k..per_node * (k + 1)];
         let info = harness::words_of(&record[1..]);
-        assert_eq!(got[0], 200 + k as u32, "version of neuron {k}");
-        assert_eq!(got[1..1 + info.len()], info[..], "info of neuron {k}");
+        assert_eq!(got[0], 200 + k as u32, "version of node {k}");
+        assert_eq!(got[1..1 + info.len()], info[..], "info of node {k}");
         let position = harness::position_of(space, first + k as u64);
-        assert_eq!(
-            got[1 + info.len()..],
-            position[..],
-            "position of neuron {k}"
-        );
+        assert_eq!(got[1 + info.len()..], position[..], "position of node {k}");
     }
 }
 
 #[test]
-fn reads_synapse_versions_to_info_and_from() {
-    // One space for each number of dimensions, so for each synapse record size (8 to 16 bytes).
-    // The chunk's neurons carry from dimension 0 into dimension 1 where there is one.
+fn reads_edge_versions_to_info_and_from() {
+    // One space for each number of dimensions, so for each edge record size (8 to 16 bytes).
+    // The chunk's nodes carry from dimension 0 into dimension 1 where there is one.
     let spaces: [&[u32]; 5] = [
         &[65_536],
         &[65_536, 3],
@@ -63,17 +59,17 @@ fn reads_synapse_versions_to_info_and_from() {
         let to_bytes = space.edge_to_bytes() as usize;
         let node_count = 5usize;
         let edges_per_node = 3usize;
-        // A line ends at node 65 535, so there the chunk is its last neurons.
+        // A line ends at node 65 535, so there the chunk is its last nodes.
         let first = if sizes.len() == 1 { 65_531u64 } else { 65_534 };
-        let synapses = node_count * edges_per_node;
-        let targets: Vec<Position> = (0..synapses as u32)
+        let edge_count = node_count * edges_per_node;
+        let targets: Vec<Position> = (0..edge_count as u32)
             .map(|s| {
                 let mut target = [65_535 - s * 1000, s % 3, s % 5, s % 7, s % 11];
                 target[sizes.len()..].fill(0);
                 target
             })
             .collect();
-        let mut edges = harness::pattern(synapses * edge, 23);
+        let mut edges = harness::pattern(edge_count * edge, 23);
         for (s, (record, target)) in edges.chunks_exact_mut(edge).zip(&targets).enumerate() {
             record[0] = 100 + s as u8;
             format::encode_position(target, &mut record[1..1 + to_bytes]);
@@ -89,22 +85,22 @@ fn reads_synapse_versions_to_info_and_from() {
             first_position: harness::position_of(space, first),
             ..Inputs::new(space)
         };
-        let per_synapse = 1 + DIMENSIONS + EDGE_INFO_WORDS + 1 + DIMENSIONS;
-        let out = harness::run("synapseRecords", &inputs, per_synapse * synapses, 1);
+        let per_edge = 1 + DIMENSIONS + EDGE_INFO_WORDS + 1 + DIMENSIONS;
+        let out = harness::run("edgeRecords", &inputs, per_edge * edge_count, 1);
         for (s, record) in edges.chunks_exact(edge).enumerate() {
             let (n, i) = (s / edges_per_node, s % edges_per_node);
-            let label = format!("synapse {i} of neuron {n} in a {space} space");
-            let got = &out.results[per_synapse * s..per_synapse * (s + 1)];
+            let label = format!("edge {i} of node {n} in a {space} space");
+            let got = &out.results[per_edge * s..per_edge * (s + 1)];
             let (version, rest) = got.split_at(1);
             let (to, rest) = rest.split_at(DIMENSIONS);
             let (info, rest) = rest.split_at(EDGE_INFO_WORDS);
-            let (neuron, from) = rest.split_at(1);
+            let (node, from) = rest.split_at(1);
             // The bytes the record doesn't have read as zeros.
             let expected_info = harness::words_of(&record[1 + to_bytes..]);
             assert_eq!(version, [100 + s as u32], "version of {label}");
             assert_eq!(to, targets[s], "to of {label}");
             assert_eq!(info, expected_info, "info of {label}");
-            assert_eq!(neuron, [n as u32], "source neuron of {label}");
+            assert_eq!(node, [n as u32], "source node of {label}");
             assert_eq!(
                 from,
                 harness::position_of(space, first + n as u64),
@@ -114,7 +110,7 @@ fn reads_synapse_versions_to_info_and_from() {
     }
 }
 
-/// Runs `localNeuronIndex` for `positions` in a chunk of `node_count` nodes
+/// Runs `localNodeIndex` for `positions` in a chunk of `node_count` nodes
 /// starting at node `first`.
 fn local_indices(
     space: Dimensions,
@@ -135,7 +131,7 @@ fn local_indices(
         ..Inputs::new(space)
     };
     harness::run(
-        "localNeuronIndex",
+        "localNodeIndex",
         &inputs,
         positions.len(),
         harness::groups(positions.len()),
@@ -144,7 +140,7 @@ fn local_indices(
 }
 
 #[test]
-fn local_neuron_index_finds_only_neurons_of_the_chunk() {
+fn local_node_index_finds_only_nodes_of_the_chunk() {
     let space = harness::dimensions(&[7, 11, 13]);
     // A chunk of nodes 300..396.
     let indices = [0u64, 299, 300, 301, 377, 395, 396, 1000];
@@ -173,7 +169,7 @@ fn local_neuron_index_finds_only_neurons_of_the_chunk() {
 }
 
 #[test]
-fn local_neuron_index_is_exact_when_indices_wrap() {
+fn local_node_index_is_exact_when_indices_wrap() {
     // Node 2^32 + 5 is at [5, 0, 1]: its index modulo 2^32 is 5, inside a chunk of nodes 0..10,
     // but the node itself isn't.
     let space = harness::dimensions(&[65_536, 65_536, 2]);

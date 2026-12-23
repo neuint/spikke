@@ -1,6 +1,7 @@
 //! `plan`: the tier and the chunk size of a file, from its shape, its lists, the GPU's limits
 //! and the budgets.
 
+use crate::domain::edge_target::ListSizes;
 use crate::domain::format::Shape;
 use crate::domain::plan::asks::Asks;
 use crate::domain::plan::barrier::Barrier;
@@ -10,12 +11,11 @@ use crate::domain::plan::list_room::{self, KeptLists};
 use crate::domain::plan::node_bytes;
 use crate::domain::plan::refusal::NoChunk;
 use crate::domain::plan::tier::{Plan, Tier};
-use crate::domain::synapse_target::ListSizes;
 use crate::platform::error;
 use crate::platform::gpu::GpuLimits;
 
 /// Host bytes the chunks of `plan` take of the RAM budget for a file of `shape`, run by a model
-/// that asks for `asks`, besides the lists: a tick's edits and synapses to add, and in the `gpu`
+/// that asks for `asks`, besides the lists: a tick's edits and edges to add, and in the `gpu`
 /// and `ram` tiers the whole graph and the copies of a chunk, in the `file` tier the copies of a
 /// chunk. What [`plan`] fits in the budget less the lists.
 #[must_use]
@@ -35,16 +35,16 @@ pub fn chunks_ram(shape: Shape, asks: Asks, limits: &GpuLimits, plan: &Plan) -> 
     held.saturating_add(copies).saturating_add(graph)
 }
 
-/// Chooses the tier and chunk size for `shape`, run by a model whose neurons ask for what `asks`
-/// says in a tick (edits of synapses, a synapse to add), with the lists `lists` (the file's
-/// `synapseTarget` section; for `create` [`ListSizes::section_only`] of the section it builds)
+/// Chooses the tier and chunk size for `shape`, run by a model whose nodes ask for what `asks`
+/// says in a tick (edits of edges, an edge to add), with the lists `lists` (the file's
+/// `edgeTarget` section; for `create` [`ListSizes::section_only`] of the section it builds)
 /// and barriers `barrier` ([`Barrier::NONE`] for `create`). The section is kept whole in RAM for the whole run, with as
 /// much again for it to grow into ([`SECTION_RESERVE`]), and what the barriers hold of it
 /// ([`list_reserve`]); on memory the GPU shares with the host, the section twice, for the GPU's
 /// views are RAM too. The GPU holds only
 /// the view of the chunk it runs: a chunk's GPU bytes are its buffers and a view buffer of twice
 /// the largest view of the run's chunks ([`view_capacity`]), which one binding must hold. A
-/// tick's edits and synapses to add are held in host memory whole, in every tier: the chunks get
+/// tick's edits and edges to add are held in host memory whole, in every tier: the chunks get
 /// the RAM budget less them and the section's reserve.
 pub fn plan(
     shape: Shape,
@@ -61,7 +61,7 @@ pub fn plan(
         barrier: *barrier,
     };
     let reserved_ram = list_room::check_sections_in_ram(&[kept], limits, budgets.ram_bytes)?;
-    // What a tick's barrier holds of what the neurons asked for.
+    // What a tick's barrier holds of what the nodes asked for.
     let held = node_bytes::edit_host_bytes(shape, asks.changes)
         .saturating_add(node_bytes::connect_host_bytes(shape, asks.connects));
     let for_chunks = Budgets {

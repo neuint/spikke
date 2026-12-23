@@ -2,8 +2,8 @@
 
 use super::*;
 
+use crate::domain::edge_target::ListSizes;
 use crate::domain::plan::testing::{self, GIB, MIB};
-use crate::domain::synapse_target::ListSizes;
 
 #[test]
 fn a_tick_of_edits_is_held_in_host_memory() {
@@ -69,7 +69,7 @@ fn a_tick_of_edits_is_held_in_host_memory() {
     .unwrap_err();
     assert_eq!(
         err.to_string(),
-        "a tick's edits of synapses (CHANGES = 1) and one node need 48000 + 123 bytes of host \
+        "a tick's edits of edges (CHANGES = 1) and one node need 48000 + 123 bytes of host \
          memory, more than the RAM budget of 492 (pass --ram-budget)"
     );
     let got = testing::plan(
@@ -98,7 +98,7 @@ fn a_tick_of_connects_is_held_in_host_memory() {
     // The site's planner repeats this size (`CONNECT_HOST_BYTES` in `site/src/model/plan.ts`):
     // a `Connect` of 16 bytes twice and a sorted `(source, index, record)` of 24.
     assert_eq!(CONNECT_HOST_BYTES, 56, "what the site's planner counts");
-    // The line of `a_tick_of_edits_is_held_in_host_memory`: with `connect` a tick's synapses
+    // The line of `a_tick_of_edits_is_held_in_host_memory`: with `connect` a tick's edges
     // to add take 1000 × 56 = 56 000 bytes of host memory, in every tier.
     let line = testing::shape(&[1000], 3);
     let connects = Asks {
@@ -138,7 +138,7 @@ fn a_tick_of_connects_is_held_in_host_memory() {
     .unwrap_err();
     assert_eq!(
         err.to_string(),
-        "a tick's synapses to add (connect) and one node need 56000 + 123 bytes of host \
+        "a tick's edges to add (connect) and one node need 56000 + 123 bytes of host \
          memory, more than the RAM budget of 492 (pass --ram-budget)"
     );
     let got = testing::plan(
@@ -165,7 +165,7 @@ fn a_tick_of_connects_is_held_in_host_memory() {
     .unwrap_err();
     assert!(
         err.to_string().contains(
-            "a tick's edits of synapses (CHANGES = 1), its synapses to add (connect) and one \
+            "a tick's edits of edges (CHANGES = 1), its edges to add (connect) and one \
              node need 104000 + 123 bytes"
         ),
         "{err}"
@@ -191,7 +191,7 @@ fn a_tick_of_connects_is_held_in_host_memory() {
     .unwrap_err();
     assert!(
         err.to_string().contains(
-            "what a barrier holds of it, kept for the run, a tick's synapses to add \
+            "what a barrier holds of it, kept for the run, a tick's edges to add \
              (connect) and one node need 24600 + 56000 + 123 bytes"
         ),
         "{err}"

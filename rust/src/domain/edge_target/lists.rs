@@ -2,14 +2,14 @@
 
 use std::collections::HashMap;
 
+use crate::domain::edge_target::barrier::Linked;
+use crate::domain::edge_target::layout::{self, Entry, HEADS_START, LINK_BYTES, NO_INDEX};
+use crate::domain::edge_target::located::Located;
+use crate::domain::edge_target::targets::EdgeTargets;
 use crate::domain::format::{Position, decode_position, encode_position};
-use crate::domain::synapse_target::barrier::Linked;
-use crate::domain::synapse_target::layout::{self, Entry, HEADS_START, LINK_BYTES, NO_INDEX};
-use crate::domain::synapse_target::located::Located;
-use crate::domain::synapse_target::targets::SynapseTargets;
 
-impl SynapseTargets {
-    /// Adds `source` and the synapse `index` to the end of the list of node `record` of the file.
+impl EdgeTargets {
+    /// Adds `source` and the edge `index` to the end of the list of node `record` of the file.
     ///
     /// # Panics
     ///
@@ -31,7 +31,7 @@ impl SynapseTargets {
         self.append_at(link, record, source, index)
     }
 
-    /// [`SynapseTargets::append`] once the end of the list is known: `link` is the byte of the
+    /// [`EdgeTargets::append`] once the end of the list is known: `link` is the byte of the
     /// link that is 0 at its end (its head, when it is empty).
     pub(super) fn append_at(
         &mut self,
@@ -61,7 +61,7 @@ impl SynapseTargets {
         Linked { entry, link }
     }
 
-    /// Takes the first entry of the list of node `record` with this source and synapse index
+    /// Takes the first entry of the list of node `record` with this source and edge index
     /// out of it: the link that pointed at it gets its own link, and its bytes become zeros.
     /// `None` if there is none.
     pub fn remove(&mut self, record: u64, source: &Position, index: u32) -> Option<Linked> {
@@ -111,7 +111,7 @@ impl SynapseTargets {
     }
 
     /// The bytes the lists of the records `first..first + count` of the file take in a view
-    /// ([`SynapseTargets::view`]): their entries, walked with nothing held.
+    /// ([`EdgeTargets::view`]): their entries, walked with nothing held.
     ///
     /// # Panics
     ///
@@ -174,7 +174,7 @@ impl SynapseTargets {
 mod tests {
     use super::*;
 
-    use crate::domain::synapse_target::testing;
+    use crate::domain::edge_target::testing;
 
     #[test]
     fn appends_link_each_list_in_order() {
@@ -198,11 +198,11 @@ mod tests {
     #[test]
     fn a_section_read_is_unchanged_until_a_list_changes() {
         assert!(
-            SynapseTargets::new(testing::shape()).is_changed(),
+            EdgeTargets::new(testing::shape()).is_changed(),
             "a new section"
         );
         let mut read =
-            SynapseTargets::from_bytes(testing::shape(), testing::built().as_bytes().to_vec())
+            EdgeTargets::from_bytes(testing::shape(), testing::built().as_bytes().to_vec())
                 .unwrap();
         assert!(!read.is_changed(), "as read");
         read.append(1, &testing::pos(2), 0);
@@ -217,7 +217,7 @@ mod tests {
 
     #[test]
     fn append_reports_entry_and_link() {
-        let mut targets = SynapseTargets::new(testing::shape());
+        let mut targets = EdgeTargets::new(testing::shape());
         targets.append(0, &testing::pos(3), 0);
         targets.append(2, &testing::pos(1), 0);
         let linked = targets.append(0, &testing::pos(4), 1);

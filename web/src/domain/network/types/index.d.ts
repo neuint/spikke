@@ -21,9 +21,9 @@ export type Network = {
   sizes: Sizes;
   edgesPerNode: number;
   shardCount: number;
-  /** Neurons in the whole space. */
+  /** Nodes in the whole space. */
   nodeCount: number;
-  /** One readable part per shard that some machine holds, in the order of their neurons. */
+  /** One readable part per shard that some machine holds, in the order of their nodes. */
   parts: Replica[];
   /** The shards no reachable machine holds. */
   missing: number[];

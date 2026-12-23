@@ -3,8 +3,8 @@
 
 use std::mem;
 
+use crate::domain::edge_target::EdgeTargets;
 use crate::domain::format::NODE_BYTES;
-use crate::domain::synapse_target::SynapseTargets;
 use crate::engine::chunk_processor::params::{PARAMS_BINDING, TICK_STORAGE_BUFFERS};
 use crate::engine::chunk_processor::processor::{ChunkProcessor, Loaded};
 use crate::platform::error::Result;
@@ -94,7 +94,7 @@ impl<'gpu> ChunkProcessor<'gpu> {
         first_node: u64,
         nodes: &mut [u8],
         edges: &mut [u8],
-        targets: &SynapseTargets,
+        targets: &EdgeTargets,
     ) -> Result<Vec<u64>> {
         self.upload(first_node, nodes, edges)?;
         let count = nodes.len() as u64 / NODE_BYTES;

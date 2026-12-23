@@ -4,15 +4,15 @@ import { Button } from '../../../ds';
 import { dispatch } from '../../../model/dispatch';
 import { num } from '../../../model/sizes';
 
-/** A chunk's neurons as invocations, workgroups and the grid `dispatch_workgroups` gets. */
+/** A chunk's nodes as invocations, workgroups and the grid `dispatch_workgroups` gets. */
 export function DispatchLab() {
-  const [neuronsText, setNeuronsText] = useState('65536');
+  const [nodesText, setNodesText] = useState('65536');
   const [sizeText, setSizeText] = useState('256');
   const [maxText, setMaxText] = useState('65535');
-  const neurons = Number(neuronsText.replace(/[\s,_]/g, ''));
+  const nodes = Number(nodesText.replace(/[\s,_]/g, ''));
   const size = Math.floor(Number(sizeText));
   const max = Math.floor(Number(maxText));
-  const result = attempt(() => dispatch(neurons, size, max));
+  const result = attempt(() => dispatch(nodes, size, max));
   const grid = result.value;
 
   const canvas = useCanvas((context, element) => {
@@ -46,13 +46,13 @@ export function DispatchLab() {
     const { invocations, groups, x, y, launched, idle } = grid;
     const sample = Math.min(1000, invocations - 1);
     lines = [
-      `invocations   ceil(${num(neurons)} / 4)            = ${num(invocations)}   (4 neurons each)`,
+      `invocations   ceil(${num(nodes)} / 4)            = ${num(invocations)}   (4 nodes each)`,
       `workgroups    ceil(${num(invocations)} / ${size})   = ${num(groups)}`,
       `grid          x = min(${num(groups)}, ${num(max)}) = ${num(x)},  y = ceil(${num(groups)} / ${num(x)}) = ${num(y)}   →  dispatch_workgroups(${num(x)}, ${num(y)}, 1)`,
       `launched      ${num(x)} × ${num(y)} × ${size} = ${num(launched)} invocations; ${num(idle)} of them return at the guard`,
       y > 1
         ? `example       gid = (5, ${y - 1}, 0)  →  invocation = gid.x + gid.y · ${num(x)} · ${size} = 5 + ${y - 1} · ${num(x * size)} = ${num(5 + (y - 1) * x * size)}`
-        : `example       gid = (${sample}, 0, 0)  →  invocation ${num(sample)}  →  neurons ${num(4 * sample)}..${num(Math.min(neurons, 4 * sample + 4))}`,
+        : `example       gid = (${sample}, 0, 0)  →  invocation ${num(sample)}  →  nodes ${num(4 * sample)}..${num(Math.min(nodes, 4 * sample + 4))}`,
     ].join('\n');
     const extra = (100 * (1 - groups / (x * y))).toFixed(2);
     caption = `${y === 1 ? 'One row' : `${num(y)} rows`} of ${num(x)} workgroups${y > 6 ? ' (first rows and the last shown)' : ''}. Green: workgroups with work. Grey: the extra ones a 2D grid brings (${extra} %). Yellow: idle invocations in the last workgroup.`;
@@ -60,7 +60,7 @@ export function DispatchLab() {
   return (
     <Lab title="Try it: how a chunk becomes workgroups">
       <Controls>
-        <Field label="Neurons in the chunk" value={neuronsText} onChange={setNeuronsText} />
+        <Field label="Nodes in the chunk" value={nodesText} onChange={setNodesText} />
         <Field label="Workgroup size" width="s" value={sizeText} onChange={setSizeText} />
         <Field label="Max workgroups per dimension" value={maxText} onChange={setMaxText} />
         {[
@@ -68,7 +68,7 @@ export function DispatchLab() {
           ['65 536', '65536'],
           ['100 million', '100000000'],
         ].map(([label, value]) => (
-          <Button key={value} size="small" variant="bordered" onClick={() => setNeuronsText(value)}>
+          <Button key={value} size="small" variant="bordered" onClick={() => setNodesText(value)}>
             {label}
           </Button>
         ))}

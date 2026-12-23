@@ -12,8 +12,8 @@ const COLUMNS: TableColumn<Network>[] = [
   { key: 'id', title: 'Network', render: network => shortNetworkId(network.id) },
   { key: 'space', title: 'Space', render: network => network.sizes.join(' × ') },
   {
-    key: 'neurons',
-    title: 'Neurons',
+    key: 'nodes',
+    title: 'Nodes',
     align: 'right',
     render: network => network.nodeCount.toLocaleString('en'),
   },

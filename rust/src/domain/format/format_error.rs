@@ -54,7 +54,7 @@ pub enum FormatError {
         /// Actual file length.
         actual: u64,
     },
-    /// The length of the `synapseTarget` section is below its heads, or isn't the heads and
+    /// The length of the `edgeTarget` section is below its heads, or isn't the heads and
     /// whole entries.
     BadTargets {
         /// Length found in the header.
@@ -106,7 +106,7 @@ impl fmt::Display for FormatError {
             ),
             FormatError::BadTargets { bytes } => write!(
                 f,
-                "file is truncated or damaged: the synapseTarget section is {bytes} bytes, not \
+                "file is truncated or damaged: the edgeTarget section is {bytes} bytes, not \
                  its heads and a whole number of entries"
             ),
             FormatError::BadChannels(channels) => write!(

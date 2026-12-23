@@ -4,9 +4,9 @@ use std::error::Error;
 
 use crate::commands::replica::main_thread::replica_run::ReplicaRun;
 use crate::domain::edge_changes::EdgeChanges;
+use crate::domain::edge_target::EdgeTargets;
 use crate::domain::events;
 use crate::domain::format::Status;
-use crate::domain::synapse_target::SynapseTargets;
 use crate::engine::graph_file::{GraphFile, Section};
 use crate::engine::sections::{self, IO_SLICE_BYTES};
 use crate::platform::error;
@@ -21,7 +21,7 @@ struct Held<'a> {
     changes: &'a EdgeChanges,
     inboxes: &'a [u8],
     /// Written only when they changed since the file was last written.
-    targets: &'a mut SynapseTargets,
+    targets: &'a mut EdgeTargets,
 }
 
 /// Writes the nodes, of the edges the records `held.changes` names, the inboxes, the lists and

@@ -12,30 +12,30 @@ import {
   shardRange,
 } from '../../../model/space';
 
-/** Where a neuron and one of its synapses are in the file, or which shard holds the neuron. */
-function locate(header: Header, neuronText: string, synapseText: string): string {
-  const neuron = BigInt(whole(neuronText, 0, Number.MAX_SAFE_INTEGER));
-  const synapse = BigInt(whole(synapseText, 0, Number.MAX_SAFE_INTEGER));
+/** Where a node and one of its edges are in the file, or which shard holds the node. */
+function locate(header: Header, nodeText: string, edgeText: string): string {
+  const node = BigInt(whole(nodeText, 0, Number.MAX_SAFE_INTEGER));
+  const edge = BigInt(whole(edgeText, 0, Number.MAX_SAFE_INTEGER));
   const { space, edges, first, end, nodes, k, n } = header;
-  if (neuron >= space.total) {
-    throw new Error(`neuron ${num(neuron)} is outside a space of ${num(space.total)} neurons`);
+  if (node >= space.total) {
+    throw new Error(`node ${num(node)} is outside a space of ${num(space.total)} nodes`);
   }
-  if (synapse >= edges) throw new Error(`a neuron has synapses 0 to ${edges - 1n}`);
-  const position = positionOf(space.sizes, neuron).slice(0, space.used).join(', ');
-  if (neuron < first || neuron >= end) {
+  if (edge >= edges) throw new Error(`a node has edges 0 to ${edges - 1n}`);
+  const position = positionOf(space.sizes, node).slice(0, space.used).join(', ');
+  if (node < first || node >= end) {
     const holder = Array.from({ length: n }, (_, shard) => shard).find(shard => {
       const [from, to] = shardRange(space.total, shard, n);
-      return neuron >= from && neuron < to;
+      return node >= from && node < to;
     });
-    return `neuron ${num(neuron)} at (${position}) is not in this file: shard ${k}/${n} holds neurons ${num(first)}..${num(end)}. Shard ${holder}/${n} holds it.`;
+    return `node ${num(node)} at (${position}) is not in this file: shard ${k}/${n} holds nodes ${num(first)}..${num(end)}. Shard ${holder}/${n} holds it.`;
   }
-  const record = neuron - first;
-  const synapseRecord = record * edges + synapse;
-  const offset = HEADER_BYTES + nodes * NODE_BYTES + synapseRecord * space.edge;
+  const record = node - first;
+  const edgeRecord = record * edges + edge;
+  const offset = HEADER_BYTES + nodes * NODE_BYTES + edgeRecord * space.edge;
   return [
-    `neuron ${num(neuron)} at (${position})`,
+    `node ${num(node)} at (${position})`,
     `  record ${num(record)} of this file   → byte 360 + ${num(record)}·17 = ${num(HEADER_BYTES + record * NODE_BYTES)}`,
-    `  its synapse ${synapse} is record ${num(record)}·${edges} + ${synapse} = ${num(synapseRecord)}   → byte 360 + ${num(nodes)}·17 + ${num(synapseRecord)}·${space.edge} = ${num(offset)}`,
+    `  its edge ${edge} is record ${num(record)}·${edges} + ${edge} = ${num(edgeRecord)}   → byte 360 + ${num(nodes)}·17 + ${num(edgeRecord)}·${space.edge} = ${num(offset)}`,
   ].join('\n');
 }
 
@@ -50,7 +50,7 @@ export function HeaderLab() {
   const [tick, setTick] = useState('0');
   const [channels, setChannels] = useState('1');
   const [find, setFind] = useState('500');
-  const [synapse, setSynapse] = useState('0');
+  const [edge, setEdge] = useState('0');
   const [picked, setPicked] = useState<number | null>(null);
   const [hovered, setHovered] = useState<number | null>(null);
   const lastGood = useRef<Header | null>(null);
@@ -78,7 +78,7 @@ export function HeaderLab() {
   const grow = (bytes: bigint) => Math.max(1, Math.log2(Number(bytes) + 1));
   const shown = picked ?? hovered;
   const field = shown === null ? null : HEADER_FIELDS[shown];
-  const found = attempt(() => locate(header, find, synapse));
+  const found = attempt(() => locate(header, find, edge));
   return (
     <Lab title="Try it: a live header">
       <Controls>
@@ -107,17 +107,17 @@ export function HeaderLab() {
           header · 360 B
         </div>
         <div className="t2" style={{ flexGrow: grow(nodeBytes) }}>
-          neurons · {num(header.nodes)} × 17 = {human(nodeBytes)}
+          nodes · {num(header.nodes)} × 17 = {human(nodeBytes)}
         </div>
         <div className="t3" style={{ flexGrow: grow(edgeBytes) }}>
-          synapses · {num(header.nodes * header.edges)} × {String(header.space.edge)} ={' '}
+          edges · {num(header.nodes * header.edges)} × {String(header.space.edge)} ={' '}
           {human(edgeBytes)}
         </div>
         <div className="t4" style={{ flexGrow: grow(inboxBytes) }}>
           inboxes · {num(header.nodes)} × {4 * header.channels} = {human(inboxBytes)}
         </div>
         <div className="t5" style={{ flexGrow: grow(header.targets) }}>
-          synapseTarget · 8 + {num(header.nodes)} × 8 + {num(header.nodes * header.edges)} ×{' '}
+          edgeTarget · 8 + {num(header.nodes)} × 8 + {num(header.nodes * header.edges)} ×{' '}
           {String(header.space.edge + 6n)} = {human(header.targets)}
         </div>
       </div>
@@ -167,12 +167,12 @@ export function HeaderLab() {
       <div style={{ marginTop: 14 }}>
         <Controls>
           <Field
-            label="Find neuron (index in the whole space)"
+            label="Find node (index in the whole space)"
             width="l"
             value={find}
             onChange={setFind}
           />
-          <Field label="synapse number" width="s" value={synapse} onChange={setSynapse} />
+          <Field label="edge number" width="s" value={edge} onChange={setEdge} />
         </Controls>
       </div>
       <Out error={found.error}>{found.value}</Out>

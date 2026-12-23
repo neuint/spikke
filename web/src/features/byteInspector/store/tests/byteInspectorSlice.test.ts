@@ -10,16 +10,16 @@ import {
 const reduce = byteInspectorSlice.reducer;
 
 describe('byteInspectorSlice', () => {
-  it('starts at the first neurons', () => {
+  it('starts at the first nodes', () => {
     const state = reduce(undefined, { type: 'init' });
-    expect(state.section).toBe(Section.Neurons);
+    expect(state.section).toBe(Section.Nodes);
     expect(state.first).toBe(0);
   });
 
   it('goes back to the start when the section changes', () => {
     let state = reduce(undefined, setRange({ first: 100, count: 10 }));
-    state = reduce(state, setSection(Section.Synapses));
-    expect(state).toMatchObject({ section: Section.Synapses, first: 0, selected: 0 });
+    state = reduce(state, setSection(Section.Edges));
+    expect(state).toMatchObject({ section: Section.Edges, first: 0, selected: 0 });
   });
 
   it('keeps a range within limits', () => {
@@ -29,7 +29,7 @@ describe('byteInspectorSlice', () => {
   });
 
   it('opens the page of records that holds the wanted one', () => {
-    const state = reduce(undefined, openRecord({ section: Section.Neurons, index: 70 }));
+    const state = reduce(undefined, openRecord({ section: Section.Nodes, index: 70 }));
     expect(state.first).toBe(64);
     expect(state.selected).toBe(70);
   });

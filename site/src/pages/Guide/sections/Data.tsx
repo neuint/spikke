@@ -12,25 +12,24 @@ export function Data() {
     <>
       <Section id="space" title={title('space')} tags={['data']}>
         <P>
-          A network's neurons live in a space of <b>as many dimensions as you want</b>, each of size
-          1 to 65 536. There is exactly one neuron at every point. You give the space as sizes
-          joined by <Code>x</Code>, one for each dimension: <Code>1000</Code> is a line,{' '}
-          <Code>64x64</Code> a sheet, <Code>64x64x16</Code> a block, <Code>4x4x4x4x4x4x4</Code> a
-          space of 7 dimensions.
+          A network's nodes live in a space of <b>as many dimensions as you want</b>, each of size 1
+          to 65 536. There is exactly one node at every point. You give the space as sizes joined by{' '}
+          <Code>x</Code>, one for each dimension: <Code>1000</Code> is a line, <Code>64x64</Code> a
+          sheet, <Code>64x64x16</Code> a block, <Code>4x4x4x4x4x4x4</Code> a space of 7 dimensions.
         </P>
         <P>
-          The number of dimensions has no limit of its own. What bounds a space is its neurons: a
+          The number of dimensions has no limit of its own. What bounds a space is its nodes: a
           network has <b>fewer than 2^64</b>, the largest index a file can count. Since a dimension
           worth the name has at least 2 points, that allows up to 63 of them (<Code>2x2x…x2</Code>,
-          63 times, is 2^63 neurons); a header has room for 64 sizes. Each dimension costs 2 bytes
-          in every synapse (<Ref to="records" />
+          63 times, is 2^63 nodes); a header has room for 64 sizes. Each dimension costs 2 bytes in
+          every edge (<Ref to="records" />
           ).
         </P>
         <P>
-          Neurons are numbered. The number and the position are two ways to write the same thing:
-          the position is the number's digits in <b>mixed radix</b>, like an odometer whose wheels
-          have different sizes. Dimension 0 is the fastest wheel. Because of this,{' '}
-          <b>no neuron stores its position</b>: it follows from where the record is.
+          Nodes are numbered. The number and the position are two ways to write the same thing: the
+          position is the number's digits in <b>mixed radix</b>, like an odometer whose wheels have
+          different sizes. Dimension 0 is the fastest wheel. Because of this,{' '}
+          <b>no node stores its position</b>: it follows from where the record is.
         </P>
         <SpaceLab />
         <H3>The rules, exactly</H3>
@@ -47,20 +46,20 @@ export function Data() {
           <li>
             <b>Moving forward on the GPU</b> (<Code>positionAfter</Code> in{' '}
             <Code>navigate.wesl</Code>): add the steps to dimension 0 and carry into the next
-            wheels. A chunk gets the position of its first neuron from the host and steps from
-            there, so the shader never needs 64-bit numbers.
+            wheels. A chunk gets the position of its first node from the host and steps from there,
+            so the shader never needs 64-bit numbers.
           </li>
           <li>
             <b>Limits</b>: a size of 0 or above 65 536 is refused (coordinates are stored as 16-bit
-            numbers); so is a space of 2<sup>64</sup> neurons or more.
+            numbers); so is a space of 2<sup>64</sup> nodes or more.
           </li>
         </ul>
       </Section>
       <Section id="records" title={title('records')} tags={['data']}>
         <P>
-          There are two kinds of record. Both start with a <b>version byte</b>: which kind of neuron
-          or synapse the record is. It is yours: 0 in a new file unless a set-up file gave it
-          another value, read by the model, and never written by a tick (
+          There are two kinds of record. Both start with a <b>version byte</b>: which kind of node
+          or edge the record is. It is yours: 0 in a new file unless a set-up file gave it another
+          value, read by the model, and never written by a tick (
           <Ref to="setup" />
           ).
         </P>
@@ -69,12 +68,12 @@ export function Data() {
           rows={[
             [
               <>
-                <b>Neuron</b>, 17 bytes
+                <b>Node</b>, 17 bytes
               </>,
               <>0</>,
               <>version</>,
               <>
-                Which kind of neuron it is: 0, or what a set-up file gave it. Ticks don't write it.
+                Which kind of node it is: 0, or what a set-up file gave it. Ticks don't write it.
               </>,
             ],
             [
@@ -82,19 +81,19 @@ export function Data() {
               <>1..17</>,
               <>info</>,
               <>
-                16 bytes for the model: what its <Code>neuron</Code> function returns (
+                16 bytes for the model: what its <Code>node</Code> function returns (
                 <Ref to="shader" />
                 ).
               </>,
             ],
             [
               <>
-                <b>Synapse</b>, 6 + 2·D bytes
+                <b>Edge</b>, 6 + 2·D bytes
               </>,
               <>0</>,
               <>version</>,
               <>
-                Which kind of synapse it is: 0, or what a set-up file gave it. Ticks don't write it,
+                Which kind of edge it is: 0, or what a set-up file gave it. Ticks don't write it,
                 and neither do edits.
               </>,
             ],
@@ -103,7 +102,7 @@ export function Data() {
               <>1..1+2·D</>,
               <>to</>,
               <>
-                The position of the neuron it leads to: one coordinate for each dimension of the
+                The position of the node it leads to: one coordinate for each dimension of the
                 space, each a little-endian 16-bit number (2 bytes).
               </>,
             ],
@@ -111,11 +110,11 @@ export function Data() {
           ]}
         />
         <P>
-          <b>D</b> is the number of dimensions of the space, so a synapse only pays for the
+          <b>D</b> is the number of dimensions of the space, so an edge only pays for the
           coordinates it needs:
         </P>
         <DataTable
-          head={[<>SPACE</>, <>D</>, <>"to"</>, <>Synapse record</>]}
+          head={[<>SPACE</>, <>D</>, <>"to"</>, <>Edge record</>]}
           numeric={[1, 2, 3]}
           rows={[
             [
@@ -161,25 +160,25 @@ export function Data() {
           doesn't fit its dimensions is refused.
         </Soft>
         <P>
-          A synapse stores where it goes (<b>to</b>) but not where it comes from. Synapse{' '}
-          <Code>j</Code> of neuron <Code>i</Code> is record <Code>i·EDGES + j</Code> of the synapse
-          section, so its source is <Code>record ÷ EDGES</Code>. Every neuron has the same number of
-          synapses, <Code>EDGES</Code>, chosen when the file is created.
+          An edge stores where it goes (<b>to</b>) but not where it comes from. Edge <Code>j</Code>{' '}
+          of node <Code>i</Code> is record <Code>i·EDGES + j</Code> of the edge section, so its
+          source is <Code>record ÷ EDGES</Code>. Every node has the same number of edges,{' '}
+          <Code>EDGES</Code>, chosen when the file is created.
         </P>
         <RecordLab />
         <Note tone="warning" title="Records and words">
-          The GPU sees 32-bit words. A neuron is 17 bytes, which is not a whole number of words, so
-          neighbouring neurons share words; so do synapses of 10 and 14 bytes. What that costs, and
-          how the shader pays it, is in <Ref to="words" />.
+          The GPU sees 32-bit words. A node is 17 bytes, which is not a whole number of words, so
+          neighbouring nodes share words; so do edges of 10 and 14 bytes. What that costs, and how
+          the shader pays it, is in <Ref to="words" />.
         </Note>
       </Section>
       <Section id="file" title={title('file')} tags={['data']}>
         <P>
-          One file holds everything: a <b>360-byte header</b>, then all neuron records, all synapse
-          records, and the <b>inboxes</b>: for every neuron, one little-endian <Code>i32</Code> for
-          each channel of the model, holding what the neuron was sent in the last tick and reads in
-          the next, and last the <b>synapseTarget</b> section: for every neuron, the list of the
-          synapses that lead to it, which a new file already holds (<Ref to="targets" />
+          One file holds everything: a <b>360-byte header</b>, then all node records, all edge
+          records, and the <b>inboxes</b>: for every node, one little-endian <Code>i32</Code> for
+          each channel of the model, holding what the node was sent in the last tick and reads in
+          the next, and last the <b>edgeTarget</b> section: for every node, the list of the edges
+          that lead to it, which a new file already holds (<Ref to="targets" />
           ). Back to back with no padding. All numbers are little-endian. The format version is{' '}
           <b>9</b>; a file of another version is refused instead of misread.
         </P>
@@ -211,7 +210,7 @@ export function Data() {
               <>8</>,
               <>node count</>,
               <>
-                Neurons <i>in this file</i>: the shard's part of the space.
+                Nodes <i>in this file</i>: the shard's part of the space.
               </>,
             ],
             [<>24</>, <>8</>, <>edges per node</>, <>At least 1.</>],
@@ -253,10 +252,10 @@ export function Data() {
             [
               <>52</>,
               <>8</>,
-              <>synapseTarget length</>,
+              <>edgeTarget length</>,
               <>
-                The length of the last section, <Code>L</Code>: <Code>8 + 8·neurons</Code> bytes
-                (the free pointer and a head for each neuron) and then whole entries of{' '}
+                The length of the last section, <Code>L</Code>: <Code>8 + 8·nodes</Code> bytes (the
+                free pointer and a head for each node) and then whole entries of{' '}
                 <Code>12 + 2·D</Code> bytes, holes included. It changes when the lists grow or
                 compact; any length that isn't heads and whole entries, or that the section's free
                 pointer doesn't repeat, is refused.
@@ -274,7 +273,7 @@ export function Data() {
               <>4</>,
               <>channels</>,
               <>
-                Inbox values per neuron, 1 to 16: the model's <Code>CHANNELS</Code>.
+                Inbox values per node, 1 to 16: the model's <Code>CHANNELS</Code>.
               </>,
             ],
             [<>72</>, <>8</>, <>network id</>, <>The same in every part of one network.</>],
@@ -282,10 +281,10 @@ export function Data() {
             [
               <>88</>,
               <>8</>,
-              <>first neuron</>,
+              <>first node</>,
               <>
-                The index in the space of this file's first neuron: 0 in the first shard. A file
-                whose shard could not hold that run of neurons is refused.
+                The index in the space of this file's first node: 0 in the first shard. A file whose
+                shard could not hold that run of nodes is refused.
               </>,
             ],
             [
@@ -310,7 +309,7 @@ export function Data() {
           rows={[
             [<>Header</>, <>0</>, <>360</>, <>—</>],
             [
-              <>Neurons</>,
+              <>Nodes</>,
               <>360</>,
               <>
                 <Code>17 · N</Code>
@@ -320,7 +319,7 @@ export function Data() {
               </>,
             ],
             [
-              <>Synapses</>,
+              <>Edges</>,
               <>
                 <Code>360 + 17 · N</Code>
               </>,
@@ -328,13 +327,13 @@ export function Data() {
                 <Code>S · N · E</Code>
               </>,
               <>
-                synapse <Code>j</Code> of neuron record <Code>r</Code>: start +{' '}
+                edge <Code>j</Code> of node record <Code>r</Code>: start +{' '}
                 <Code>S · (r · E + j)</Code>
               </>,
             ],
             [
               <>Inboxes</>,
-              <>after the synapses</>,
+              <>after the edges</>,
               <>
                 <Code>4 · C · N</Code>
               </>,
@@ -344,7 +343,7 @@ export function Data() {
               </>,
             ],
             [
-              <>synapseTarget</>,
+              <>edgeTarget</>,
               <>after the inboxes</>,
               <>
                 <Code>L</Code> (bytes 52..60)
@@ -357,14 +356,14 @@ export function Data() {
           ]}
         />
         <Soft>
-          <Code>N</Code> is the neurons in the file, <Code>E</Code> the synapses per neuron,{' '}
-          <Code>S = 6 + 2·D</Code> the synapse record size, <Code>C</Code> the channels,{' '}
-          <Code>L</Code> the synapseTarget length. The file is exactly{' '}
-          <Code>360 + 17·N + S·N·E + 4·C·N + L</Code> bytes long.
+          <Code>N</Code> is the nodes in the file, <Code>E</Code> the edges per node,{' '}
+          <Code>S = 6 + 2·D</Code> the edge record size, <Code>C</Code> the channels, <Code>L</Code>{' '}
+          the edgeTarget length. The file is exactly <Code>360 + 17·N + S·N·E + 4·C·N + L</Code>{' '}
+          bytes long.
         </Soft>
         <P>
           Opening a file checks, in this order: magic, version, status value, counts, dimensions,
-          record sizes, shard, the run of neurons it holds, channels, and finally that the file's
+          record sizes, shard, the run of nodes it holds, channels, and finally that the file's
           length is exactly what the header implies. A file that fails is refused with the reason (
           <Ref to="errors" />
           ).
@@ -373,18 +372,18 @@ export function Data() {
       <Section id="shards" title={title('shards')} tags={['data']}>
         <P>
           A network can be split into <b>shards</b>: N files, each holding a run of consecutive
-          neurons. The parts cover the space in shard order with no gaps and no overlap, and every
-          file says in its header which neuron it starts at and how many it holds, so a shard can be
-          of <b>any size</b> from one neuron up. Each shard can run on a machine of its own, so a
-          fast machine can be given more neurons than a slow one.
+          nodes. The parts cover the space in shard order with no gaps and no overlap, and every
+          file says in its header which node it starts at and how many it holds, so a shard can be
+          of <b>any size</b> from one node up. Each shard can run on a machine of its own, so a fast
+          machine can be given more nodes than a slow one.
         </P>
         <P>
           Inside a shard's file, records count from 0 again:{' '}
           <b>
-            record <Code>r</Code> is neuron <Code>first + r</Code>
+            record <Code>r</Code> is node <Code>first + r</Code>
           </b>
-          . The header still records the whole space, so positions are computed correctly, and a
-          synapse's "to" can point anywhere in the space, also into another shard.
+          . The header still records the whole space, so positions are computed correctly, and an
+          edge's "to" can point anywhere in the space, also into another shard.
         </P>
         <DataTable
           head={[<>Sizes said with</>, <>The shards</>, <>The network id</>]}
@@ -394,9 +393,9 @@ export function Data() {
                 <Code>--shard K/N</Code>, when creating with flags
               </>,
               <>
-                The <b>equal split</b>: shard <Code>K</Code> of <Code>N</Code> holds neurons{' '}
+                The <b>equal split</b>: shard <Code>K</Code> of <Code>N</Code> holds nodes{' '}
                 <Code>total·K/N</Code> up to <Code>total·(K+1)/N</Code> (rounded down), parts that
-                differ in size by at most one neuron. A file that holds everything is simply shard 0
+                differ in size by at most one node. A file that holds everything is simply shard 0
                 of 1.
               </>,
               <>
@@ -409,7 +408,7 @@ export function Data() {
                 <Code>shards</Code> in a network file (<Ref to="netfile" />)
               </>,
               <>
-                A count, which is the equal split again, or a list with the neurons of every shard:{' '}
+                A count, which is the equal split again, or a list with the nodes of every shard:{' '}
                 <b>any sizes</b> that add up to the space.
               </>,
               <>
@@ -435,17 +434,17 @@ spikke create net.yaml --shard 1     # or only one, on the machine that will run
         </P>
         <P>
           The <b>network id</b> is what says "these files are parts of one network": 16 hex digits
-          in every header. Two files with the same id but a different space, synapse count or shard
+          in every header. Two files with the same id but a different space, edge count or shard
           count are not put together. Nor are parts that don't follow each other: files named
-          together must start at neuron 0, each start where the one before ends, and end where the
+          together must start at node 0, each start where the one before ends, and end where the
           space ends. Parts of two different splits of one network are refused, with the two files
-          and the neurons they hold.
+          and the nodes they hold.
         </P>
       </Section>
       <Section id="netfile" title={title('netfile')} tags={['data', 'run']}>
         <P>
-          One YAML file describes a whole network and its run: the space, the synapses per neuron,
-          the model, the neurons of every shard, and the replicas that compute them. It is{' '}
+          One YAML file describes a whole network and its run: the space, the edges per node, the
+          model, the nodes of every shard, and the replicas that compute them. It is{' '}
           <b>the same file on every machine</b>, so a machine needs the file and one word on which
           shard is its own (<Code>--shard 1</Code>): everything else is known from the file. A
           network made and run with flags needs none; a run of replicas (<Ref to="replicas" />)
@@ -456,14 +455,14 @@ spikke create net.yaml --shard 1     # or only one, on the machine that will run
         </P>
         <Pre lang="yaml">{`network: 5f3a9c0e11d2b7a4    # optional: the network's id, up to 16 hex digits
 space: 64x64x16              # as SPACE on the command line
-edges: 3                     # as EDGES: synapses of every neuron
+edges: 3                     # as EDGES: edges of every node
 model: lif.wesl              # optional: the model; the built-in one if left out
 setup: [kinds.wesl]          # optional: one set-up file or a list, applied in order
 
 shards:                      # optional: a count, or a list; 1 if left out
-  - neurons: 40000           # this shard's size
+  - nodes: 40000           # this shard's size
     quorum: 2                # optional: a quorum of its own
-  - neurons: 20000
+  - nodes: 20000
   - {}                       # no number: it takes what is left, 5 536 here
 
 quorum: 1                    # equal results that commit a tick; 1 if left out
@@ -472,8 +471,8 @@ retries: 2                   # times a tick without a quorum is computed again; 
 log: 4                       # ticks whose votes and batches are kept; 4 if left out
 from: 70                     # only in a .next file: the tick it holds from
 
-inputs: [0..64, 100]         # only without replicas: neurons a client may send signals to
-outputs: 4000..4096          # neurons whose outputs go to the clients after every tick
+inputs: [0..64, 100]         # only without replicas: nodes a client may send signals to
+outputs: 4000..4096          # nodes whose outputs go to the clients after every tick
 socket: 127.0.0.1:9100       # where the WebSocket listens; this default if left out
 
 replicas:                    # not needed to create; required to run and sync
@@ -496,12 +495,12 @@ replicas:                    # not needed to create; required to run and sync
             ); a count goes up to 65 536.
           </li>
           <li>
-            A list has one entry for each shard, in shard order, and <Code>neurons</Code> is the
+            A list has one entry for each shard, in shard order, and <Code>nodes</Code> is the
             shard's size. When every entry gives one, they must add up to the space exactly; the
             refusal says the sum and the space's count.
           </li>
           <li>
-            Entries without <Code>neurons</Code> (<Code>{'{}'}</Code>) share what the others leave,
+            Entries without <Code>nodes</Code> (<Code>{'{}'}</Code>) share what the others leave,
             equally and in their order. A list of entries that are all empty is therefore the same
             as a count.
           </li>
@@ -540,9 +539,9 @@ replicas:                    # not needed to create; required to run and sync
         <H3>The network id</H3>
         <P>
           When <Code>network</Code> is left out, the id follows from the file: the first eight bytes
-          of a SHA-256 of the space's sizes, the synapses per neuron and every shard's neuron count.
-          The same description gives the same id on every machine, and another split of the same
-          space gives another. Two networks of the same shape that must be told apart each get a{' '}
+          of a SHA-256 of the space's sizes, the edges per node and every shard's node count. The
+          same description gives the same id on every machine, and another split of the same space
+          gives another. Two networks of the same shape that must be told apart each get a{' '}
           <Code>network</Code> line. Written or derived, it is the id <Code>create</Code> puts in
           the headers, the id votes are signed for, and the id a replica's file must have.
         </P>
@@ -613,14 +612,13 @@ spikke sync net.yaml --shard 1                 # bring its file to where a run u
         </P>
         <P>
           Replicas compare a hash of the file's contents when they meet, and refuse each other when
-          it differs. It covers the id, the space, the synapses per neuron, every shard's neuron
-          count and quorum, <Code>checkpoint</Code>, <Code>retries</Code>, <Code>log</Code>,{' '}
-          <Code>from</Code>, and each replica's name, shard, address and key. It does not cover{' '}
-          <Code>model</Code> and <Code>setup</Code> (they are paths, and every file's header holds
-          the hashes of their contents), nor a machine's own settings, nor <Code>inputs</Code>,{' '}
-          <Code>outputs</Code> and <Code>socket</Code> (a file that lists replicas has none), nor
-          comments, order and quotes: the same file with other paths on another machine is the same
-          run.
+          it differs. It covers the id, the space, the edges per node, every shard's node count and
+          quorum, <Code>checkpoint</Code>, <Code>retries</Code>, <Code>log</Code>, <Code>from</Code>
+          , and each replica's name, shard, address and key. It does not cover <Code>model</Code>{' '}
+          and <Code>setup</Code> (they are paths, and every file's header holds the hashes of their
+          contents), nor a machine's own settings, nor <Code>inputs</Code>, <Code>outputs</Code> and{' '}
+          <Code>socket</Code> (a file that lists replicas has none), nor comments, order and quotes:
+          the same file with other paths on another machine is the same run.
         </P>
       </Section>
     </>

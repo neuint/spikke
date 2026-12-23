@@ -1,6 +1,6 @@
-//! Edits of synapses that neurons ask for in a tick (a model's `change`, see `shaders/core/api.wesl`).
+//! Edits of edges that nodes ask for in a tick (a model's `change`, see `shaders/core/api.wesl`).
 //! A tick leaves them in an outbox on the GPU, and the host applies them at the barrier, once
-//! every chunk and every shard has run the tick: after the synapses' own results, sorted by
+//! every chunk and every shard has run the tick: after the edges' own results, sorted by
 //! [`Edit`]'s order, so the result is the same in every tier and however the network is split.
 
 use std::cmp;
@@ -9,7 +9,7 @@ use std::ops::Range;
 
 use crate::domain::format::{self, Dimensions, EDGE_INFO_BYTES, EDGE_VERSION_BYTES, Shape};
 
-/// What [`Edit::source`] is when the neuron named a position outside the space.
+/// What [`Edit::source`] is when the node named a position outside the space.
 pub const OUTSIDE: u64 = u64::MAX;
 
 /// Words of one edit record in the GPU's outbox, in a space that uses `dimensions` dimensions:
@@ -20,27 +20,27 @@ pub fn record_words(dimensions: u64) -> u64 {
     2 * dimensions + 6
 }
 
-/// An edit of one synapse that a neuron asked for in a tick. Neurons are given by their index in
-/// the space. The fields are in the order edits are applied in: by synapse (its source, then its
-/// index among the source's synapses), then by the neuron that asked and its `k`. Each sets only
+/// An edit of one edge that a node asked for in a tick. Nodes are given by their index in
+/// the space. The fields are in the order edits are applied in: by edge (its source, then its
+/// index among the source's edges), then by the node that asked and its `k`. Each sets only
 /// what it marks, and a later one wins.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Edit {
-    /// The neuron the synapse belongs to; [`OUTSIDE`] for a position outside the space.
+    /// The node the edge belongs to; [`OUTSIDE`] for a position outside the space.
     pub source: u64,
-    /// Which of its synapses, from 0.
+    /// Which of its edges, from 0.
     pub index: u32,
-    /// The neuron that asked.
+    /// The node that asked.
     pub requester: u64,
     /// Which of the requester's changes of the tick it is, `0..CHANGES`.
     pub k: u32,
-    /// The synapse's new info bytes, if the edit sets them.
+    /// The edge's new info bytes, if the edit sets them.
     pub info: Option<[u8; 5]>,
-    /// The neuron the synapse leads to from the next tick on, if the edit sets it.
+    /// The node the edge leads to from the next tick on, if the edit sets it.
     pub destination: Option<u64>,
 }
 
-/// Sorts `edits` out to the shards that store their synapses: list `k` holds those whose source
+/// Sorts `edits` out to the shards that store their edges: list `k` holds those whose source
 /// is in `ranges[k]` (node indices in the space, ranges that don't overlap), in [`Edit`]'s order.
 /// An edit whose source is in no range is left out. The edits are moved, never copied: a tick's
 /// edits are held whole (see `domain/plan`), and the list of a single range is `edits` itself.
@@ -92,7 +92,7 @@ fn to_usize(bytes: u64) -> usize {
     usize::try_from(bytes).expect("usize is 64 bits on supported targets")
 }
 
-/// Whether `edit` names a synapse that exists in the network of `shape`, and a destination in
+/// Whether `edit` names an edge that exists in the network of `shape`, and a destination in
 /// its space: an index below the edges per node, and a source in the space.
 #[must_use]
 pub fn is_valid(edit: &Edit, shape: Shape) -> bool {
@@ -126,7 +126,7 @@ mod tests {
         clippy::single_range_in_vec_init,
         reason = "the one range of a whole network"
     )]
-    fn edits_sort_by_synapse_then_requester() {
+    fn edits_sort_by_edge_then_requester() {
         let sorted = [
             edit(0, 0, 7, 1),
             edit(0, 1, 2, 0),
@@ -207,8 +207,8 @@ mod tests {
     }
 
     #[test]
-    fn an_edit_to_a_missing_synapse_is_invalid() {
-        // 8 neurons with 3 synapses each.
+    fn an_edit_to_a_missing_edge_is_invalid() {
+        // 8 nodes with 3 edges each.
         let shape = Shape::try_new(Dimensions::try_new(&[8]).unwrap(), 3).unwrap();
         assert!(is_valid(&edit(7, 2, 0, 0), shape));
         assert!(!is_valid(&edit(7, 3, 0, 0), shape), "index past EDGES");

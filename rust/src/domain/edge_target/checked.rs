@@ -1,17 +1,17 @@
 //! A section read from a file or taken from a peer: refused unless every list is whole.
 
+use crate::domain::edge_target::layout::{self, Entry, HEADS_START, LINK_BYTES, NO_INDEX};
+use crate::domain::edge_target::targets::EdgeTargets;
 use crate::domain::format::Shape;
-use crate::domain::synapse_target::layout::{self, Entry, HEADS_START, LINK_BYTES, NO_INDEX};
-use crate::domain::synapse_target::targets::SynapseTargets;
 use crate::platform::error;
 
-impl SynapseTargets {
+impl EdgeTargets {
     /// Takes bytes read from a file, after checking them: the length, the free pointer, every
     /// link, that the lists together reach every entry at most once, and that every entry they
-    /// reach is a synapse of the network: its source a position of the space, its index one of
+    /// reach is an edge of the network: its source a position of the space, its index one of
     /// the source's edges or [`NO_INDEX`].
-    pub fn from_bytes(shape: Shape, bytes: Vec<u8>) -> error::Result<SynapseTargets> {
-        let mut targets = SynapseTargets {
+    pub fn from_bytes(shape: Shape, bytes: Vec<u8>) -> error::Result<EdgeTargets> {
+        let mut targets = EdgeTargets {
             bytes,
             nodes: shape.nodes,
             dimensions: shape.dimensions,
@@ -25,7 +25,7 @@ impl SynapseTargets {
         Ok(targets)
     }
 
-    /// Checks the bytes (see [`SynapseTargets::from_bytes`]) and returns how many entries the
+    /// Checks the bytes (see [`EdgeTargets::from_bytes`]) and returns how many entries the
     /// lists reach.
     fn check(&self) -> error::Result<u64> {
         let heads: u64 = layout::heads_bytes(self.nodes);
@@ -33,13 +33,13 @@ impl SynapseTargets {
         let length: u64 = self.bytes.len() as u64;
         if length < heads || !(length - heads).is_multiple_of(entry) {
             return Err(format!(
-                "synapseTarget of {length} bytes isn't {heads} bytes of heads and whole entries"
+                "edgeTarget of {length} bytes isn't {heads} bytes of heads and whole entries"
             )
             .into());
         }
         let used: u64 = self.used_bytes();
         if used != length {
-            return Err(format!("synapseTarget says {used} bytes are used of {length}").into());
+            return Err(format!("edgeTarget says {used} bytes are used of {length}").into());
         }
         let entries: u64 = (length - heads) / entry;
         let mut seen: Vec<bool> = vec![false; Self::index(entries)];
@@ -68,7 +68,7 @@ impl SynapseTargets {
                     return Err(format!("the entry at byte {link} is in two lists").into());
                 }
                 seen[slot] = true;
-                // A source outside the space would be found by no synapse of it.
+                // A source outside the space would be found by no edge of it.
                 let found: Entry = self.entry_at(link);
                 if self.dimensions.index_of(&found.source).is_none() {
                     return Err(format!(
@@ -79,7 +79,7 @@ impl SynapseTargets {
                 }
                 if found.index != NO_INDEX && u64::from(found.index) >= self.edges {
                     return Err(format!(
-                        "the entry at byte {link}, in the list of node {record}, is synapse {} \
+                        "the entry at byte {link}, in the list of node {record}, is edge {} \
                          of a source with {} edges",
                         found.index, self.edges
                     )
@@ -113,18 +113,17 @@ impl SynapseTargets {
 mod tests {
     use super::*;
 
-    use crate::domain::synapse_target::barrier::Linked;
-    use crate::domain::synapse_target::layout;
-    use crate::domain::synapse_target::testing;
+    use crate::domain::edge_target::barrier::Linked;
+    use crate::domain::edge_target::layout;
+    use crate::domain::edge_target::testing;
 
     #[test]
     fn from_bytes_round_trips() {
         let targets = testing::built();
-        let again =
-            SynapseTargets::from_bytes(testing::shape(), targets.as_bytes().to_vec()).unwrap();
+        let again = EdgeTargets::from_bytes(testing::shape(), targets.as_bytes().to_vec()).unwrap();
         assert_eq!(again, targets);
-        let empty = SynapseTargets::new(testing::shape());
-        assert!(SynapseTargets::from_bytes(testing::shape(), empty.as_bytes().to_vec()).is_ok());
+        let empty = EdgeTargets::new(testing::shape());
+        assert!(EdgeTargets::from_bytes(testing::shape(), empty.as_bytes().to_vec()).is_ok());
     }
 
     #[test]
@@ -132,8 +131,7 @@ mod tests {
         let mut targets = testing::built();
         targets.remove(0, &testing::pos(4), 1);
         targets.remove(0, &testing::pos(3), 0);
-        let again =
-            SynapseTargets::from_bytes(testing::shape(), targets.as_bytes().to_vec()).unwrap();
+        let again = EdgeTargets::from_bytes(testing::shape(), targets.as_bytes().to_vec()).unwrap();
         assert_eq!(again, targets);
     }
 
@@ -144,21 +142,21 @@ mod tests {
         let mut targets = testing::built();
         let hole: Linked = targets
             .remove(0, &testing::pos(4), 1)
-            .expect("the synapse is in the list");
+            .expect("the edge is in the list");
         let good = targets.as_bytes().to_vec();
-        let start: usize = SynapseTargets::index(hole.entry);
-        let size: usize = SynapseTargets::index(layout::entry_bytes(testing::shape().dimensions));
+        let start: usize = EdgeTargets::index(hole.entry);
+        let size: usize = EdgeTargets::index(layout::entry_bytes(testing::shape().dimensions));
         for at in [start, start + 2, start + size - 8, start + size - 1] {
             let mut bytes = good.clone();
             bytes[at] = 1;
-            let refused = SynapseTargets::from_bytes(testing::shape(), bytes);
+            let refused = EdgeTargets::from_bytes(testing::shape(), bytes);
             assert!(
                 refused.is_err(),
                 "a hole with byte {} set must be refused",
                 at - start
             );
         }
-        assert!(SynapseTargets::from_bytes(testing::shape(), good).is_ok());
+        assert!(EdgeTargets::from_bytes(testing::shape(), good).is_ok());
     }
 
     #[test]
@@ -189,7 +187,7 @@ mod tests {
         ];
         for (number, bytes) in cases.into_iter().enumerate() {
             assert!(
-                SynapseTargets::from_bytes(testing::shape(), bytes).is_err(),
+                EdgeTargets::from_bytes(testing::shape(), bytes).is_err(),
                 "case {number}"
             );
         }
@@ -199,26 +197,25 @@ mod tests {
     fn from_bytes_counts_the_entries_in_use() {
         let mut targets = testing::built();
         targets.remove(0, &testing::pos(4), 1).expect("in the list");
-        let again =
-            SynapseTargets::from_bytes(testing::shape(), targets.as_bytes().to_vec()).unwrap();
+        let again = EdgeTargets::from_bytes(testing::shape(), targets.as_bytes().to_vec()).unwrap();
         assert_eq!(again.live_bytes(), 5 * 14);
         assert_eq!(again.holes_bytes(), 14);
-        assert_eq!(SynapseTargets::new(testing::shape()).live_bytes(), 0);
+        assert_eq!(EdgeTargets::new(testing::shape()).live_bytes(), 0);
     }
 
     #[test]
     fn from_bytes_refuses_an_index_past_the_edges() {
-        let mut targets = SynapseTargets::new(testing::shape());
+        let mut targets = EdgeTargets::new(testing::shape());
         targets.append(1, &testing::pos(3), 2);
-        let message = SynapseTargets::from_bytes(testing::shape(), targets.as_bytes().to_vec())
+        let message = EdgeTargets::from_bytes(testing::shape(), targets.as_bytes().to_vec())
             .unwrap_err()
             .to_string();
         assert!(
-            message.contains("is synapse 2 of a source with 2 edges"),
+            message.contains("is edge 2 of a source with 2 edges"),
             "{message}"
         );
-        let mut added = SynapseTargets::new(testing::shape());
+        let mut added = EdgeTargets::new(testing::shape());
         added.append(1, &testing::pos(3), NO_INDEX);
-        assert!(SynapseTargets::from_bytes(testing::shape(), added.as_bytes().to_vec()).is_ok());
+        assert!(EdgeTargets::from_bytes(testing::shape(), added.as_bytes().to_vec()).is_ok());
     }
 }

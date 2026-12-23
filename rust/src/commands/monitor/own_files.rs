@@ -179,11 +179,11 @@ fn bytes(file: &MonitoredFile, query: &str) -> Response {
     }
     // The outputs of a tick are in no file: only a process that runs it has them.
     let (name, section) = match section {
-        Some("neurons") => ("nodes", Some(Section::Nodes)),
-        Some("synapses") => ("edges", Some(Section::Edges)),
+        Some("nodes") => ("nodes", Some(Section::Nodes)),
+        Some("edges") => ("edges", Some(Section::Edges)),
         Some("inboxes") => ("inboxes", Some(Section::Inboxes)),
         Some("outputs") => ("outputs", None),
-        _ => return Response::error(400, "section must be neurons, synapses, inboxes or outputs"),
+        _ => return Response::error(400, "section must be nodes, edges, inboxes or outputs"),
     };
     let number = |text: Option<&str>| text.and_then(|text| text.parse::<u64>().ok());
     let (Some(first), Some(count)) = (number(first), number(count)) else {

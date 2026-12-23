@@ -41,7 +41,7 @@ describe('changePieces', () => {
   it('reads every record of a network under the cap, in requests of at most 1 MiB', () => {
     const pieces = changePieces(
       networkOf([part(0, 0, 100_000, true)]),
-      Section.Neurons,
+      Section.Nodes,
       NODE_BYTES,
       null,
     );
@@ -50,47 +50,45 @@ describe('changePieces', () => {
     expect(pieces.reduce((sum, piece) => sum + piece.count, 0)).toBe(100_000);
   });
 
-  it('splits the synapses of a neuron into no two requests', () => {
-    const pieces = changePieces(networkOf([part(0, 0, 100_000, true)]), Section.Synapses, 12, null);
+  it('splits the edges of a node into no two requests', () => {
+    const pieces = changePieces(networkOf([part(0, 0, 100_000, true)]), Section.Edges, 12, null);
     expect(pieces.every(piece => piece.first % 3 === 0 && piece.count % 3 === 0)).toBe(true);
     expect(pieces.reduce((sum, piece) => sum + piece.count, 0)).toBe(300_000);
   });
 
   it('reads only the parts that run', () => {
     const network = networkOf([part(0, 0, 100, true), part(1, 100, 100, false)]);
-    const pieces = changePieces(network, Section.Neurons, NODE_BYTES, null);
+    const pieces = changePieces(network, Section.Nodes, NODE_BYTES, null);
     expect(pieces.map(piece => piece.part?.name)).toEqual(['p0']);
   });
 
-  it('reads the neurons in view above the cap', () => {
+  it('reads the nodes in view above the cap', () => {
     const network = networkOf([part(0, 0, 300_000, true)]);
     const runs = [
       { first: 10, end: 20 },
       { first: 25, end: 30 },
       { first: 500, end: 510 },
     ];
-    expect(changePieces(network, Section.Neurons, NODE_BYTES, runs)).toEqual([
+    expect(changePieces(network, Section.Nodes, NODE_BYTES, runs)).toEqual([
       { part: network.parts[0], first: 10, count: 20 },
       { part: network.parts[0], first: 500, count: 10 },
     ]);
     const many = Array.from({ length: 100 }, (_, at) => ({ first: at * 100, end: at * 100 + 5 }));
-    expect(changePieces(network, Section.Neurons, NODE_BYTES, many)).toHaveLength(64);
-    expect(changePieces(network, Section.Neurons, NODE_BYTES, null)).toEqual([]);
+    expect(changePieces(network, Section.Nodes, NODE_BYTES, many)).toHaveLength(64);
+    expect(changePieces(network, Section.Nodes, NODE_BYTES, null)).toEqual([]);
   });
 });
 
 describe('sectionsToRead', () => {
   const network = networkOf([part(0, 0, 100, true)]);
-  const all = { neuronBytes: [0, 1], synapseBytes: [0], to: true };
+  const all = { nodeBytes: [0, 1], edgeBytes: [0], to: true };
 
   it('reads nothing with every toggle off', () => {
-    expect(sectionsToRead(network, true, { neuronBytes: [], synapseBytes: [], to: false })).toEqual(
-      {
-        nodes: false,
-        edges: false,
-      },
-    );
-    expect(sectionsToRead(network, true, { neuronBytes: [], synapseBytes: [], to: true })).toEqual({
+    expect(sectionsToRead(network, true, { nodeBytes: [], edgeBytes: [], to: false })).toEqual({
+      nodes: false,
+      edges: false,
+    });
+    expect(sectionsToRead(network, true, { nodeBytes: [], edgeBytes: [], to: true })).toEqual({
       nodes: false,
       edges: true,
     });

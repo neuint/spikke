@@ -7,11 +7,11 @@ use std::time::Instant;
 use crate::commands::ticks::finish_shards;
 use crate::commands::ticks::part::{Loading, Part, Planned};
 use crate::commands::ticks::tick_run::Feeds;
+use crate::domain::edge_target::{EdgeTargets, ListSizes};
 use crate::domain::format::Shape;
 use crate::domain::manifest::LiveIo;
 use crate::domain::model::Model;
 use crate::domain::plan::{Asks, Budgets, KeptLists, Plan};
-use crate::domain::synapse_target::{ListSizes, SynapseTargets};
 use crate::engine::graph_file::{self, GraphFile};
 use crate::engine::options::Options;
 use crate::engine::planning;
@@ -25,7 +25,7 @@ use crate::platform::interrupt::Interrupt;
 
 /// Runs `ticks` ticks of a network whose parts are the files `paths`, together: in every tick
 /// each part runs, what the parts sent each other is delivered, and only then does the tick end,
-/// so a signal reaches a neuron of another part in the same tick it would within one file. A
+/// so a signal reaches a node of another part in the same tick it would within one file. A
 /// part that fits its share of the budgets is held in RAM: its file is read until every tick
 /// has run, then overwritten. A part that doesn't stays in its file (the `file` tier) and is
 /// changed by every tick, so it is marked "being written" from the first tick to the end.
@@ -128,7 +128,7 @@ fn open_parts(paths: &[PathBuf]) -> error::Result<Vec<(PathBuf, GraphFile)>> {
 /// it was made in, all in the order of the files.
 struct PlannedParts {
     kept: Vec<KeptLists>,
-    lists: Vec<SynapseTargets>,
+    lists: Vec<EdgeTargets>,
     plans: Vec<(Plan, Budgets)>,
 }
 
@@ -147,7 +147,7 @@ fn plan_from_lists(
     let sections: Vec<u64> = files.iter().map(|(_, file)| file.targets_len()).collect();
     let kept = planning::kept_parts(shapes, Asks::from(model), &sections);
     planning::check_lists_fit_ram(&kept, &limits, options)?;
-    let mut lists: Vec<SynapseTargets> = Vec::with_capacity(files.len());
+    let mut lists: Vec<EdgeTargets> = Vec::with_capacity(files.len());
     for ((_, file), kept) in files.iter().zip(&kept) {
         let Some(targets) = sections::read_targets(file, kept.bound(), interrupt)? else {
             return Err("interrupted: every file unchanged".into());

@@ -1,8 +1,8 @@
 //! The plan of a run of one file.
 
+use crate::domain::edge_target::ListSizes;
 use crate::domain::format::Shape;
 use crate::domain::plan::{self, Asks, Budgets, KeptLists, Plan};
-use crate::domain::synapse_target::ListSizes;
 use crate::engine::options::Options;
 use crate::engine::planning::budgets;
 use crate::platform::error;

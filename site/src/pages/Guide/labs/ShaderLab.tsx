@@ -5,18 +5,18 @@ import { whole } from '../../../model/sizes';
 
 /** One dispatch over a small chunk: invocations finish in any order, the bytes come out the same. */
 export function ShaderLab() {
-  const [neuronsText, setNeuronsText] = useState('10');
+  const [nodesText, setNodesText] = useState('10');
   const [edgesText, setEdgesText] = useState('2');
   const [countText, setCountText] = useState('255');
   const [order, setOrder] = useState<number[] | null>(null);
   const [done, setDone] = useState(0);
 
-  const neurons = whole(neuronsText, 1, 24, 1);
+  const nodes = whole(nodesText, 1, 24, 1);
   const edges = whole(edgesText, 1, 4, 1);
   // An info byte of a model that counts its ticks there, like the tests' still.wesl.
   const count = whole(countText, 0, 255);
   const next = (count + 1) % 256;
-  const invocations = Math.ceil(neurons / 4);
+  const invocations = Math.ceil(nodes / 4);
   const reset = () => {
     setOrder(null);
     setDone(0);
@@ -47,13 +47,13 @@ export function ShaderLab() {
     <Lab title="Watch it: one dispatch over a small chunk">
       <Controls>
         <Field
-          label="Neurons (1 to 24)"
+          label="Nodes (1 to 24)"
           width="s"
-          value={neuronsText}
-          onChange={change(setNeuronsText)}
+          value={nodesText}
+          onChange={change(setNodesText)}
         />
         <Field
-          label="Synapses each (1 to 4)"
+          label="Edges each (1 to 4)"
           width="s"
           value={edgesText}
           onChange={change(setEdgesText)}
@@ -72,17 +72,17 @@ export function ShaderLab() {
         </Button>
       </Controls>
       <Soft>
-        One box per neuron, grouped by the invocation that owns it: an info byte in which this model
-        counts the neuron's ticks. Below each: its synapses, which this model only reads. A model
-        whose synapses change writes those that changed, each invocation its own neurons' and never
-        another's: edits of other synapses wait in the edit outbox for the end of the tick.
+        One box per node, grouped by the invocation that owns it: an info byte in which this model
+        counts the node's ticks. Below each: its edges, which this model only reads. A model whose
+        edges change writes those that changed, each invocation its own nodes' and never another's:
+        edits of other edges wait in the edit outbox for the end of the tick.
       </Soft>
       <div className="invocations">
         {Array.from({ length: invocations }, (_, index) => index).map(invocation => {
           const shown = finished.has(invocation) ? next : count;
           const first = 4 * invocation;
           const owned = Array.from(
-            { length: Math.min(neurons, first + 4) - first },
+            { length: Math.min(nodes, first + 4) - first },
             (_, k) => first + k,
           );
           return (
@@ -91,21 +91,21 @@ export function ShaderLab() {
               className={`invocation${finished.has(invocation) ? ' done' : ''}`}>
               <small>invocation {invocation}</small>
               <div className="row">
-                {owned.map(neuron => (
-                  <div key={neuron} className="neuron">
-                    <b title={`neuron ${neuron}: info byte 0, at byte ${neuron * 17 + 1} of nodes`}>
+                {owned.map(node => (
+                  <div key={node} className="node">
+                    <b title={`node ${node}: info byte 0, at byte ${node * 17 + 1} of nodes`}>
                       {shown}
                     </b>
-                    <div className="synapses">
+                    <div className="edges">
                       {Array.from({ length: edges }, (_, index) => index).map(j => (
                         <i
                           key={j}
-                          title={`synapse ${neuron * edges + j} = ${neuron}·${edges} + ${j}: read; written, when it changes, by this invocation only`}>
+                          title={`edge ${node * edges + j} = ${node}·${edges} + ${j}: read; written, when it changes, by this invocation only`}>
                           ·
                         </i>
                       ))}
                     </div>
-                    <small>n{neuron}</small>
+                    <small>n{node}</small>
                   </div>
                 ))}
               </div>
@@ -117,14 +117,14 @@ export function ShaderLab() {
         {complete ? (
           <>
             <b>Host check passed.</b> Invocations ran in the order {order.join(', ')}; any order
-            gives the same bytes, because each owns its words and what synapses send is added
-            atomically. The shader counted {neurons} neurons, the chunk's count, and every neuron's
-            byte is {count} + 1 = {next}
+            gives the same bytes, because each owns its words and what edges send is added
+            atomically. The shader counted {nodes} nodes, the chunk's count, and every node's byte
+            is {count} + 1 = {next}
             {next === 0 ? ' (255 wraps to 0)' : ''}.
           </>
         ) : (
           <span className="soft">
-            {neurons} neurons → {invocations} invocation{invocations > 1 ? 's' : ''} with work (a
+            {nodes} nodes → {invocations} invocation{invocations > 1 ? 's' : ''} with work (a
             workgroup of 256 would have {256 - invocations} that return at the guard).
           </span>
         )}

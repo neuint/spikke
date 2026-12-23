@@ -1,4 +1,5 @@
 import type { Case } from '../catalogue';
+import { edgesPicture } from './edges';
 import { interruptPicture } from './interrupt';
 import { modelPicture } from './model';
 import { monitorPicture } from './monitor';
@@ -6,7 +7,6 @@ import type { Drawn } from './parts';
 import { recordsPicture } from './records';
 import { refusalPicture } from './refusal';
 import { shardsPicture } from './shards';
-import { synapsesPicture } from './synapses';
 import { targetsPicture } from './targets';
 import { tiersPicture } from './tiers';
 import { votesPicture } from './votes';
@@ -30,8 +30,8 @@ export function pictureOf(test: Case): Drawn {
       return refusalPicture(test.detail);
     case 'model':
       return modelPicture(test.detail);
-    case 'synapses':
-      return synapsesPicture(test, test.detail);
+    case 'edges':
+      return edgesPicture(test, test.detail);
     case 'records':
       return recordsPicture(test.detail);
     case 'targets':

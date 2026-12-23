@@ -1,6 +1,6 @@
 import { BLINK_MS, type ChangeMoments } from '@domain/change';
 import { nodeCount, positionOf, type Sizes, type Slice } from '@domain/space';
-import type { NeuronRange, ScenePoint } from './scene';
+import type { NodeRange, ScenePoint } from './scene';
 
 /** Whether a change at `at` still blinks at `now`: for `BLINK_MS`; false when nothing changed. */
 export function isLit(at: number | undefined, now: number): boolean {
@@ -8,10 +8,10 @@ export function isLit(at: number | undefined, now: number): boolean {
 }
 
 /**
- * The neurons whose own change blinks at `now`, each a small dot where it is (in a cloud too),
+ * The nodes whose own change blinks at `now`, each a small dot where it is (in a cloud too),
  * those on the slice only: the `limit` that changed last, newest first.
  */
-export function glowingNeurons(
+export function glowingNodes(
   moments: ChangeMoments,
   sizes: Sizes,
   slice: Slice,
@@ -19,7 +19,7 @@ export function glowingNeurons(
   limit: number,
 ): number[] {
   const sliced = slice.some(coordinate => coordinate !== null);
-  const newest = [...moments.neuron].filter(([, at]) => isLit(at, now)).sort((a, b) => b[1] - a[1]);
+  const newest = [...moments.node].filter(([, at]) => isLit(at, now)).sort((a, b) => b[1] - a[1]);
   const glows: number[] = [];
   for (const [index] of newest) {
     if (glows.length >= limit) break;
@@ -40,9 +40,9 @@ function onSlice(sizes: Sizes, slice: Slice, index: number): boolean {
  * The runs of consecutive indices among the points, nearest to `centre` first (by the nearest
  * point of each run), so that reading only the first ones reads what is in the middle.
  */
-export function runsInView(points: ScenePoint[], centre: { x: number; y: number }): NeuronRange[] {
+export function runsInView(points: ScenePoint[], centre: { x: number; y: number }): NodeRange[] {
   const sorted = [...points].sort((a, b) => a.index - b.index);
-  const runs: (NeuronRange & { distance: number })[] = [];
+  const runs: (NodeRange & { distance: number })[] = [];
   for (const point of sorted) {
     const distance = (point.x - centre.x) ** 2 + (point.y - centre.y) ** 2;
     const last = runs[runs.length - 1];
@@ -57,8 +57,8 @@ export function runsInView(points: ScenePoint[], centre: { x: number; y: number 
 /** When the last blink of the moments ends: `BLINK_MS` after the newest change. */
 export function blinkEnd(moments: ChangeMoments): number {
   let newest = Number.NEGATIVE_INFINITY;
-  for (const at of moments.neuron.values()) newest = Math.max(newest, at);
-  for (const synapse of moments.synapses) newest = Math.max(newest, synapse.at);
+  for (const at of moments.node.values()) newest = Math.max(newest, at);
+  for (const edge of moments.edges) newest = Math.max(newest, edge.at);
   for (const move of moments.moves) newest = Math.max(newest, move.at);
   return newest + BLINK_MS;
 }

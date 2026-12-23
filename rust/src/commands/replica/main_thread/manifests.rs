@@ -186,7 +186,7 @@ fn can_follow(
     if !next.same_network(current) {
         return Err(format!(
             "it is of {}, and the run of {}: a run keeps its network, its space, its edges and \
-             the neurons of every shard",
+             the nodes of every shard",
             network_of(next),
             network_of(current)
         ));
@@ -224,7 +224,7 @@ fn network_of(manifest: &Manifest) -> String {
         .map(|range| (range.end - range.start).to_string())
         .collect();
     format!(
-        "network {:016x}, a {} space with {} edge(s) per neuron in shards of {} neurons",
+        "network {:016x}, a {} space with {} edge(s) per node in shards of {} nodes",
         manifest.network,
         manifest.dimensions,
         manifest.edges_per_node,
@@ -275,8 +275,8 @@ mod tests {
         assert!(refused(&moved, 5, false).contains("keeps its name, shard and address"));
         assert!(refused(&read(next.replace("abc", "abd")), 5, false).contains("of network"));
         // The same network split another way, or laid out in another space, is another run.
-        let resized = read(next.replace("shards: 2", "shards: [{neurons: 9}, {}]"));
-        assert!(refused(&resized, 5, false).contains("shards of 9, 7 neurons"));
+        let resized = read(next.replace("shards: 2", "shards: [{nodes: 9}, {}]"));
+        assert!(refused(&resized, 5, false).contains("shards of 9, 7 nodes"));
         assert!(refused(&read(next.replace("4x4", "2x8")), 5, false).contains("a 2x8 space"));
         assert!(refused(&read(next.replace("edges: 1", "edges: 2")), 5, false).contains("2 edge"));
         // A manifest without this replica is followed: the replica leaves.

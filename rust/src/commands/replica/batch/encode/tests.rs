@@ -113,7 +113,7 @@ fn batches_carry_edits_in_order() {
     assert_eq!(records[0].edits, [edits[2].clone()]);
     assert_eq!(records[1].edits, [edits[4].clone()]);
     assert!(records[2].edits.is_empty());
-    // In the order they are applied in: by synapse, then by who asked.
+    // In the order they are applied in: by edge, then by who asked.
     assert_eq!(
         records[3].edits,
         [edits[3].clone(), edits[1].clone(), edits[0].clone()]
@@ -149,7 +149,7 @@ fn batches_carry_list_changes() {
         by,
         destination,
     };
-    // A tick of shard 1: its synapses' own results, and the destinations its neurons set.
+    // A tick of shard 1: its edges' own results, and the destinations its nodes set.
     let destinations = [
         change(30, 1, None, 99),
         change(80, 0, Some((26, 1)), 3),
@@ -176,7 +176,7 @@ fn batches_carry_list_changes() {
         assert_eq!(records.destinations, sorted, "shard {shard}");
         assert!(records.signals.is_empty() && records.edits.is_empty());
     }
-    // A synapse to add goes to the shard of its target only, by source and then target.
+    // An edge to add goes to the shard of its target only, by source and then target.
     assert_eq!(records[0].connects, [connect(26, 3)]);
     assert!(records[1].connects.is_empty() && records[2].connects.is_empty());
     assert_eq!(
@@ -204,7 +204,7 @@ fn batches_carry_list_changes() {
     assert_eq!(again, batches);
     let empty = testing::batches_of_changes(&[], Vec::new(), &[], &[], &ranges).expect("batches");
     assert!(empty.iter().all(|batch| batch[..] == EMPTY_BATCH));
-    // A synapse to add whose target is in no shard has no batch to go in.
+    // An edge to add whose target is in no shard has no batch to go in.
     assert!(
         testing::batches_of_changes(&[], Vec::new(), &[], &[connect(1, 100)], &ranges).is_err()
     );

@@ -54,7 +54,7 @@ pub(super) const DIMENSIONS_OFFSET: usize = 104;
 /// Byte offset in the header of the hash of the set-up files.
 pub(super) const SETUP_OFFSET: usize = 44;
 
-/// Byte offset in the header of the length of the `synapseTarget` section, a `u64`.
+/// Byte offset in the header of the length of the `edgeTarget` section, a `u64`.
 pub const TARGETS_OFFSET: usize = 52;
 
 /// Offset of the shard index in the header; the shard count follows it.

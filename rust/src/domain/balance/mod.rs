@@ -10,7 +10,7 @@
 //! - `window`: `Window`, the last ticks measured, and the typical (median) value of a measure.
 //! - `findings`: `findings`, what holds for a replica at its `Place` in the run: a `Finding`
 //!   for a shard that holds the network back, one that waits, a replica slower than its group.
-//! - `sizes`: `suggested_sizes`, the network's neurons shared out by the shards' speeds.
+//! - `sizes`: `suggested_sizes`, the network's nodes shared out by the shards' speeds.
 //! - `telling`: `describe`, the text of a warning, and `Told`, which says whether a finding is
 //!   news.
 

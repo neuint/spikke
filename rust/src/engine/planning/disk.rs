@@ -9,7 +9,7 @@ use crate::platform::progress;
 use crate::platform::system;
 
 /// Refuses to overwrite the file at `path`, `file_len` bytes long, whose lists are `kept`, when its
-/// disk has less free than the file and what its `synapseTarget` section may grow by in the run
+/// disk has less free than the file and what its `edgeTarget` section may grow by in the run
 /// (`plan::section_growth`: its room, and the appends of the barriers past it), unless
 /// `--allow-low-disk`. Returns whether the disk is that low.
 pub fn check_disk_to_overwrite(
@@ -27,7 +27,7 @@ pub fn check_disk_to_overwrite(
     let low_disk = free < needed;
     if low_disk && !options.allow_low_disk {
         return Err(format!(
-            "{} needs up to {} free to be overwritten safely, its incoming lists (synapseTarget) \
+            "{} needs up to {} free to be overwritten safely, its incoming lists (edgeTarget) \
              grown (macOS snapshots can keep the old blocks); {} free. Free up space, or pass \
              --allow-low-disk to overwrite anyway.",
             path.display(),

@@ -10,13 +10,12 @@ use crate::platform::error;
 /// The `setup` module of a file created with `setups`: each of its two functions passes the
 /// record through those of the set-up files that declare it, in their order.
 pub(super) fn setup_module(setups: &[SetupSource]) -> error::Result<String> {
-    let mut module = String::from(
-        "import package::core::structs::{Neuron, NeuronContext, Synapse, SynapseContext};\n",
-    );
+    let mut module =
+        String::from("import package::core::structs::{Node, NodeContext, Edge, EdgeContext};\n");
     let mut bodies = [String::new(), String::new()];
     for (k, setup) in setups.iter().enumerate() {
         let mut found = false;
-        for (body, function) in bodies.iter_mut().zip(["setupNeuron", "setupSynapse"]) {
+        for (body, function) in bodies.iter_mut().zip(["setupNode", "setupEdge"]) {
             if declared::declares(&setup.source, function) {
                 found = true;
                 writeln!(
@@ -29,20 +28,20 @@ pub(super) fn setup_module(setups: &[SetupSource]) -> error::Result<String> {
         }
         if !found {
             return Err(format!(
-                "{}: a set-up file declares `fn setupNeuron(neuron: Neuron, context: \
-                 NeuronContext) -> Neuron`, `fn setupSynapse(synapse: Synapse, context: \
-                 SynapseContext) -> Synapse`, or both",
+                "{}: a set-up file declares `fn setupNode(node: Node, context: \
+                 NodeContext) -> Node`, `fn setupEdge(edge: Edge, context: \
+                 EdgeContext) -> Edge`, or both",
                 setup.name
             )
             .into());
         }
     }
-    let [neurons, synapses] = bodies;
+    let [nodes, edges] = bodies;
     write!(
         module,
-        "\nfn setupNeuron(neuron: Neuron, context: NeuronContext) -> Neuron {{\n    var made = \
-         neuron;\n{neurons}    return made;\n}}\n\nfn setupSynapse(synapse: Synapse, context: \
-         SynapseContext) -> Synapse {{\n    var made = synapse;\n{synapses}    return made;\n}}\n"
+        "\nfn setupNode(node: Node, context: NodeContext) -> Node {{\n    var made = \
+         node;\n{nodes}    return made;\n}}\n\nfn setupEdge(edge: Edge, context: \
+         EdgeContext) -> Edge {{\n    var made = edge;\n{edges}    return made;\n}}\n"
     )
     .expect("writing to a String can't fail");
     Ok(module)
@@ -53,19 +52,19 @@ pub(super) fn setup_module(setups: &[SetupSource]) -> error::Result<String> {
 /// outbox alike.
 pub(super) fn changing_module(changes: u32) -> String {
     format!(
-        "import package::core::structs::{{NeuronContext, NeuronInfo, SynapseChange}};\nimport \
+        "import package::core::structs::{{NodeContext, NodeInfo, EdgeChange}};\nimport \
          package::model::change as modelChange;\n\nconst CHANGES: u32 = {changes}u;\n\nfn \
-         change(info: NeuronInfo, output: u32, context: NeuronContext, k: u32) -> SynapseChange \
+         change(info: NodeInfo, output: u32, context: NodeContext, k: u32) -> EdgeChange \
          {{\n    return modelChange(info, output, context, k);\n}}\n"
     )
 }
 
 /// The `connecting` module of a model that declares `connect`: the model's, with `CONNECTS` set,
 /// so the shader calls it and the host reads what it asks for.
-pub(super) const CONNECTING_MODULE: &str = "import package::core::structs::{Connection, NeuronContext, \
-                                 NeuronInfo};\nimport package::model::connect as \
+pub(super) const CONNECTING_MODULE: &str = "import package::core::structs::{Connection, NodeContext, \
+                                 NodeInfo};\nimport package::model::connect as \
                                  modelConnect;\n\nconst CONNECTS: bool = true;\n\nfn \
-                                 connect(info: NeuronInfo, output: u32, context: NeuronContext) \
+                                 connect(info: NodeInfo, output: u32, context: NodeContext) \
                                  -> Connection {\n    return modelConnect(info, output, \
                                  context);\n}\n";
 
@@ -75,32 +74,31 @@ mod tests {
 
     #[test]
     fn set_up_files_are_chained_in_their_order() {
-        let neurons = SetupSource {
+        let nodes = SetupSource {
             name: "a.wesl".into(),
-            source:
-                "import package::core::structs::{Neuron, NeuronContext};\nfn setupNeuron(neuron: \
-                     Neuron, context: NeuronContext) -> Neuron { return Neuron(neuron.version + \
-                     1u, neuron.info); }"
-                    .into(),
+            source: "import package::core::structs::{Node, NodeContext};\nfn setupNode(node: \
+                     Node, context: NodeContext) -> Node { return Node(node.version + \
+                     1u, node.info); }"
+                .into(),
         };
         let both = SetupSource {
             name: "b.wesl".into(),
-            source: "import package::core::structs::{Neuron, NeuronContext, Synapse, \
-                     SynapseContext};\nfn setupNeuron(neuron: Neuron, context: NeuronContext) -> \
-                     Neuron { return neuron; }\nfn setupSynapse(synapse: Synapse, context: \
-                     SynapseContext) -> Synapse { return synapse; }"
+            source: "import package::core::structs::{Node, NodeContext, Edge, \
+                     EdgeContext};\nfn setupNode(node: Node, context: NodeContext) -> \
+                     Node { return node; }\nfn setupEdge(edge: Edge, context: \
+                     EdgeContext) -> Edge { return edge; }"
                 .into(),
         };
-        let module = setup_module(&[neurons, both]).expect("module");
+        let module = setup_module(&[nodes, both]).expect("module");
         let first = module
-            .find("made = setupNeuron0(made")
+            .find("made = setupNode0(made")
             .expect("the first file's call");
         let second = module
-            .find("made = setupNeuron1(made")
+            .find("made = setupNode1(made")
             .expect("the second file's call");
         assert!(first < second, "{module}");
-        assert!(module.contains("made = setupSynapse1(made"), "{module}");
-        assert!(!module.contains("setupSynapse0"), "{module}");
+        assert!(module.contains("made = setupEdge1(made"), "{module}");
+        assert!(!module.contains("setupEdge0"), "{module}");
 
         let empty = SetupSource {
             name: "none.wesl".into(),

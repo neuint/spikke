@@ -1,5 +1,6 @@
 //! Why no chunk fits: what a plan says when the budgets or the GPU's limits can't hold one node.
 
+use crate::domain::edge_target::ListSizes;
 use crate::domain::format::Shape;
 use crate::domain::plan::asks::Asks;
 use crate::domain::plan::barrier::Barrier;
@@ -7,7 +8,6 @@ use crate::domain::plan::budgets::Budgets;
 use crate::domain::plan::chunks::{self, Bound};
 use crate::domain::plan::node_bytes;
 use crate::domain::plan::tier::Tier;
-use crate::domain::synapse_target::ListSizes;
 use crate::platform::gpu::GpuLimits;
 
 /// A plan that can't hold a chunk of one node, in any tier: what was asked of it, and what the
@@ -21,7 +21,7 @@ pub(super) struct NoChunk<'plan> {
     pub(super) budgets: &'plan Budgets,
     /// What the run keeps of the RAM budget for its lists.
     pub(super) reserved_ram: u64,
-    /// What a tick's barrier holds in host memory of what the neurons asked for.
+    /// What a tick's barrier holds in host memory of what the nodes asked for.
     pub(super) held: u64,
 }
 
@@ -34,20 +34,20 @@ impl NoChunk<'_> {
         let changes = asks.changes;
         // What errors call what a tick's barrier holds.
         let asked = match (changes > 0, asks.connects) {
-            (true, false) => format!("a tick's edits of synapses (CHANGES = {changes})"),
-            (false, true) => "a tick's synapses to add (connect)".to_string(),
-            _ => format!(
-                "a tick's edits of synapses (CHANGES = {changes}), its synapses to add (connect)"
-            ),
+            (true, false) => format!("a tick's edits of edges (CHANGES = {changes})"),
+            (false, true) => "a tick's edges to add (connect)".to_string(),
+            _ => {
+                format!("a tick's edits of edges (CHANGES = {changes}), its edges to add (connect)")
+            }
         };
         let edge_bytes = shape.edge_bytes().saturating_mul(shape.edges_per_node);
         let host_bytes = node_bytes::host_bytes_per_node(shape, asks, limits, Tier::File);
         let views = chunks::view_capacity(self.lists, 1);
         let kept = if self.barrier.ticks {
-            "the synapseTarget section, room for it to double and what a barrier holds of it, \
+            "the edgeTarget section, room for it to double and what a barrier holds of it, \
              kept for the run,"
         } else {
-            "the synapseTarget section the new file is built with,"
+            "the edgeTarget section the new file is built with,"
         };
         match bound {
             Bound::Binding => format!(

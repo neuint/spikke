@@ -3,7 +3,7 @@
 use crate::commands::replica::main_thread::replica_run::ReplicaRun;
 use crate::commands::replica::words;
 use crate::domain::digest;
-use crate::domain::synapse_target::{self, SynapseTargets};
+use crate::domain::edge_target::{self, EdgeTargets};
 use crate::engine::barrier;
 use crate::platform::error;
 use crate::platform::hash;
@@ -35,7 +35,7 @@ impl ReplicaRun<'_> {
         let size = shape.dimensions.sizes()[0];
         let mut bytes = self.targets.as_bytes().to_vec();
         for record in 0..shape.nodes {
-            let head = size::to_usize(synapse_target::HEADS_START + 8 * record);
+            let head = size::to_usize(edge_target::HEADS_START + 8 * record);
             let entry = u64::from_le_bytes(bytes[head..head + 8].try_into().expect("8 bytes"));
             let at = size::to_usize(entry);
             if entry == 0 {
@@ -46,7 +46,7 @@ impl ReplicaRun<'_> {
                 continue;
             }
             bytes[at..at + 2].copy_from_slice(&coordinate.to_le_bytes());
-            let mut targets = SynapseTargets::from_bytes(shape, bytes)?;
+            let mut targets = EdgeTargets::from_bytes(shape, bytes)?;
             targets.mark_changed();
             barrier::upload_lists(&mut self.processor, &targets)?;
             self.targets = targets;
@@ -60,7 +60,7 @@ impl ReplicaRun<'_> {
     /// replica's, if they aren't these already: in RAM, and on the GPU when they are within the
     /// room this run planned for them (`barrier::outgrown_lists`). Past it no tick may read them,
     /// and the run ends after the barrier ([`ReplicaRun::outgrown`]).
-    pub(super) fn take_lists(&mut self, taken: Option<SynapseTargets>) -> error::Result<()> {
+    pub(super) fn take_lists(&mut self, taken: Option<EdgeTargets>) -> error::Result<()> {
         let Some(mut targets) = taken else {
             return Ok(());
         };

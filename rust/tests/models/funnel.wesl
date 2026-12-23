@@ -1,14 +1,14 @@
 // A model for tests of replicas whose shards' lists outgrow their room at different ticks: the
-// synapses `connect` adds all lead into shard 0 of three of a 7x11x13 space, its nodes 0..333,
-// so only that shard's lists grow. The synapses of a neuron lead to the next neuron in
+// edges `connect` adds all lead into shard 0 of three of a 7x11x13 space, its nodes 0..333,
+// so only that shard's lists grow. The edges of a node lead to the next node in
 // dimension 0, as in `grow.wesl`, and never move; nothing is ever sent.
 //
-// In every tick each neuron of an even index `n` in the space asks for a synapse to the neuron of
+// In every tick each node of an even index `n` in the space asks for an edge to the node of
 // index `n % 333`; the others ask for none.
 //
-// Neuron info: word 0 the length of the neuron's list as the tick began, as in `incoming.wesl`.
+// Node info: word 0 the length of the node's list as the tick began, as in `incoming.wesl`.
 
-import package::core::structs::{Connection, NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
+import package::core::structs::{Connection, NodeContext, NodeInfo, NodeResult, Signal, EdgeContext, EdgeInfo, EdgeInit, EdgeResult};
 import package::core::api::{getCoordinate, getDimensionSize, nextIncoming, setCoordinate};
 
 const CHANNELS: u32 = 1u;
@@ -16,20 +16,20 @@ const CHANNELS: u32 = 1u;
 /// The nodes of shard 0 of three of a 7x11x13 space: 0..333.
 const SHARD_ZERO_NODES: u32 = 333u;
 
-fn initNeuron(context: NeuronContext) -> NeuronInfo {
-    var info: NeuronInfo;
+fn initNode(context: NodeContext) -> NodeInfo {
+    var info: NodeInfo;
     return info;
 }
 
-fn initSynapse(context: SynapseContext) -> SynapseInit {
-    var info: SynapseInfo;
+fn initEdge(context: EdgeContext) -> EdgeInit {
+    var info: EdgeInfo;
     var destination = context.source;
-    // Past the last neuron of the dimension it is brought back into the space: to neuron 0.
+    // Past the last node of the dimension it is brought back into the space: to node 0.
     setCoordinate(&destination, 0u, getCoordinate(context.source, 0u) + 1u);
-    return SynapseInit(destination, info);
+    return EdgeInit(destination, info);
 }
 
-fn neuron(info: NeuronInfo, inbox: array<i32, CHANNELS>, context: NeuronContext) -> NeuronResult {
+fn node(info: NodeInfo, inbox: array<i32, CHANNELS>, context: NodeContext) -> NodeResult {
     var next = info;
     var length = 0u;
     var at = context.firstIncoming;
@@ -38,14 +38,14 @@ fn neuron(info: NeuronInfo, inbox: array<i32, CHANNELS>, context: NeuronContext)
         at = nextIncoming(at);
     }
     next[0] = length;
-    return NeuronResult(next, 0u);
+    return NodeResult(next, 0u);
 }
 
-fn synapse(info: SynapseInfo, neuron: NeuronInfo, output: u32, context: SynapseContext) -> SynapseResult {
-    return SynapseResult(Signal(0u, 0), info, context.destination);
+fn edge(info: EdgeInfo, node: NodeInfo, output: u32, context: EdgeContext) -> EdgeResult {
+    return EdgeResult(Signal(0u, 0), info, context.destination);
 }
 
-fn connect(info: NeuronInfo, output: u32, context: NeuronContext) -> Connection {
+fn connect(info: NodeInfo, output: u32, context: NodeContext) -> Connection {
     let width = getDimensionSize(0u);
     let depth = getDimensionSize(1u);
     let index = getCoordinate(context.position, 0u)

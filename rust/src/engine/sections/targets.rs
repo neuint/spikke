@@ -1,21 +1,21 @@
-//! The `synapseTarget` section between a file and RAM: read and checked before a run plans,
+//! The `edgeTarget` section between a file and RAM: read and checked before a run plans,
 //! and written back where it changed.
 
 use std::ops::Range;
 
-use crate::domain::synapse_target::SynapseTargets;
+use crate::domain::edge_target::EdgeTargets;
 use crate::engine::graph_file::{GraphFile, Section};
 use crate::engine::sections::slices::{self, IO_SLICE_BYTES, Transfer};
 use crate::platform::error;
 use crate::platform::interrupt::Interrupt;
 use crate::platform::size;
 
-/// Writes `targets`, the `synapseTarget` section of the new `file`, in slices of
+/// Writes `targets`, the `edgeTarget` section of the new `file`, in slices of
 /// [`IO_SLICE_BYTES`]. It comes first, so a Ctrl-C after the last chunk is written finds the
 /// file whole.
 pub fn write_targets(
     file: &mut GraphFile,
-    targets: &SynapseTargets,
+    targets: &EdgeTargets,
     interrupt: &Interrupt,
 ) -> error::Result<()> {
     let written = slices::write_slices(
@@ -33,7 +33,7 @@ pub fn write_targets(
     Ok(())
 }
 
-/// Reads the `synapseTarget` section of `file` and checks it (`SynapseTargets::from_bytes`): a
+/// Reads the `edgeTarget` section of `file` and checks it (`EdgeTargets::from_bytes`): a
 /// damaged one is an error, before anything is written. `None` when a Ctrl-C stopped it,
 /// between two slices. The section is read into room for `capacity` bytes, the most a run
 /// plans for it (`plan::lists_bound`), so no barrier copies it to grow it; 0 for none.
@@ -41,7 +41,7 @@ pub fn read_targets(
     file: &GraphFile,
     capacity: u64,
     interrupt: &Interrupt,
-) -> error::Result<Option<SynapseTargets>> {
+) -> error::Result<Option<EdgeTargets>> {
     let mut bytes: Vec<u8> = Vec::with_capacity(size::to_usize(capacity.max(file.targets_len())));
     bytes.resize(size::to_usize(file.targets_len()), 0);
     let read = slices::read_slices(
@@ -56,20 +56,20 @@ pub fn read_targets(
     if read == Transfer::Stopped {
         return Ok(None);
     }
-    let targets = SynapseTargets::from_bytes(file.shape(), bytes).map_err(|err| {
+    let targets = EdgeTargets::from_bytes(file.shape(), bytes).map_err(|err| {
         format!(
-            "{}: its synapseTarget section is damaged: {err}",
+            "{}: its edgeTarget section is damaged: {err}",
             file.path().display()
         )
     })?;
     Ok(Some(targets))
 }
 
-/// Writes `targets` over the `synapseTarget` section of `file`, with the length the header and
+/// Writes `targets` over the `edgeTarget` section of `file`, with the length the header and
 /// the file take from it, if it changed since it was read or last written: else the file holds
 /// it already, and nothing is written. Only while `file` is "being written". Not stopped by
 /// Ctrl-C.
-pub fn save_targets(file: &mut GraphFile, targets: &mut SynapseTargets) -> error::Result<()> {
+pub fn save_targets(file: &mut GraphFile, targets: &mut EdgeTargets) -> error::Result<()> {
     if !targets.is_changed() {
         return Ok(());
     }
@@ -83,14 +83,14 @@ pub fn save_targets(file: &mut GraphFile, targets: &mut SynapseTargets) -> error
     Ok(())
 }
 
-/// Writes the bytes `written` of `targets` (from [`move_lists`]) into the `synapseTarget` section
+/// Writes the bytes `written` of `targets` (from [`move_lists`]) into the `edgeTarget` section
 /// of `file`, overlapping and adjacent ranges in one write, and the length the header and the
 /// file take from it when it changed: what a barrier changed, the whole section only when it
 /// compacted it (the file is shorter then). Then the file holds the lists as they are. Only while
 /// `file` is "being written". Not stopped by Ctrl-C.
 pub fn write_list_changes(
     file: &mut GraphFile,
-    targets: &mut SynapseTargets,
+    targets: &mut EdgeTargets,
     written: &[Range<u64>],
 ) -> error::Result<()> {
     if written.is_empty() {
@@ -127,7 +127,7 @@ mod tests {
 
     use std::fs;
 
-    use crate::domain::synapse_target::{self, Moves, OwnMove};
+    use crate::domain::edge_target::{self, Moves, OwnMove};
     use crate::engine::testing;
     use crate::platform::size;
 
@@ -138,7 +138,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("g.bin");
         let shape = testing::shape();
-        let mut created = SynapseTargets::new(shape);
+        let mut created = EdgeTargets::new(shape);
         created.append(3, &shape.dimensions.position(7), 1);
         let mut file = GraphFile::create_new(&path, shape, created.used_bytes()).expect("create");
         let never = Interrupt::without_handler();
@@ -175,7 +175,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("g.bin");
         let shape = testing::shape();
-        let mut targets = SynapseTargets::new(shape);
+        let mut targets = EdgeTargets::new(shape);
         let at = |index: u64| shape.dimensions.position(index);
         targets.append(3, &at(7), 1);
         targets.append(9, &at(8), 0);
@@ -184,14 +184,14 @@ mod tests {
             .expect("write the section");
         targets.set_written();
         // Bytes no change names keep what the file holds, even where it isn't the host's.
-        let heads = synapse_target::heads_bytes(shape.nodes);
+        let heads = edge_target::heads_bytes(shape.nodes);
         file.write_at(Section::Targets, 100, &[0xEE; 4])
             .expect("write");
         let edges = shape.edges_per_node;
         let moved = Moves::new(vec![OwnMove::new(7, 1, edges, 9)], Vec::new());
         let written = targets.apply_barrier(&moved, &[]).written(&targets);
         write_list_changes(&mut file, &mut targets, &written).expect("write");
-        let entry = synapse_target::entry_bytes(shape.dimensions);
+        let entry = edge_target::entry_bytes(shape.dimensions);
         assert!(!targets.is_changed());
         assert_eq!(file.targets_len(), heads + 3 * entry);
         let mut bytes = vec![0u8; size::to_usize(file.targets_len())];
@@ -212,7 +212,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("g.bin");
         let shape = testing::shape();
-        let mut targets = SynapseTargets::new(shape);
+        let mut targets = EdgeTargets::new(shape);
         let at = |index: u64| shape.dimensions.position(index);
         targets.append(3, &at(7), 1);
         targets.append(9, &at(8), 0);
@@ -227,8 +227,8 @@ mod tests {
                 Vec::new(),
             )
         };
-        let heads = synapse_target::heads_bytes(shape.nodes);
-        let entry = synapse_target::entry_bytes(shape.dimensions);
+        let heads = edge_target::heads_bytes(shape.nodes);
+        let entry = edge_target::entry_bytes(shape.dimensions);
         let barriers = [
             (move_to(7, 1, 9), heads + 3 * entry),
             (move_to(7, 1, 3), heads + 4 * entry),

@@ -1,23 +1,23 @@
-// Reading and writing neuron and synapse records, and moving through the space they live in.
+// Reading and writing node and edge records, and moving through the space they live in.
 //
-// Neuron `n` is chunk-local: it counts from the chunk's first neuron, which is at
-// `firstPosition`. Synapse `s` is chunk-local too: synapse `i` of neuron `n` is
-// `s = n * edgesPerNode + i` (`getSynapseIndex`). Neither record stores where it is: a neuron's
-// position and a synapse's source neuron ("from") follow from their indices.
+// Node `n` is chunk-local: it counts from the chunk's first node, which is at
+// `firstPosition`. Edge `s` is chunk-local too: edge `i` of node `n` is
+// `s = n * edgesPerNode + i` (`getEdgeIndex`). Neither record stores where it is: a node's
+// position and an edge's source node ("from") follow from their indices.
 //
-// Neuron records (17 bytes) aren't word-aligned, so neighbouring neurons share words: a write
-// must only touch words its invocation owns. A synapse record is 6 + 2·D bytes, by the number of
-// dimensions (`getSynapseSize`); when that isn't a multiple of 4 (an odd D doesn't give one),
-// synapses share words with their neighbours too.
-// The synapses of four consecutive neurons always fill whole words.
+// Node records (17 bytes) aren't word-aligned, so neighbouring nodes share words: a write
+// must only touch words its invocation owns. An edge record is 6 + 2·D bytes, by the number of
+// dimensions (`getEdgeSize`); when that isn't a multiple of 4 (an odd D doesn't give one),
+// edges share words with their neighbours too.
+// The edges of four consecutive nodes always fill whole words.
 
-import package::core::constants::{COORDINATE_SIZE, DIMENSIONS_COUNT, INCOMING_HEADS_START, INCOMING_LINK_SIZE, NEURON_INFO_WORDS, NEURON_SIZE, NEURON_VERSION_SIZE, SYNAPSE_INFO_SIZE, SYNAPSE_VERSION_SIZE};
-import package::core::structs::{NeuronInfo, Position, SynapseInfo};
-import package::core::bindings::{dimensions, edges, firstPosition, nodes, params, shardBounds, synapseTarget};
+import package::core::constants::{COORDINATE_SIZE, DIMENSIONS_COUNT, INCOMING_HEADS_START, INCOMING_LINK_SIZE, NODE_INFO_WORDS, NODE_SIZE, NODE_VERSION_SIZE, EDGE_INFO_SIZE, EDGE_VERSION_SIZE};
+import package::core::structs::{NodeInfo, Position, EdgeInfo};
+import package::core::bindings::{dimensions, edges, firstPosition, nodes, params, shardBounds, edgeTarget};
 
-// What `getLocalNeuronIndex` returns for a position outside the chunk.
+// What `getLocalNodeIndex` returns for a position outside the chunk.
 const NOT_IN_CHUNK: u32 = 0xFFFFFFFFu;
-// What `getShardNeuronIndex` returns for a position outside the file.
+// What `getShardNodeIndex` returns for a position outside the file.
 const NOT_IN_SHARD: u32 = 0xFFFFFFFFu;
 
 // Byte `index` of `nodes` (when `isNodes`) or `edges`, shifted left by `leftShift` bits.
@@ -78,29 +78,29 @@ fn getEdgesU32(index: u32) -> u32 {
     return (edges[at] >> shift) | (edges[at + 1u] << (32u - shift));
 }
 
-// Byte `byte` of `synapseTarget`.
+// Byte `byte` of `edgeTarget`.
 fn getTargetsByte(byte: u32) -> u32 {
-    return (synapseTarget[byte / 4u] >> ((byte % 4u) * 8u)) & 0xFFu;
+    return (edgeTarget[byte / 4u] >> ((byte % 4u) * 8u)) & 0xFFu;
 }
 
-// Little-endian u16 at byte `byte` of `synapseTarget`; it may straddle two words (an entry is
+// Little-endian u16 at byte `byte` of `edgeTarget`; it may straddle two words (an entry is
 // `2·D + 12` bytes, so for an odd D every other one starts inside a word).
 fn getTargetsU16(byte: u32) -> u32 {
     return getTargetsByte(byte) | (getTargetsByte(byte + 1u) << 8u);
 }
 
-// Little-endian u32 at byte `byte` of `synapseTarget`; it may straddle two words.
+// Little-endian u32 at byte `byte` of `edgeTarget`; it may straddle two words.
 fn getTargetsU32(byte: u32) -> u32 {
     let at = byte / 4u;
     let shift = (byte % 4u) * 8u;
     if (shift == 0u) {
-        return synapseTarget[at];
+        return edgeTarget[at];
     }
-    return (synapseTarget[at] >> shift) | (synapseTarget[at + 1u] << (32u - shift));
+    return (edgeTarget[at] >> shift) | (edgeTarget[at + 1u] << (32u - shift));
 }
 
-// The byte of the first entry of the list of neuron `record` of the file (its index in the
-// file, not in the space), 0 for an empty list: the low word of its head. `synapseTarget` holds
+// The byte of the first entry of the list of node `record` of the file (its index in the
+// file, not in the space), 0 for an empty list: the low word of its head. `edgeTarget` holds
 // the view of the chunk's lists alone, so the head is that of the record within the chunk, and
 // the byte is one of the view.
 fn getIncomingHead(record: u32) -> u32 {
@@ -152,7 +152,7 @@ fn setEdgesU32(index: u32, value: u32) {
     edges[at + 1u] = (edges[at + 1u] & ~before) | (value >> (32u - shift));
 }
 
-// Position of the chunk's first neuron, as a `Position` value. Copied coordinate by coordinate:
+// Position of the chunk's first node, as a `Position` value. Copied coordinate by coordinate:
 // naga's Metal backend can't pass the storage array itself where a `Position` is expected.
 fn getFirstPosition() -> Position {
     var position: Position;
@@ -162,73 +162,73 @@ fn getFirstPosition() -> Position {
     return position;
 }
 
-// Version byte of chunk-local neuron `n`: which kind of neuron it is.
-fn getNeuronVersion(n: u32) -> u32 {
-    return getNodesByte(n * NEURON_SIZE);
+// Version byte of chunk-local node `n`: which kind of node it is.
+fn getNodeVersion(n: u32) -> u32 {
+    return getNodesByte(n * NODE_SIZE);
 }
 
-// Sets the version byte of chunk-local neuron `n` (low 8 bits of `version`). The invocation
+// Sets the version byte of chunk-local node `n` (low 8 bits of `version`). The invocation
 // must own the word it is in (see `setNodesByte`).
-fn setNeuronVersion(n: u32, version: u32) {
-    setNodesByte(n * NEURON_SIZE, version);
+fn setNodeVersion(n: u32, version: u32) {
+    setNodesByte(n * NODE_SIZE, version);
 }
 
-// Info bytes of chunk-local neuron `n`, four to a word (they are whole words).
-fn getNeuronInfo(n: u32) -> NeuronInfo {
-    let start = n * NEURON_SIZE + NEURON_VERSION_SIZE;
-    var info: NeuronInfo;
-    for (var k = 0u; k < NEURON_INFO_WORDS; k++) {
+// Info bytes of chunk-local node `n`, four to a word (they are whole words).
+fn getNodeInfo(n: u32) -> NodeInfo {
+    let start = n * NODE_SIZE + NODE_VERSION_SIZE;
+    var info: NodeInfo;
+    for (var k = 0u; k < NODE_INFO_WORDS; k++) {
         info[k] = getNodesU32(start + 4u * k);
     }
     return info;
 }
 
-// Position of chunk-local neuron `n`, from its index (it isn't stored).
-fn getNeuronPosition(n: u32) -> Position {
+// Position of chunk-local node `n`, from its index (it isn't stored).
+fn getNodePosition(n: u32) -> Position {
     return positionAfter(getFirstPosition(), n);
 }
 
-// Chunk-local index of synapse `i` of chunk-local neuron `n`.
-fn getSynapseIndex(n: u32, i: u32) -> u32 {
+// Chunk-local index of edge `i` of chunk-local node `n`.
+fn getEdgeIndex(n: u32, i: u32) -> u32 {
     return n * params.edgesPerNode + i;
 }
 
-// Chunk-local index of the neuron synapse `s` comes from.
-fn getSynapseNeuron(s: u32) -> u32 {
+// Chunk-local index of the node edge `s` comes from.
+fn getEdgeNode(s: u32) -> u32 {
     return s / params.edgesPerNode;
 }
 
-// Position of the neuron synapse `s` comes from ("from"), from its index (it isn't stored).
-fn getSynapseFrom(s: u32) -> Position {
-    return getNeuronPosition(getSynapseNeuron(s));
+// Position of the node edge `s` comes from ("from"), from its index (it isn't stored).
+fn getEdgeFrom(s: u32) -> Position {
+    return getNodePosition(getEdgeNode(s));
 }
 
-// Bytes of a synapse's "to": a coordinate for each dimension the space uses.
-fn getSynapseToSize() -> u32 {
+// Bytes of an edge's "to": a coordinate for each dimension the space uses.
+fn getEdgeToSize() -> u32 {
     return params.dimensionCount * COORDINATE_SIZE;
 }
 
-// Bytes of one synapse record: version, "to" and info.
-fn getSynapseSize() -> u32 {
-    return SYNAPSE_VERSION_SIZE + getSynapseToSize() + SYNAPSE_INFO_SIZE;
+// Bytes of one edge record: version, "to" and info.
+fn getEdgeSize() -> u32 {
+    return EDGE_VERSION_SIZE + getEdgeToSize() + EDGE_INFO_SIZE;
 }
 
-// Version byte of synapse `s`: which kind of synapse it is.
-fn getSynapseVersion(s: u32) -> u32 {
-    return getEdgesByte(s * getSynapseSize());
+// Version byte of edge `s`: which kind of edge it is.
+fn getEdgeVersion(s: u32) -> u32 {
+    return getEdgesByte(s * getEdgeSize());
 }
 
-// Sets the version byte of synapse `s` (low 8 bits of `version`). The invocation must own
-// the word it is in (see `setEdgesByte`): it does when it owns four consecutive neurons, counted
+// Sets the version byte of edge `s` (low 8 bits of `version`). The invocation must own
+// the word it is in (see `setEdgesByte`): it does when it owns four consecutive nodes, counted
 // from a multiple of four, and `s` belongs to one of them.
-fn setSynapseVersion(s: u32, version: u32) {
-    setEdgesByte(s * getSynapseSize(), version);
+fn setEdgeVersion(s: u32, version: u32) {
+    setEdgesByte(s * getEdgeSize(), version);
 }
 
-// Position of the neuron synapse `s` leads to ("to"). The coordinates of the dimensions the
+// Position of the node edge `s` leads to ("to"). The coordinates of the dimensions the
 // space doesn't use aren't stored: they are 0.
-fn getSynapseTo(s: u32) -> Position {
-    let start = s * getSynapseSize() + SYNAPSE_VERSION_SIZE;
+fn getEdgeTo(s: u32) -> Position {
+    let start = s * getEdgeSize() + EDGE_VERSION_SIZE;
     var position: Position;
     for (var d = 0u; d < params.dimensionCount; d++) {
         position[d] = getEdgesU16(start + d * COORDINATE_SIZE);
@@ -236,23 +236,23 @@ fn getSynapseTo(s: u32) -> Position {
     return position;
 }
 
-// Info bytes of synapse `s`, four to a word: the whole words first, then the bytes left over,
+// Info bytes of edge `s`, four to a word: the whole words first, then the bytes left over,
 // which leave the rest of the last word 0.
-fn getSynapseInfo(s: u32) -> SynapseInfo {
-    let start = s * getSynapseSize() + SYNAPSE_VERSION_SIZE + getSynapseToSize();
-    var info: SynapseInfo;
-    for (var k = 0u; k < SYNAPSE_INFO_SIZE / 4u; k++) {
+fn getEdgeInfo(s: u32) -> EdgeInfo {
+    let start = s * getEdgeSize() + EDGE_VERSION_SIZE + getEdgeToSize();
+    var info: EdgeInfo;
+    for (var k = 0u; k < EDGE_INFO_SIZE / 4u; k++) {
         info[k] = getEdgesU32(start + 4u * k);
     }
-    for (var b = SYNAPSE_INFO_SIZE - SYNAPSE_INFO_SIZE % 4u; b < SYNAPSE_INFO_SIZE; b++) {
+    for (var b = EDGE_INFO_SIZE - EDGE_INFO_SIZE % 4u; b < EDGE_INFO_SIZE; b++) {
         info[b / 4u] |= getEdgesByteLeftShift(start + b, (b % 4u) * 8u);
     }
     return info;
 }
 
-// Index in the whole graph of the neuron at `position`, modulo 2^32 (graphs can have more
-// neurons than a u32 counts; differences of two indices are still exact when they fit).
-fn getNeuronIndex(position: Position) -> u32 {
+// Index in the whole graph of the node at `position`, modulo 2^32 (graphs can have more
+// nodes than a u32 counts; differences of two indices are still exact when they fit).
+fn getNodeIndex(position: Position) -> u32 {
     var digits = position;
     var index = 0u;
     var stride = 1u;
@@ -263,8 +263,8 @@ fn getNeuronIndex(position: Position) -> u32 {
     return index;
 }
 
-// Position `steps` neurons after `start`: a mixed-radix addition with carries. Past the last
-// neuron of the space it wraps around to the first.
+// Position `steps` nodes after `start`: a mixed-radix addition with carries. Past the last
+// node of the space it wraps around to the first.
 fn positionAfter(start: Position, steps: u32) -> Position {
     var position = start;
     var carry = steps;
@@ -278,7 +278,7 @@ fn positionAfter(start: Position, steps: u32) -> Position {
     return position;
 }
 
-// Whether `a` comes at or before `b` in neuron order (the highest dimension decides first).
+// Whether `a` comes at or before `b` in node order (the highest dimension decides first).
 fn isAtOrBefore(a: Position, b: Position) -> bool {
     var left = a;
     var right = b;
@@ -291,9 +291,9 @@ fn isAtOrBefore(a: Position, b: Position) -> bool {
     return true;
 }
 
-// Chunk-local index of the neuron at `position`, or `NOT_IN_CHUNK` when the current chunk
+// Chunk-local index of the node at `position`, or `NOT_IN_CHUNK` when the current chunk
 // doesn't hold it.
-fn getLocalNeuronIndex(position: Position) -> u32 {
+fn getLocalNodeIndex(position: Position) -> u32 {
     if (params.nodeCount == 0u) {
         return NOT_IN_CHUNK;
     }
@@ -303,24 +303,24 @@ fn getLocalNeuronIndex(position: Position) -> u32 {
         return NOT_IN_CHUNK;
     }
     // In the chunk, so the true difference is below `nodeCount` and the u32 one is exact.
-    return getNeuronIndex(position) - getNeuronIndex(first);
+    return getNodeIndex(position) - getNodeIndex(first);
 }
 
-// Sets the info bytes of chunk-local neuron `n`. The invocation must own the words they are in
+// Sets the info bytes of chunk-local node `n`. The invocation must own the words they are in
 // (see `setNodesByte`).
-fn setNeuronInfo(n: u32, info: NeuronInfo) {
-    let start = n * NEURON_SIZE + NEURON_VERSION_SIZE;
+fn setNodeInfo(n: u32, info: NodeInfo) {
+    let start = n * NODE_SIZE + NODE_VERSION_SIZE;
     var words = info;
-    for (var k = 0u; k < NEURON_INFO_WORDS; k++) {
+    for (var k = 0u; k < NODE_INFO_WORDS; k++) {
         setNodesU32(start + 4u * k, words[k]);
     }
 }
 
-// Sets the position of the neuron synapse `s` leads to. Only the coordinates of the dimensions
+// Sets the position of the node edge `s` leads to. Only the coordinates of the dimensions
 // the space uses are stored. The invocation must own the words they are in (see
-// `setSynapseVersion`).
-fn setSynapseTo(s: u32, position: Position) {
-    let start = s * getSynapseSize() + SYNAPSE_VERSION_SIZE;
+// `setEdgeVersion`).
+fn setEdgeTo(s: u32, position: Position) {
+    let start = s * getEdgeSize() + EDGE_VERSION_SIZE;
     var coordinates = position;
     for (var d = 0u; d < params.dimensionCount; d++) {
         setEdgesByte(start + d * COORDINATE_SIZE, coordinates[d]);
@@ -328,22 +328,22 @@ fn setSynapseTo(s: u32, position: Position) {
     }
 }
 
-// Sets the info bytes of synapse `s`; the same rule as `setSynapseTo`. Of the last word only
+// Sets the info bytes of edge `s`; the same rule as `setEdgeTo`. Of the last word only
 // the bytes the record has are written: what `info` holds above them is dropped.
-fn setSynapseInfo(s: u32, info: SynapseInfo) {
-    let start = s * getSynapseSize() + SYNAPSE_VERSION_SIZE + getSynapseToSize();
+fn setEdgeInfo(s: u32, info: EdgeInfo) {
+    let start = s * getEdgeSize() + EDGE_VERSION_SIZE + getEdgeToSize();
     var words = info;
-    for (var k = 0u; k < SYNAPSE_INFO_SIZE / 4u; k++) {
+    for (var k = 0u; k < EDGE_INFO_SIZE / 4u; k++) {
         setEdgesU32(start + 4u * k, words[k]);
     }
-    for (var b = SYNAPSE_INFO_SIZE - SYNAPSE_INFO_SIZE % 4u; b < SYNAPSE_INFO_SIZE; b++) {
+    for (var b = EDGE_INFO_SIZE - EDGE_INFO_SIZE % 4u; b < EDGE_INFO_SIZE; b++) {
         setEdgesByte(start + b, words[b / 4u] >> ((b % 4u) * 8u));
     }
 }
 
-// Index within the file (the shard) of the neuron at `position`: where its inbox values are.
+// Index within the file (the shard) of the node at `position`: where its inbox values are.
 // `NOT_IN_SHARD` when the file doesn't hold it, or when `position` isn't in the space.
-fn getShardNeuronIndex(position: Position) -> u32 {
+fn getShardNodeIndex(position: Position) -> u32 {
     var first: Position;
     var last: Position;
     var wanted = position;
@@ -358,5 +358,5 @@ fn getShardNeuronIndex(position: Position) -> u32 {
         return NOT_IN_SHARD;
     }
     // In the shard, so the true difference is below `shardNodes` and the u32 one is exact.
-    return getNeuronIndex(position) - getNeuronIndex(first);
+    return getNodeIndex(position) - getNodeIndex(first);
 }

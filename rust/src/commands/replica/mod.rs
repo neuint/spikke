@@ -6,7 +6,7 @@
 //! vote for the digest of its result (`domain/vote`); a tick of a shard is committed when as many
 //! replicas as its quorum voted the same. At the barrier a replica takes, for each shard (its
 //! own too), the batch that shard's committed result names, of signals and of edits of this
-//! shard's synapses, checks it against the vote, delivers the signals, applies the edits, and
+//! shard's edges, checks it against the vote, delivers the signals, applies the edits, and
 //! only then ends the tick. A replica that finds a tick of its shard committed before it
 //! computed it, or that voted something else, doesn't compute: it takes the result from a
 //! replica that has it and checks it against the committed digest.

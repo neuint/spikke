@@ -1,10 +1,10 @@
 import { formatPosition, indexOf, isInside, nodeCount, positionOf } from '../position';
 
-// The same space as rust/tests/cli.rs: 7 x 11 x 13 = 1001 neurons.
+// The same space as rust/tests/cli.rs: 7 x 11 x 13 = 1001 nodes.
 const SIZES = [7, 11, 13];
 
 describe('position', () => {
-  it('counts the neurons of a space', () => {
+  it('counts the nodes of a space', () => {
     expect(nodeCount(SIZES)).toBe(1001);
     expect(nodeCount([65536, 65536, 16])).toBe(68719476736);
   });

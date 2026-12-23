@@ -3,16 +3,16 @@
 // invocation `i` runs case `i`: it reads its input from `cases` and writes its output to
 // `results`, which the host compares with its own computation.
 
-import package::core::constants::{COORDINATE_SIZE, DIMENSIONS_COUNT, NEURON_INFO_SIZE, NEURON_INFO_WORDS, NEURON_SIZE, NEURON_VERSION_SIZE, NEURONS_PER_INVOCATION, NO_INDEX, SYNAPSE_INFO_SIZE, SYNAPSE_INFO_WORDS, SYNAPSE_VERSION_SIZE};
-import package::core::structs::{NeuronInfo, Position, SynapseInfo};
-import package::core::api::{getNeuronI32, getNeuronU8, getSynapseI16, getSynapseU8, incomingIndex, incomingSource, nextIncoming, setNeuronI32, setNeuronU8, setSynapseI16, setSynapseU8};
-import package::core::bindings::{dimensions, edges, firstPosition, nodes, params, synapseTarget};
-import package::core::navigate::{getEdgesByte, getEdgesU16, getEdgesU32, getIncomingHead, getLocalNeuronIndex, getNeuronIndex, getNeuronInfo, getNeuronPosition, getNeuronVersion, getNodesByte, getNodesU16, getNodesU32, getSynapseFrom, getSynapseInfo, getSynapseNeuron, getSynapseSize, getSynapseTo, getSynapseToSize, getSynapseVersion, positionAfter, setEdgesByte, setEdgesU32, setNeuronInfo, setNeuronVersion, setNodesByte, setNodesU32, setSynapseInfo, setSynapseVersion};
+import package::core::constants::{COORDINATE_SIZE, DIMENSIONS_COUNT, NODE_INFO_SIZE, NODE_INFO_WORDS, NODE_SIZE, NODE_VERSION_SIZE, NODES_PER_INVOCATION, NO_INDEX, EDGE_INFO_SIZE, EDGE_INFO_WORDS, EDGE_VERSION_SIZE};
+import package::core::structs::{NodeInfo, Position, EdgeInfo};
+import package::core::api::{getNodeI32, getNodeU8, getEdgeI16, getEdgeU8, incomingIndex, incomingSource, nextIncoming, setNodeI32, setNodeU8, setEdgeI16, setEdgeU8};
+import package::core::bindings::{dimensions, edges, firstPosition, nodes, params, edgeTarget};
+import package::core::navigate::{getEdgesByte, getEdgesU16, getEdgesU32, getIncomingHead, getLocalNodeIndex, getNodeIndex, getNodeInfo, getNodePosition, getNodeVersion, getNodesByte, getNodesU16, getNodesU32, getEdgeFrom, getEdgeInfo, getEdgeNode, getEdgeSize, getEdgeTo, getEdgeToSize, getEdgeVersion, positionAfter, setEdgesByte, setEdgesU32, setNodeInfo, setNodeVersion, setNodesByte, setNodesU32, setEdgeInfo, setEdgeVersion};
 
 @group(0) @binding(5) var<storage, read> cases: array<u32>;
 @group(0) @binding(6) var<storage, read_write> results: array<u32>;
 
-// Uses every binding but `synapseTarget`, so all entry points share one layout and the host can
+// Uses every binding but `edgeTarget`, so all entry points share one layout and the host can
 // bind buffers 0..=6 to each of them; it binds 16 as well to the one that reads that.
 fn useAllBindings() {
     _ = arrayLength(&nodes);
@@ -47,17 +47,17 @@ fn constants() {
     useAllBindings();
     results[0] = DIMENSIONS_COUNT;
     results[1] = COORDINATE_SIZE;
-    results[2] = NEURON_VERSION_SIZE;
-    results[3] = NEURON_INFO_SIZE;
-    results[4] = NEURON_SIZE;
-    results[5] = SYNAPSE_VERSION_SIZE;
-    results[6] = SYNAPSE_INFO_SIZE;
-    results[7] = NEURONS_PER_INVOCATION;
+    results[2] = NODE_VERSION_SIZE;
+    results[3] = NODE_INFO_SIZE;
+    results[4] = NODE_SIZE;
+    results[5] = EDGE_VERSION_SIZE;
+    results[6] = EDGE_INFO_SIZE;
+    results[7] = NODES_PER_INVOCATION;
     // These two follow from `params.dimensionCount`.
-    results[8] = getSynapseToSize();
-    results[9] = getSynapseSize();
-    results[10] = NEURON_INFO_WORDS;
-    results[11] = SYNAPSE_INFO_WORDS;
+    results[8] = getEdgeToSize();
+    results[9] = getEdgeSize();
+    results[10] = NODE_INFO_WORDS;
+    results[11] = EDGE_INFO_WORDS;
     results[12] = NO_INDEX;
 }
 
@@ -78,18 +78,18 @@ fn readBytes(@builtin(global_invocation_id) gid: vec3<u32>) {
     results[6u * i + 5u] = getEdgesU32(i);
 }
 
-// Case `i`: a position (5 words) → its neuron index (1 result).
+// Case `i`: a position (5 words) → its node index (1 result).
 @compute @workgroup_size(64)
-fn neuronIndex(@builtin(global_invocation_id) gid: vec3<u32>) {
+fn nodeIndex(@builtin(global_invocation_id) gid: vec3<u32>) {
     useAllBindings();
     let i = gid.x;
     if (i >= arrayLength(&results)) {
         return;
     }
-    results[i] = getNeuronIndex(casePosition(DIMENSIONS_COUNT * i));
+    results[i] = getNodeIndex(casePosition(DIMENSIONS_COUNT * i));
 }
 
-// Case `i`: a start position and a step count (6 words) → the position that many neurons on
+// Case `i`: a start position and a step count (6 words) → the position that many nodes on
 // (5 results).
 @compute @workgroup_size(64)
 fn positionAfterSteps(@builtin(global_invocation_id) gid: vec3<u32>) {
@@ -103,59 +103,59 @@ fn positionAfterSteps(@builtin(global_invocation_id) gid: vec3<u32>) {
     storePosition(DIMENSIONS_COUNT * i, position);
 }
 
-// Results per neuron of `neuronRecords`: version, info words, position.
-const NEURON_RESULTS: u32 = 1u + NEURON_INFO_WORDS + DIMENSIONS_COUNT;
+// Results per node of `nodeRecords`: version, info words, position.
+const NODE_RESULTS: u32 = 1u + NODE_INFO_WORDS + DIMENSIONS_COUNT;
 
-// Case `i`: chunk-local neuron `i` → its version, info and position (`NEURON_RESULTS` results).
+// Case `i`: chunk-local node `i` → its version, info and position (`NODE_RESULTS` results).
 @compute @workgroup_size(64)
-fn neuronRecords(@builtin(global_invocation_id) gid: vec3<u32>) {
+fn nodeRecords(@builtin(global_invocation_id) gid: vec3<u32>) {
     useAllBindings();
     let i = gid.x;
     if (i >= params.nodeCount) {
         return;
     }
-    let start = NEURON_RESULTS * i;
-    results[start] = getNeuronVersion(i);
-    let info = getNeuronInfo(i);
-    for (var k = 0u; k < NEURON_INFO_WORDS; k++) {
+    let start = NODE_RESULTS * i;
+    results[start] = getNodeVersion(i);
+    let info = getNodeInfo(i);
+    for (var k = 0u; k < NODE_INFO_WORDS; k++) {
         results[start + 1u + k] = info[k];
     }
-    storePosition(start + 1u + NEURON_INFO_WORDS, getNeuronPosition(i));
+    storePosition(start + 1u + NODE_INFO_WORDS, getNodePosition(i));
 }
 
-// Results per synapse of `synapseRecords`: version, to, info, source neuron, from.
-const SYNAPSE_RESULTS: u32 = 1u + DIMENSIONS_COUNT + SYNAPSE_INFO_WORDS + 1u + DIMENSIONS_COUNT;
+// Results per edge of `edgeRecords`: version, to, info, source node, from.
+const EDGE_RESULTS: u32 = 1u + DIMENSIONS_COUNT + EDGE_INFO_WORDS + 1u + DIMENSIONS_COUNT;
 
-// Case `i`: chunk-local synapse `i` → its version, to, info, source neuron and from
-// (`SYNAPSE_RESULTS` results).
+// Case `i`: chunk-local edge `i` → its version, to, info, source node and from
+// (`EDGE_RESULTS` results).
 @compute @workgroup_size(64)
-fn synapseRecords(@builtin(global_invocation_id) gid: vec3<u32>) {
+fn edgeRecords(@builtin(global_invocation_id) gid: vec3<u32>) {
     useAllBindings();
     let i = gid.x;
     if (i >= params.nodeCount * params.edgesPerNode) {
         return;
     }
-    let start = SYNAPSE_RESULTS * i;
-    results[start] = getSynapseVersion(i);
-    storePosition(start + 1u, getSynapseTo(i));
-    let info = getSynapseInfo(i);
-    for (var k = 0u; k < SYNAPSE_INFO_WORDS; k++) {
+    let start = EDGE_RESULTS * i;
+    results[start] = getEdgeVersion(i);
+    storePosition(start + 1u, getEdgeTo(i));
+    let info = getEdgeInfo(i);
+    for (var k = 0u; k < EDGE_INFO_WORDS; k++) {
         results[start + 1u + DIMENSIONS_COUNT + k] = info[k];
     }
-    let neuronAt = start + 1u + DIMENSIONS_COUNT + SYNAPSE_INFO_WORDS;
-    results[neuronAt] = getSynapseNeuron(i);
-    storePosition(neuronAt + 1u, getSynapseFrom(i));
+    let nodeAt = start + 1u + DIMENSIONS_COUNT + EDGE_INFO_WORDS;
+    results[nodeAt] = getEdgeNode(i);
+    storePosition(nodeAt + 1u, getEdgeFrom(i));
 }
 
 // Case `i`: a position (5 words) → its chunk-local index or `NOT_IN_CHUNK` (1 result).
 @compute @workgroup_size(64)
-fn localNeuronIndex(@builtin(global_invocation_id) gid: vec3<u32>) {
+fn localNodeIndex(@builtin(global_invocation_id) gid: vec3<u32>) {
     useAllBindings();
     let i = gid.x;
     if (i >= arrayLength(&results)) {
         return;
     }
-    results[i] = getLocalNeuronIndex(casePosition(DIMENSIONS_COUNT * i));
+    results[i] = getLocalNodeIndex(casePosition(DIMENSIONS_COUNT * i));
 }
 
 // Word `k` of the info the `writeRecords` cases 6 and 7 write for `value`: every bit of a word
@@ -165,9 +165,9 @@ fn infoWord(value: u32, k: u32) -> u32 {
 }
 
 // One invocation applies every case `(operation, index, value)` in order: operation 0 sets byte
-// `index` of `nodes`, 1 byte `index` of `edges`, 2 the version of neuron `index`, 3 the version
-// of synapse `index`, 4 the u32 at byte `index` of `nodes`, 5 that of `edges`, 6 the info of
-// neuron `index` (to the words `infoWord` gives for `value`), 7 the info of synapse `index`.
+// `index` of `nodes`, 1 byte `index` of `edges`, 2 the version of node `index`, 3 the version
+// of edge `index`, 4 the u32 at byte `index` of `nodes`, 5 that of `edges`, 6 the info of
+// node `index` (to the words `infoWord` gives for `value`), 7 the info of edge `index`.
 // The host checks the bytes of `nodes` and `edges` afterwards.
 @compute @workgroup_size(1)
 fn writeRecords() {
@@ -183,10 +183,10 @@ fn writeRecords() {
                 setEdgesByte(index, value);
             }
             case 2u: {
-                setNeuronVersion(index, value);
+                setNodeVersion(index, value);
             }
             case 3u: {
-                setSynapseVersion(index, value);
+                setEdgeVersion(index, value);
             }
             case 4u: {
                 setNodesU32(index, value);
@@ -195,87 +195,87 @@ fn writeRecords() {
                 setEdgesU32(index, value);
             }
             case 6u: {
-                var info: NeuronInfo;
-                for (var k = 0u; k < NEURON_INFO_WORDS; k++) {
+                var info: NodeInfo;
+                for (var k = 0u; k < NODE_INFO_WORDS; k++) {
                     info[k] = infoWord(value, k);
                 }
-                setNeuronInfo(index, info);
+                setNodeInfo(index, info);
             }
             default: {
-                var info: SynapseInfo;
-                for (var k = 0u; k < SYNAPSE_INFO_WORDS; k++) {
+                var info: EdgeInfo;
+                for (var k = 0u; k < EDGE_INFO_WORDS; k++) {
                     info[k] = infoWord(value, k);
                 }
-                setSynapseInfo(index, info);
+                setEdgeInfo(index, info);
             }
         }
     }
 }
 
-// Results per case of `neuronHelpers`: a byte, an i32, the info after a byte was set and after
+// Results per case of `nodeHelpers`: a byte, an i32, the info after a byte was set and after
 // an i32 was.
-const NEURON_HELPER_RESULTS: u32 = 2u + 2u * NEURON_INFO_WORDS;
+const NODE_HELPER_RESULTS: u32 = 2u + 2u * NODE_INFO_WORDS;
 
-// Case `at`, a byte of a neuron's info (`cases` holds the info's words, then the value to set):
-// what `getNeuronU8` and `getNeuronI32` read there, then the info after `setNeuronU8` wrote the
-// value there, then after `setNeuronI32` did. The i32 is left out (zeros) where it wouldn't fit.
+// Case `at`, a byte of a node's info (`cases` holds the info's words, then the value to set):
+// what `getNodeU8` and `getNodeI32` read there, then the info after `setNodeU8` wrote the
+// value there, then after `setNodeI32` did. The i32 is left out (zeros) where it wouldn't fit.
 @compute @workgroup_size(64)
-fn neuronHelpers(@builtin(global_invocation_id) gid: vec3<u32>) {
+fn nodeHelpers(@builtin(global_invocation_id) gid: vec3<u32>) {
     useAllBindings();
     let at = gid.x;
-    if (at >= NEURON_INFO_SIZE) {
+    if (at >= NODE_INFO_SIZE) {
         return;
     }
-    var info: NeuronInfo;
-    for (var k = 0u; k < NEURON_INFO_WORDS; k++) {
+    var info: NodeInfo;
+    for (var k = 0u; k < NODE_INFO_WORDS; k++) {
         info[k] = cases[k];
     }
-    let value = cases[NEURON_INFO_WORDS];
-    let start = NEURON_HELPER_RESULTS * at;
-    results[start] = getNeuronU8(info, at);
+    let value = cases[NODE_INFO_WORDS];
+    let start = NODE_HELPER_RESULTS * at;
+    results[start] = getNodeU8(info, at);
     var withByte = info;
-    setNeuronU8(&withByte, at, value);
+    setNodeU8(&withByte, at, value);
     var withI32 = info;
-    if (at + 4u <= NEURON_INFO_SIZE) {
-        results[start + 1u] = bitcast<u32>(getNeuronI32(info, at));
-        setNeuronI32(&withI32, at, bitcast<i32>(value));
+    if (at + 4u <= NODE_INFO_SIZE) {
+        results[start + 1u] = bitcast<u32>(getNodeI32(info, at));
+        setNodeI32(&withI32, at, bitcast<i32>(value));
     }
-    for (var k = 0u; k < NEURON_INFO_WORDS; k++) {
+    for (var k = 0u; k < NODE_INFO_WORDS; k++) {
         results[start + 2u + k] = withByte[k];
-        results[start + 2u + NEURON_INFO_WORDS + k] = withI32[k];
+        results[start + 2u + NODE_INFO_WORDS + k] = withI32[k];
     }
 }
 
-// Results per case of `synapseHelpers`: a byte, an i16, the info after a byte was set and after
+// Results per case of `edgeHelpers`: a byte, an i16, the info after a byte was set and after
 // an i16 was.
-const SYNAPSE_HELPER_RESULTS: u32 = 2u + 2u * SYNAPSE_INFO_WORDS;
+const EDGE_HELPER_RESULTS: u32 = 2u + 2u * EDGE_INFO_WORDS;
 
-// Case `at`, a byte of a synapse's info: as `neuronHelpers`, with `getSynapseU8`,
-// `getSynapseI16`, `setSynapseU8` and `setSynapseI16`.
+// Case `at`, a byte of an edge's info: as `nodeHelpers`, with `getEdgeU8`,
+// `getEdgeI16`, `setEdgeU8` and `setEdgeI16`.
 @compute @workgroup_size(64)
-fn synapseHelpers(@builtin(global_invocation_id) gid: vec3<u32>) {
+fn edgeHelpers(@builtin(global_invocation_id) gid: vec3<u32>) {
     useAllBindings();
     let at = gid.x;
-    if (at >= SYNAPSE_INFO_SIZE) {
+    if (at >= EDGE_INFO_SIZE) {
         return;
     }
-    var info: SynapseInfo;
-    for (var k = 0u; k < SYNAPSE_INFO_WORDS; k++) {
+    var info: EdgeInfo;
+    for (var k = 0u; k < EDGE_INFO_WORDS; k++) {
         info[k] = cases[k];
     }
-    let value = cases[SYNAPSE_INFO_WORDS];
-    let start = SYNAPSE_HELPER_RESULTS * at;
-    results[start] = getSynapseU8(info, at);
+    let value = cases[EDGE_INFO_WORDS];
+    let start = EDGE_HELPER_RESULTS * at;
+    results[start] = getEdgeU8(info, at);
     var withByte = info;
-    setSynapseU8(&withByte, at, value);
+    setEdgeU8(&withByte, at, value);
     var withI16 = info;
-    if (at + 2u <= SYNAPSE_INFO_SIZE) {
-        results[start + 1u] = bitcast<u32>(getSynapseI16(info, at));
-        setSynapseI16(&withI16, at, bitcast<i32>(value));
+    if (at + 2u <= EDGE_INFO_SIZE) {
+        results[start + 1u] = bitcast<u32>(getEdgeI16(info, at));
+        setEdgeI16(&withI16, at, bitcast<i32>(value));
     }
-    for (var k = 0u; k < SYNAPSE_INFO_WORDS; k++) {
+    for (var k = 0u; k < EDGE_INFO_WORDS; k++) {
         results[start + 2u + k] = withByte[k];
-        results[start + 2u + SYNAPSE_INFO_WORDS + k] = withI16[k];
+        results[start + 2u + EDGE_INFO_WORDS + k] = withI16[k];
     }
 }
 
@@ -284,8 +284,8 @@ fn synapseHelpers(@builtin(global_invocation_id) gid: vec3<u32>) {
 const INCOMING_LIST_ENTRIES: u32 = 4u;
 const INCOMING_RESULTS: u32 = 1u + INCOMING_LIST_ENTRIES * (DIMENSIONS_COUNT + 1u);
 
-// Case `r`: record `params.firstNode + r` of the file, whose chunk's view `synapseTarget` holds
-// → its list, walked as a model walks it from `NeuronContext.firstIncoming` (`INCOMING_RESULTS`
+// Case `r`: record `params.firstNode + r` of the file, whose chunk's view `edgeTarget` holds
+// → its list, walked as a model walks it from `NodeContext.firstIncoming` (`INCOMING_RESULTS`
 // results). The walk stops after as many steps as the view has words, so a wrong link can't hang
 // it.
 @compute @workgroup_size(64)
@@ -298,7 +298,7 @@ fn incomingLists(@builtin(global_invocation_id) gid: vec3<u32>) {
     let start = INCOMING_RESULTS * r;
     var count = 0u;
     var at = getIncomingHead(params.firstNode + r);
-    while (at != 0u && count < arrayLength(&synapseTarget)) {
+    while (at != 0u && count < arrayLength(&edgeTarget)) {
         if (count < INCOMING_LIST_ENTRIES) {
             let entry = start + 1u + count * (DIMENSIONS_COUNT + 1u);
             storePosition(entry, incomingSource(at));

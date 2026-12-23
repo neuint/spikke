@@ -1,13 +1,13 @@
-//! The synapses a tick changed: gathered a batch at a time through the staging buffer, and
+//! The edges a tick changed: gathered a batch at a time through the staging buffer, and
 //! written back from the host.
 
 use std::ops::Range;
 
 use bytemuck::Zeroable;
 
+use crate::domain::edge_target::OwnMove;
 use crate::domain::format::{self, EDGE_VERSION_BYTES};
 use crate::domain::plan;
-use crate::domain::synapse_target::OwnMove;
 use crate::engine::chunk_processor::params::{Params, WORKGROUP_SIZE};
 use crate::engine::chunk_processor::processor::{ChunkProcessor, Loaded};
 use crate::platform::error::Result;
@@ -45,8 +45,8 @@ impl<'gpu> ChunkProcessor<'gpu> {
         let to =
             EDGE_VERSION_BYTES as usize..(EDGE_VERSION_BYTES + dimensions.edge_to_bytes()) as usize;
         let edges_per_node = self.shape.edges_per_node;
-        // The chunk's first synapse, counted in the file.
-        let first_synapse = chunk.first_node * edges_per_node;
+        // The chunk's first edge, counted in the file.
+        let first_edge = chunk.first_node * edges_per_node;
         let mut packed: Vec<u8> = Vec::new();
         let mut changed: Vec<u64> = Vec::with_capacity(count as usize);
         for batch in batches(count, self.packed_records) {
@@ -82,16 +82,16 @@ impl<'gpu> ChunkProcessor<'gpu> {
                 }
                 let at = (edge * record_bytes) as usize;
                 let old = &edges[at..at + record];
-                // Before the host's copy is overwritten: where the synapse led until now.
+                // Before the host's copy is overwritten: where the edge led until now.
                 if old[to.clone()] != bytes[to.clone()] {
                     let position = format::decode_position(&bytes[to.clone()]);
                     let destination = dimensions.index_of(&position).ok_or_else(|| {
-                        format!("a synapse moved to {position:?}, outside the space")
+                        format!("an edge moved to {position:?}, outside the space")
                     })?;
-                    // The synapse's index in the space: the file's are those of its nodes.
-                    let synapse = self.shape.first_node * edges_per_node + first_synapse + edge;
+                    // The edge's index in the space: the file's are those of its nodes.
+                    let in_space = self.shape.first_node * edges_per_node + first_edge + edge;
                     self.moved.push(OwnMove {
-                        synapse,
+                        edge: in_space,
                         destination,
                     });
                 }

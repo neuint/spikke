@@ -3,7 +3,7 @@ use super::*;
 use crate::domain::manifest::network_file::NetworkFile;
 use crate::domain::manifest::testing;
 
-/// A 7 × 11 × 13 network (1001 neurons) in two shards, with `settings` on lines 4 on.
+/// A 7 × 11 × 13 network (1001 nodes) in two shards, with `settings` on lines 4 on.
 fn read(settings: &str) -> error::Result<NetworkFile> {
     NetworkFile::parse(&format!(
         "space: 7x11x13\nedges: 3\nshards: 2\n{settings}\n"
@@ -43,18 +43,18 @@ fn takes_the_default_socket_and_none_without_the_keys() {
 }
 
 #[test]
-fn refuses_what_names_no_neurons_of_the_network() {
+fn refuses_what_names_no_nodes_of_the_network() {
     let refused = [
         (
             "inputs: 0..1002",
-            "names neuron 1001, and the network has 1001",
+            "names node 1001, and the network has 1001",
         ),
-        ("inputs: 1001", "names neuron 1001"),
+        ("inputs: 1001", "names node 1001"),
         ("inputs: [0..4, 2]", "node 2 is named twice"),
         ("outputs: 4..4", "4..4 names no node"),
-        ("outputs: [a]", "takes neurons as FIRST..END"),
-        ("outputs: {a: 1}", "takes neurons"),
-        ("outputs: [[1]]", "takes neurons"),
+        ("outputs: [a]", "takes nodes as FIRST..END"),
+        ("outputs: {a: 1}", "takes nodes"),
+        ("outputs: [[1]]", "takes nodes"),
         (
             "inputs: 1\nsocket: 10.0.0.1:9000",
             "an address of this machine",

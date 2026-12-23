@@ -42,7 +42,7 @@ pub(super) const MODULES: [(&str, &str); 9] = [
     framework!("graph"),
 ];
 
-/// The built-in model: leaky integrate-and-fire neurons wired at random.
+/// The built-in model: leaky integrate-and-fire nodes wired at random.
 const BUILT_IN: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/shaders/model.wesl"));
 
 /// The line of the compiled shader that says how many dimensions the space uses: what
@@ -54,12 +54,12 @@ const DIMENSIONS_LINE: &str = "DIMENSIONS_COUNT: u32 = 5u;";
 pub struct Model {
     /// The whole compute shader in WGSL: the framework and the model.
     pub wgsl: String,
-    /// Inbox values per neuron: the model's `CHANNELS`.
+    /// Inbox values per node: the model's `CHANNELS`.
     pub channels: u32,
-    /// Edits of synapses a neuron may ask for in a tick: the model's `CHANGES`, 0 without
+    /// Edits of edges a node may ask for in a tick: the model's `CHANGES`, 0 without
     /// `change`.
     pub changes: u32,
-    /// Whether a neuron may add a synapse of its own in a tick: the model declares `connect`.
+    /// Whether a node may add an edge of its own in a tick: the model declares `connect`.
     pub connects: bool,
     /// Hash of the model's source, kept in the files it creates.
     pub hash: u64,
@@ -99,7 +99,7 @@ impl Model {
     }
 
     /// The whole compute shader for a space that uses `dimensions` dimensions: positions, the
-    /// buffers that hold them and the synapse records are that many coordinates long.
+    /// buffers that hold them and the edge records are that many coordinates long.
     pub fn wgsl_for(&self, dimensions: u64) -> error::Result<String> {
         let Some(at) = self.wgsl.find(DIMENSIONS_LINE) else {
             return Err("the compiled shader doesn't declare its number of dimensions".into());
@@ -124,12 +124,11 @@ impl Model {
         }
         let channels = declared::channels(source).map_err(|err| format!("{name}: {err}"))?;
         let changes = declared::changes(source).map_err(|err| format!("{name}: {err}"))?;
-        // A model of before `synapse` returned what the synapse becomes.
+        // A model of before `edge` returned what the edge becomes.
         if declared::declares(source, "learn") {
-            return Err(format!(
-                "{name}: `learn` is gone: return the synapse's new info from `synapse`"
-            )
-            .into());
+            return Err(
+                format!("{name}: `learn` is gone: return the edge's new info from `edge`").into(),
+            );
         }
         let mut resolver = VirtualResolver::new();
         let chain = generated::setup_module(setups)?;
@@ -213,7 +212,7 @@ mod tests {
 
     #[test]
     fn a_model_that_does_not_compile_is_an_error_naming_it() {
-        let source = "const CHANNELS: u32 = 1u;\nfn neuron() -> u32 { return nothing; }";
+        let source = "const CHANNELS: u32 = 1u;\nfn node() -> u32 { return nothing; }";
         let err = Model::from_source(source, "bad.wesl").expect_err("must fail");
         assert!(err.to_string().contains("bad.wesl"), "{err}");
     }
@@ -221,27 +220,24 @@ mod tests {
     #[test]
     fn a_model_with_learn_is_refused() {
         assert!(declared::declares(
-            "fn learn(info: SynapseInfo) -> SynapseInfo {",
+            "fn learn(info: EdgeInfo) -> EdgeInfo {",
             "learn"
         ));
         assert!(declared::declares("  fn  learn (\n", "learn"));
-        assert!(!declared::declares(
-            "// fn learn(info: SynapseInfo)",
-            "learn"
-        ));
+        assert!(!declared::declares("// fn learn(info: EdgeInfo)", "learn"));
         assert!(!declared::declares(
             "fn learner(a: u32) {}\nfn relearn(a: u32) {}",
             "learn"
         ));
         let source = format!(
-            "{BUILT_IN}\nfn learn(info: SynapseInfo, neuron: NeuronInfo, output: u32, context: \
-             SynapseContext) -> SynapseInfo {{ return info; }}\n"
+            "{BUILT_IN}\nfn learn(info: EdgeInfo, node: NodeInfo, output: u32, context: \
+             EdgeContext) -> EdgeInfo {{ return info; }}\n"
         );
         let err = Model::from_source(&source, "old.wesl").expect_err("must fail");
         let err = err.to_string();
         assert!(err.contains("old.wesl"), "{err}");
         assert!(
-            err.contains("`learn` is gone: return the synapse's new info from `synapse`"),
+            err.contains("`learn` is gone: return the edge's new info from `edge`"),
             "{err}"
         );
     }
@@ -252,8 +248,8 @@ mod tests {
             name: "s.wesl".into(),
             source: source.into(),
         };
-        let one = "import package::core::structs::{Neuron, NeuronContext};\nfn setupNeuron(neuron: \
-                   Neuron, context: NeuronContext) -> Neuron { return Neuron(2u, neuron.info); }";
+        let one = "import package::core::structs::{Node, NodeContext};\nfn setupNode(node: \
+                   Node, context: NodeContext) -> Node { return Node(2u, node.info); }";
         let other = one.replace("2u", "3u");
         let plain = Model::load(None).expect("built-in model");
         let with = Model::from_sources(BUILT_IN, "built-in", &[setup(one)]).expect("compiles");
@@ -266,7 +262,7 @@ mod tests {
             with.hash, plain.hash,
             "the model's own hash doesn't cover set-ups"
         );
-        let err = Model::from_sources(BUILT_IN, "built-in", &[setup("fn setupNeuron() {}")])
+        let err = Model::from_sources(BUILT_IN, "built-in", &[setup("fn setupNode() {}")])
             .expect_err("must fail");
         assert!(err.to_string().contains("s.wesl"), "{err}");
     }

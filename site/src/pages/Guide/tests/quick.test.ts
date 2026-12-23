@@ -13,7 +13,7 @@ describe('the quick start', () => {
     expect(`${PULSE}\n`).toBe(readFileSync(MODEL, 'utf8'));
   });
 
-  it('prints a pulse that goes one neuron further in every tick', () => {
+  it('prints a pulse that goes one node further in every tick', () => {
     const rows = FIRED.split('\n');
     expect(rows).toHaveLength(12);
     expect(rows[0]).toBe('1 0 0 0 0 0 0 0');

@@ -1,8 +1,8 @@
 //! The plans of the parts of a network run together: they share the budgets.
 
+use crate::domain::edge_target::ListSizes;
 use crate::domain::format::Shape;
 use crate::domain::plan::{self, Asks, Budgets, KeptLists, Plan};
-use crate::domain::synapse_target::ListSizes;
 use crate::engine::options::Options;
 use crate::engine::planning::budgets;
 use crate::engine::planning::one_file;

@@ -19,14 +19,14 @@ pub fn byte_range(
     first: u64,
     count: u64,
 ) -> Result<Range<u64>, String> {
-    // A synapse record's size follows from the file's dimensions.
+    // An edge record's size follows from the file's dimensions.
     let (records, record_bytes) = match section {
         Section::Nodes => (shape.nodes, NODE_BYTES),
         Section::Edges => (shape.nodes * shape.edges_per_node, shape.edge_bytes()),
         // One record is one node's inbox: a value for each channel.
         Section::Inboxes => (shape.nodes, u64::from(shape.channels) * INBOX_VALUE_BYTES),
         // The page doesn't show the lists yet, and no request names this section.
-        Section::Targets => return Err("the synapseTarget section isn't served".to_string()),
+        Section::Targets => return Err("the edgeTarget section isn't served".to_string()),
     };
     let max_records = MAX_BYTES_PER_REQUEST / record_bytes;
     if count > max_records {

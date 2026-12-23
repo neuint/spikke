@@ -1,5 +1,5 @@
 //! The barrier of a tick of the parts of a network: every part gets what the others sent it,
-//! the edits of its synapses and the changes of its lists, and only then does any end the tick.
+//! the edits of its edges and the changes of its lists, and only then does any end the tick.
 
 use crate::commands::ticks::part::Part;
 use crate::commands::ticks::part_tick::Results;
@@ -11,7 +11,7 @@ use crate::platform::error;
 
 /// What the barrier of a tick found.
 pub(super) struct Passed {
-    /// The edits that named a synapse that doesn't exist.
+    /// The edits that named an edge that doesn't exist.
     pub(super) dropped_edits: u64,
     /// The first part whose lists outgrew their room at this barrier, if one did.
     pub(super) outgrown: Option<Outgrown>,
@@ -19,8 +19,8 @@ pub(super) struct Passed {
 
 /// The barrier of a tick: every part has run it, and nothing of it is read before every part
 /// has what the others sent it. Delivers the signals of `results`, applies the edits to the part
-/// that stores each synapse, and makes every part's lists follow the moves of every part's
-/// synapses and take the synapses that lead into it.
+/// that stores each edge, and makes every part's lists follow the moves of every part's
+/// edges and take the edges that lead into it.
 pub(super) fn pass(
     parts: &mut [Part],
     shapes: &[Shape],
@@ -44,7 +44,7 @@ pub(super) fn pass(
         .zip(barrier.connects)
     {
         part.processor.deliver(&incoming)?;
-        // After what the synapses made of themselves, and read from the next tick on.
+        // After what the edges made of themselves, and read from the next tick on.
         if part.in_file {
             part.edges_written += barrier::apply_edits_in_file(&mut part.file, &edits)?;
         } else {
@@ -54,8 +54,8 @@ pub(super) fn pass(
                 part.processor.write_edges(&part.edges, &records)?;
             }
         }
-        // Then the lists, which every part changes for the moves of every part's synapses,
-        // and to which it adds the synapses that lead into it.
+        // Then the lists, which every part changes for the moves of every part's edges,
+        // and to which it adds the edges that lead into it.
         let moved = barrier::move_lists(
             &mut part.processor,
             &mut part.targets,

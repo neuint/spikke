@@ -3,18 +3,18 @@ import { colors } from '@ds/tokens';
 import { type FC, type PointerEvent, useEffect, useRef, useState } from 'react';
 import { MAX_GLOWS_DRAWN, PICK_RADIUS } from '../../constants';
 import { DrawingKind, drawingFor } from '../../utils/drawing';
-import { blinkEnd, glowingNeurons, runsInView } from '../../utils/glow';
-import { paintDrawing, paintGlows, paintSynapses } from '../../utils/paint';
+import { blinkEnd, glowingNodes, runsInView } from '../../utils/glow';
+import { paintDrawing, paintEdges, paintGlows } from '../../utils/paint';
 import {
   type Camera,
   canOrbit,
   initialCamera,
   MAX_ZOOM,
   MIN_ZOOM,
-  type NeuronRange,
+  type NodeRange,
   panned,
-  pickNeuron,
-  placeNeuron,
+  pickNode,
+  placeNode,
   type ScenePoint,
   zoomed,
   zoomedAt,
@@ -24,17 +24,17 @@ import type { SpaceCanvasProps } from './SpaceCanvas.props';
 
 const FULL_CIRCLE = Math.PI * 2;
 /** One list for "nothing is missing", so the drawing isn't redone for a new empty list. */
-const NO_RANGES: NeuronRange[] = [];
+const NO_RANGES: NodeRange[] = [];
 /** How long the view must stay still before the page is told what is in it. */
 const REPORT_IN_VIEW_MS = 250;
 
 /**
- * The neurons of a space: a cloud while they are too dense to tell apart, and every neuron in
+ * The nodes of a space: a cloud while they are too dense to tell apart, and every node in
  * view as a dot once zoomed in that far (see `drawingFor`). Drag orbits (in a flat space it moves the picture), Space-drag,
  * Shift-drag or a right-button drag moves the picture, the wheel zooms at the cursor, a click selects.
  * Fit shows the whole space, centred, from the starting angle again.
  * Drawn with the 2D canvas for now; the monitor proposal moves this to WebGPU with cells for
- * spaces too large to draw neuron by neuron.
+ * spaces too large to draw node by node.
  */
 export const SpaceCanvas: FC<SpaceCanvasProps> = ({
   sizes,
@@ -46,7 +46,7 @@ export const SpaceCanvas: FC<SpaceCanvasProps> = ({
   targets,
   onSelect,
   moments,
-  onNeuronsInView,
+  onNodesInView,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef<ScenePoint[]>([]);
@@ -105,27 +105,27 @@ export const SpaceCanvas: FC<SpaceCanvasProps> = ({
     return () => clearTimeout(timer);
   }, [moments]);
 
-  // The page reads the changes of only the neurons in view when the network is too large to
+  // The page reads the changes of only the nodes in view when the network is too large to
   // read whole: it is told them once the view has been still for a moment, and only when they
   // differ from what it was told last.
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || !onNeuronsInView) return;
+    if (!canvas || !onNodesInView) return;
     const timer = setTimeout(() => {
       const width = canvas.clientWidth;
       const height = canvas.clientHeight;
       const drawing = drawingFor(sizes, matrix, slice, camera, width, height);
       const runs =
-        drawing.kind === DrawingKind.Neurons
+        drawing.kind === DrawingKind.Nodes
           ? runsInView(drawing.points, { x: width / 2, y: height / 2 })
           : NO_RANGES;
       const key = runs.map(run => `${run.first}-${run.end}`).join(',');
       if (key === reportedRef.current) return;
       reportedRef.current = key;
-      onNeuronsInView(runs);
+      onNodesInView(runs);
     }, REPORT_IN_VIEW_MS);
     return () => clearTimeout(timer);
-  }, [sizes, matrix, slice, camera, onNeuronsInView]);
+  }, [sizes, matrix, slice, camera, onNodesInView]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -140,16 +140,16 @@ export const SpaceCanvas: FC<SpaceCanvasProps> = ({
     context.clearRect(0, 0, width, height);
 
     const drawing = drawingFor(sizes, matrix, slice, camera, width, height);
-    // A click picks among what is drawn: in a cloud, the neurons it is drawn with.
+    // A click picks among what is drawn: in a cloud, the nodes it is drawn with.
     sceneRef.current = drawing.points;
     paintDrawing(context, drawing, missing, outputs);
-    // The selected neuron and its targets are drawn even when they are off the slice.
-    const place = (index: number) => placeNeuron(sizes, matrix, camera, width, height, index);
+    // The selected node and its targets are drawn even when they are off the slice.
+    const place = (index: number) => placeNode(sizes, matrix, camera, width, height, index);
     if (moments) {
-      // Synapses whose info changed are cyan lines, those that moved amber ones on top.
-      paintSynapses(context, moments.synapses, colors.highlight, place, now);
-      paintSynapses(context, moments.moves, colors.warning, place, now);
-      paintGlows(context, glowingNeurons(moments, sizes, slice, now, MAX_GLOWS_DRAWN), place);
+      // Edges whose info changed are cyan lines, those that moved amber ones on top.
+      paintEdges(context, moments.edges, colors.highlight, place, now);
+      paintEdges(context, moments.moves, colors.warning, place, now);
+      paintGlows(context, glowingNodes(moments, sizes, slice, now, MAX_GLOWS_DRAWN), place);
     }
     if (selected === null) return;
 
@@ -225,7 +225,7 @@ export const SpaceCanvas: FC<SpaceCanvasProps> = ({
     if (!drag || drag.moved) return;
     const box = event.currentTarget.getBoundingClientRect();
     onSelect(
-      pickNeuron(sceneRef.current, event.clientX - box.left, event.clientY - box.top, PICK_RADIUS),
+      pickNode(sceneRef.current, event.clientX - box.left, event.clientY - box.top, PICK_RADIUS),
     );
   };
 
@@ -255,7 +255,7 @@ export const SpaceCanvas: FC<SpaceCanvasProps> = ({
       <canvas
         ref={canvasRef}
         className={styles.canvas}
-        aria-label="The neurons of the space; drag to orbit, Space-drag to move, wheel to zoom, click to select"
+        aria-label="The nodes of the space; drag to orbit, Space-drag to move, wheel to zoom, click to select"
         data-panning={spaceHeld}
         onPointerEnter={() => {
           hoveredRef.current = true;

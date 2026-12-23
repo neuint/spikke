@@ -5,9 +5,9 @@ use std::path::Path;
 
 use crate::commands::create::new_file;
 use crate::domain::edge_changes::EdgeChanges;
+use crate::domain::edge_target::EdgeTargets;
 use crate::domain::format::{Shape, Status};
 use crate::domain::plan::Plan;
-use crate::domain::synapse_target::SynapseTargets;
 use crate::engine::chunk_processor::ChunkProcessor;
 use crate::engine::graph_file::GraphFile;
 use crate::engine::sections::{self, ChunkBytes, Outcome, Transfer};
@@ -17,12 +17,12 @@ use crate::platform::progress::{Phase, Progress};
 use crate::platform::size;
 
 /// GPU and RAM tiers: fills the sections in RAM, then writes them to a new `out`, with the
-/// `synapseTarget` section `targets`.
+/// `edgeTarget` section `targets`.
 pub(super) fn create_from_ram(
     processor: &mut ChunkProcessor,
     shape: Shape,
     plan: &Plan,
-    targets: &SynapseTargets,
+    targets: &EdgeTargets,
     out: &Path,
     interrupt: &Interrupt,
 ) -> error::Result<()> {
@@ -56,13 +56,13 @@ pub(super) fn create_from_ram(
     })
 }
 
-/// File tier: creates `out` at full size, with the `synapseTarget` section `targets`, and writes
+/// File tier: creates `out` at full size, with the `edgeTarget` section `targets`, and writes
 /// each chunk as the GPU fills it.
 pub(super) fn create_in_file(
     processor: &mut ChunkProcessor,
     shape: Shape,
     plan: &Plan,
-    targets: &SynapseTargets,
+    targets: &EdgeTargets,
     out: &Path,
     interrupt: &Interrupt,
 ) -> error::Result<()> {

@@ -7,7 +7,7 @@ export { useChangedBytes } from './hooks/useChangedBytes';
 export { resetWords, selectWordView, setDisplay, setWordSection, showWord } from './store';
 export {
   describeWord,
-  neuronOf,
+  nodeOf,
   type Word,
   wordAt,
   wordCount,

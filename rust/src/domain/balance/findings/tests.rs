@@ -2,7 +2,7 @@ use super::*;
 use crate::domain::balance::testing;
 use crate::domain::balance::testing::Run;
 
-/// The sizes that even 300, 300 and 400 neurons whose ticks take 100, 200 and 100 ms.
+/// The sizes that even 300, 300 and 400 nodes whose ticks take 100, 200 and 100 ms.
 const EVEN: [u64; 3] = [353, 176, 471];
 
 #[test]
@@ -184,7 +184,7 @@ fn nothing_to_compare_is_nothing_to_say() {
     // One shard with one replica: there is nobody to be slower than or to wait for.
     let lone = Run {
         shard_of: vec![0],
-        neurons: vec![1000],
+        nodes: vec![1000],
     };
     let ticks = testing::window(100, 100, &testing::sample(200, &[200], &[200]));
     assert_eq!(findings(&ticks, &lone.place(0)), []);

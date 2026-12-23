@@ -1,5 +1,5 @@
 import { along, type Point } from '../../Guide/labs/svg';
-import type { Case, SynapsesDetail } from '../catalogue';
+import type { Case, EdgesDetail } from '../catalogue';
 import type { Phase } from './animate';
 import {
   bezier,
@@ -14,18 +14,18 @@ import {
   tickOf,
 } from './parts';
 
-// Synapses that change. A row of neurons, each with one synapse drawn as an arc to where it leads:
-// a hebb synapse gains weight when its neuron fires, a hop synapse moves, nudge neurons send edits
-// that are applied at the barrier (an edit of a synapse that doesn't exist is dropped), and a still
+// Edges that change. A row of nodes, each with one edge drawn as an arc to where it leads:
+// a hebb edge gains weight when its node fires, a hop edge moves, nudge nodes send edits
+// that are applied at the barrier (an edit of an edge that doesn't exist is dropped), and a still
 // model changes nothing. Under the row, the edge records a tick changed: only those are written.
 
 const NODES = 8;
-/** The tick in which the hop model moves neuron 0's synapse: neuron 1 reads 3 sends, neuron 2 two. */
+/** The tick in which the hop model moves node 0's edge: node 1 reads 3 sends, node 2 two. */
 const MOVE_TICK = 3;
 const ROW_Y = 120;
 const node = (index: number): Point => [110 + index * 100, ROW_Y];
 
-/** The ends and control point of a synapse's arc from `from` to `to`: above the row, below when it leads back. */
+/** The ends and control point of an edge's arc from `from` to `to`: above the row, below when it leads back. */
 function arcOf(from: number, to: number): [Point, Point, Point] {
   const [x1, y] = node(from);
   const [x2] = node(to);
@@ -39,15 +39,15 @@ function arcOf(from: number, to: number): [Point, Point, Point] {
   ];
 }
 
-export function synapsesPicture(test: Case, detail: SynapsesDetail): Drawn {
+export function edgesPicture(test: Case, detail: EdgesDetail): Drawn {
   const cycles = Math.min(3, Math.max(1, detail.ticks));
   const split = test.mode === 'shards together' || detail.space.includes('shard');
   const alone = detail.space.includes('shard');
-  const changeNote: Record<SynapsesDetail['change'], string> = {
-    none: `The ${detail.model} model changes no synapse, so no edge record is written.`,
-    'own info': `A synapse of a neuron that fires gains weight (its own info); the records it changed are marked and only they are written.`,
-    moves: `Neuron 0's synapse moves to another neuron: it sends to where it led when the tick began and leads to the new place from the next tick. Only its record is written.`,
-    'edited by neurons': `Neurons ask for edits of synapses (change); the GPU leaves them in the edit outbox and the host applies them at the barrier, by synapse, then by the neuron that asked. An edit of a synapse that does not exist is dropped and counted.`,
+  const changeNote: Record<EdgesDetail['change'], string> = {
+    none: `The ${detail.model} model changes no edge, so no edge record is written.`,
+    'own info': `An edge of a node that fires gains weight (its own info); the records it changed are marked and only they are written.`,
+    moves: `Node 0's edge moves to another node: it sends to where it led when the tick began and leads to the new place from the next tick. Only its record is written.`,
+    'edited by nodes': `Nodes ask for edits of edges (change); the GPU leaves them in the edit outbox and the host applies them at the barrier, by edge, then by the node that asked. An edit of an edge that does not exist is dropped and counted.`,
   };
   const phases: Phase[] = [
     {
@@ -57,7 +57,7 @@ export function synapsesPicture(test: Case, detail: SynapsesDetail): Drawn {
     },
     {
       label: plural(detail.ticks, 'tick'),
-      note: `${changeNote[detail.change]} ${detail.sends ? 'Signals go along the synapses.' : 'Its synapses send nothing.'}`,
+      note: `${changeNote[detail.change]} ${detail.sends ? 'Signals go along the edges.' : 'Its edges send nothing.'}`,
       seconds: 3 * cycles,
     },
     { label: 'checked', note: 'What the test asserts, in the list below.', seconds: 3.2 },
@@ -66,13 +66,13 @@ export function synapsesPicture(test: Case, detail: SynapsesDetail): Drawn {
   return {
     phases,
     height: 270,
-    label: `Synapses of the ${detail.model} model over ${detail.ticks} ticks`,
+    label: `Edges of the ${detail.model} model over ${detail.ticks} ticks`,
     draw: frame => {
       const inTicks = frame.phase === 1;
       const tick = tickOf(frame, 1, detail.ticks);
       const local = inTicks ? cycleShare(frame.share, cycles) : frame.phase > 1 ? 1 : 0;
       const applied = local >= 0.75;
-      // Where each synapse leads, and which records this tick changed.
+      // Where each edge leads, and which records this tick changed.
       const destination = (index: number) => {
         if (
           detail.change === 'moves' &&
@@ -85,14 +85,12 @@ export function synapsesPicture(test: Case, detail: SynapsesDetail): Drawn {
       };
       const firing = (index: number) =>
         detail.change === 'own info' && tick > 0 && index % 2 === tick % 2;
-      const edited = new Set<number>(
-        detail.change === 'edited by neurons' && tick > 0 ? [1, 6] : [],
-      );
+      const edited = new Set<number>(detail.change === 'edited by nodes' && tick > 0 ? [1, 6] : []);
       const changed = (index: number) => {
         if (tick === 0) return false;
         if (detail.change === 'own info') return firing(index);
         if (detail.change === 'moves') return index === 0 && tick === MOVE_TICK;
-        if (detail.change === 'edited by neurons') return !alone || index < NODES / 2;
+        if (detail.change === 'edited by nodes') return !alone || index < NODES / 2;
         return false;
       };
       const weight = (index: number) =>
@@ -154,7 +152,7 @@ export function synapsesPicture(test: Case, detail: SynapsesDetail): Drawn {
               </g>
             );
           })}
-          {detail.change === 'edited by neurons' && inTicks && local >= 0.3 && local < 0.75 && (
+          {detail.change === 'edited by nodes' && inTicks && local >= 0.3 && local < 0.75 && (
             <g>
               {[
                 { from: 0, to: 6 },
@@ -178,7 +176,7 @@ export function synapsesPicture(test: Case, detail: SynapsesDetail): Drawn {
                 point={along([node(3), [node(3)[0], ROW_Y + 60]], span(local, 0.3, 0.75))}
               />
               <text className="t-bad" x={node(3)[0] + 12} y={ROW_Y + 64}>
-                no such synapse: dropped
+                no such edge: dropped
               </text>
             </g>
           )}
@@ -202,7 +200,7 @@ export function synapsesPicture(test: Case, detail: SynapsesDetail): Drawn {
           })}
           <text className="t-soft" x={20} y={254}>
             {tick === 0
-              ? 'the edge record of each synapse: marked when a tick changed it, and only marked ones are written'
+              ? 'the record of each edge: marked when a tick changed it, and only marked ones are written'
               : `tick ${tick}: ${plural(writtenCount, 'edge record')} of these ${NODES} changed and written`}
           </text>
         </>

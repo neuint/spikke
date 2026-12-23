@@ -64,7 +64,7 @@ fn scalars_are_the_text_written() {
 
 #[test]
 fn lists_maps_and_their_lines() {
-    let text = "# a comment\nshards:\n  - neurons: 5\n  - {}\n  -\nsetup: [a.wesl, b.wesl]\n";
+    let text = "# a comment\nshards:\n  - nodes: 5\n  - {}\n  -\nsetup: [a.wesl, b.wesl]\n";
     let node = parse(text).unwrap();
     let shards = entry_of(&node, "shards");
     assert_eq!(shards.line, 2);
@@ -73,8 +73,8 @@ fn lists_maps_and_their_lines() {
     };
     assert_eq!(items.len(), 3);
     assert_eq!((items[0].line, items[1].line), (3, 4));
-    assert_eq!(text_of(&items[0], "neurons"), "5");
-    assert_eq!(entry_of(&items[0], "neurons").line, 3);
+    assert_eq!(text_of(&items[0], "nodes"), "5");
+    assert_eq!(entry_of(&items[0], "nodes").line, 3);
     assert_eq!(items[1].value, Value::Map(Vec::new()));
     // An entry with nothing after its dash is an empty text.
     assert_eq!(items[2].value, Value::Text(String::new()));
@@ -118,13 +118,13 @@ fn what_a_network_file_does_not_use_is_refused_with_its_line() {
 
 #[test]
 fn files_from_other_editors_read_the_same() {
-    let unix = parse("space: 4x4\nedges: 2\nshards:\n  - neurons: 9\n").unwrap();
+    let unix = parse("space: 4x4\nedges: 2\nshards:\n  - nodes: 9\n").unwrap();
     // Windows line endings give the same values on the same lines.
-    let windows = parse("space: 4x4\r\nedges: 2\r\nshards:\r\n  - neurons: 9\r\n").unwrap();
+    let windows = parse("space: 4x4\r\nedges: 2\r\nshards:\r\n  - nodes: 9\r\n").unwrap();
     assert_eq!(windows, unix);
     assert_eq!(text_of(&windows, "space"), "4x4");
     // A byte order mark at the start is not part of the first key.
-    let marked = parse("\u{feff}space: 4x4\nedges: 2\nshards:\n  - neurons: 9\n").unwrap();
+    let marked = parse("\u{feff}space: 4x4\nedges: 2\nshards:\n  - nodes: 9\n").unwrap();
     assert_eq!(text_of(&marked, "space"), "4x4");
     // A file without a line break at its end.
     assert_eq!(text_of(&parse("space: 4x4").unwrap(), "space"), "4x4");
@@ -137,7 +137,7 @@ fn files_from_other_editors_read_the_same() {
         );
     }
     // A tab can't indent YAML: an error with its line, not a panic.
-    let err = parse("shards:\n\t- neurons: 5\n").unwrap_err().to_string();
+    let err = parse("shards:\n\t- nodes: 5\n").unwrap_err().to_string();
     assert!(err.contains("line 2"), "{err}");
     // Bytes that aren't a value at all.
     for junk in [

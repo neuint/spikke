@@ -79,7 +79,7 @@ fn the_lists_shrink_the_budgets() {
     .unwrap_err();
     assert_eq!(
         err.to_string(),
-        "the synapseTarget section, room for it to double and what a barrier holds of it, \
+        "the edgeTarget section, room for it to double and what a barrier holds of it, \
          kept in RAM for the run, need 44016 bytes of host memory, more than the RAM budget \
          of 44015 (pass --ram-budget, or split the network into shards with --shard)"
     );
@@ -119,7 +119,7 @@ fn the_lists_shrink_the_budgets() {
     .unwrap_err();
     assert_eq!(
         err.to_string(),
-        "the synapseTarget section, room for it to double and what a barrier holds of it, \
+        "the edgeTarget section, room for it to double and what a barrier holds of it, \
          kept for the run, and one node need 44016 + 123 bytes of host memory, more than the \
          RAM budget of 44016 (pass --ram-budget)"
     );

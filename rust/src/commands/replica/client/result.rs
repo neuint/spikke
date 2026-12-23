@@ -6,9 +6,9 @@ use crate::commands::replica::client::lists;
 use crate::commands::replica::shared::Snapshot;
 use crate::commands::replica::words;
 use crate::domain::digest;
+use crate::domain::edge_target::EdgeTargets;
 use crate::domain::events;
 use crate::domain::format::{INBOX_VALUE_BYTES, NODE_BYTES};
-use crate::domain::synapse_target::SynapseTargets;
 use crate::domain::traffic::Kind;
 use crate::domain::vote::Vote;
 use crate::platform::error;
@@ -48,7 +48,7 @@ impl Client<'_> {
         from: u64,
         base: &mut Option<Base>,
         lists: Option<(hash::Hash, u64)>,
-    ) -> error::Result<Option<(Snapshot, Option<SynapseTargets>)>> {
+    ) -> error::Result<Option<(Snapshot, Option<EdgeTargets>)>> {
         let shape = self.shared.shape;
         for (peer, tick, vote) in self.held_results(from)? {
             // First the blocks that differ from a state held here, if there is one; the whole

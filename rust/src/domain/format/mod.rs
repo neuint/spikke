@@ -1,7 +1,7 @@
 //! On-disk graph file format, version 9.
 //!
 //! A file is a 360-byte header followed by the node section, the edge section and the inbox
-//! section and the `synapseTarget` section, back to back with no padding. All integers are little-endian.
+//! section and the `edgeTarget` section, back to back with no padding. All integers are little-endian.
 //!
 //! Header layout:
 //!
@@ -16,7 +16,7 @@
 //! | 36..40  | edge record size (`6 + 2·D`)              |
 //! | 40..44  | `D`: dimensions the space uses, 1 to 64   |
 //! | 44..52  | hash of the set-up files, 0 without any   |
-//! | 52..60  | length of the `synapseTarget` section     |
+//! | 52..60  | length of the `edgeTarget` section     |
 //! | 60..64  | shard index                               |
 //! | 64..68  | shard count                               |
 //! | 68..72  | channels: inbox values per node           |

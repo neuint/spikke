@@ -1,27 +1,27 @@
-// A model for tests in which next to nothing happens: new records are zero and a neuron never
-// sends. A tick only counts: byte 0 of every neuron's info goes up by one, wrapping at 256.
+// A model for tests in which next to nothing happens: new records are zero and a node never
+// sends. A tick only counts: byte 0 of every node's info goes up by one, wrapping at 256.
 
-import package::core::structs::{NeuronContext, NeuronInfo, NeuronResult, Signal, SynapseContext, SynapseInfo, SynapseInit, SynapseResult};
-import package::core::api::{getNeuronU8, setNeuronU8};
+import package::core::structs::{NodeContext, NodeInfo, NodeResult, Signal, EdgeContext, EdgeInfo, EdgeInit, EdgeResult};
+import package::core::api::{getNodeU8, setNodeU8};
 
 const CHANNELS: u32 = 1u;
 
-fn initNeuron(context: NeuronContext) -> NeuronInfo {
-    var info: NeuronInfo;
+fn initNode(context: NodeContext) -> NodeInfo {
+    var info: NodeInfo;
     return info;
 }
 
-fn initSynapse(context: SynapseContext) -> SynapseInit {
-    var made: SynapseInit;
+fn initEdge(context: EdgeContext) -> EdgeInit {
+    var made: EdgeInit;
     return made;
 }
 
-fn neuron(info: NeuronInfo, inbox: array<i32, CHANNELS>, context: NeuronContext) -> NeuronResult {
+fn node(info: NodeInfo, inbox: array<i32, CHANNELS>, context: NodeContext) -> NodeResult {
     var next = info;
-    setNeuronU8(&next, 0u, getNeuronU8(info, 0u) + 1u);
-    return NeuronResult(next, 0u);
+    setNodeU8(&next, 0u, getNodeU8(info, 0u) + 1u);
+    return NodeResult(next, 0u);
 }
 
-fn synapse(info: SynapseInfo, neuron: NeuronInfo, output: u32, context: SynapseContext) -> SynapseResult {
-    return SynapseResult(Signal(0u, 0), info, context.destination);
+fn edge(info: EdgeInfo, node: NodeInfo, output: u32, context: EdgeContext) -> EdgeResult {
+    return EdgeResult(Signal(0u, 0), info, context.destination);
 }

@@ -5,8 +5,8 @@ use std::path::PathBuf;
 
 use aws_lc_rs::digest::{Context, SHA256};
 
+use crate::domain::edge_target::EdgeTargets;
 use crate::domain::format::Shape;
-use crate::domain::synapse_target::SynapseTargets;
 use crate::engine::graph_file::{self, GraphFile, Section};
 use crate::engine::sections::{self, IO_SLICE_BYTES, Transfer};
 use crate::platform::error;
@@ -21,8 +21,8 @@ const DIGEST_LABEL: &[u8] = b"spikke network state 2";
 /// Prints the tick and the SHA-256 of the state of the network in `paths`, one file or all its
 /// parts: the space, the edges per node, the network id, the model, the tick, and then the node
 /// records, the edge records and the inboxes of the whole network in node order, and then the
-/// lists of the `synapseTarget` sections in node order: for each node the length of its list as
-/// a `u32`, then each entry's source, its index in the space as a `u64`, and its synapse index
+/// lists of the `edgeTarget` sections in node order: for each node the length of its list as
+/// a `u32`, then each entry's source, its index in the space as a `u64`, and its edge index
 /// as a `u32`. Not the bytes of the section: where a file keeps an entry depends on its shard.
 /// Parts give what the whole network in one file gives. The files are only read.
 pub fn digest(paths: &[PathBuf]) -> error::Result<()> {
@@ -108,7 +108,7 @@ fn add_records(
 }
 
 /// Adds the lists of `file` to the digest, in node order: for each node the length of its list,
-/// then the source and the synapse index of each entry. Not the bytes of the section.
+/// then the source and the edge index of each entry. Not the bytes of the section.
 fn add_lists(
     context: &mut Context,
     file: &GraphFile,
@@ -129,7 +129,7 @@ fn add_lists(
     if read == Transfer::Stopped {
         return Err("interrupted: nothing was written".into());
     }
-    let targets = SynapseTargets::from_bytes(shape, bytes)
+    let targets = EdgeTargets::from_bytes(shape, bytes)
         .map_err(|err| format!("{}: {err}", file.path().display()))?;
     for record in 0..shape.nodes {
         let entries = targets.entries(record);
@@ -143,7 +143,7 @@ fn add_lists(
         for entry in entries {
             let source = shape.dimensions.index_of(&entry.source).ok_or_else(|| {
                 format!(
-                    "{}: a synapse of the list of node {record} comes from outside the space",
+                    "{}: an edge of the list of node {record} comes from outside the space",
                     file.path().display()
                 )
             })?;

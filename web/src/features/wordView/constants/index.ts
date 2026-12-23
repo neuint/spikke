@@ -27,8 +27,8 @@ export const WORDS_POLLING_INTERVAL = 1000;
 export const CHANGE_SHOWN_MS = 2500;
 
 export const SECTION_LABELS: Record<Section, string> = {
-  [Section.Neurons]: 'Neurons',
-  [Section.Synapses]: 'Synapses',
+  [Section.Nodes]: 'Nodes',
+  [Section.Edges]: 'Edges',
   [Section.Inboxes]: 'Inboxes',
   [Section.Outputs]: 'Outputs',
 };

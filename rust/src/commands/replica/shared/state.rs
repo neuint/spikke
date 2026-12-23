@@ -18,7 +18,7 @@ pub struct Snapshot {
     pub nodes: Vec<u8>,
     pub inboxes: Vec<u8>,
     pub edges: Vec<u8>,
-    /// The `synapseTarget` section as it was when the tick started, which is as it is until the
+    /// The `edgeTarget` section as it was when the tick started, which is as it is until the
     /// barrier: the lists the tick read.
     pub targets: Vec<u8>,
     /// The digest words of the result (`ChunkProcessor::seal`): who holds a state of its own
@@ -88,7 +88,7 @@ pub struct State {
     /// Signals this replica's ticks sent to other shards, and took from them.
     pub signals_out: u64,
     pub signals_in: u64,
-    /// Edits the ticks this replica computed asked for of synapses that don't exist.
+    /// Edits the ticks this replica computed asked for of edges that don't exist.
     pub dropped_edits: u64,
     /// Results taken from other replicas in place of computing them.
     pub taken: u64,

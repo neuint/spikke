@@ -33,7 +33,7 @@ const REPLICA_KEYS: [&str; 10] = [
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct ShardEntry {
     /// The nodes it holds, when the file says.
-    pub(super) neurons: Option<u64>,
+    pub(super) nodes: Option<u64>,
     /// Its own quorum, when the file gives it one.
     pub(super) quorum: Option<u32>,
 }
@@ -174,19 +174,15 @@ pub(super) fn shards(entry: &Entry) -> error::Result<Vec<ShardEntry>> {
     }
 }
 
-/// One entry of a `shards` list: nothing (`-` or `{}`), or its `neurons`, its `quorum` or both.
+/// One entry of a `shards` list: nothing (`-` or `{}`), or its `nodes`, its `quorum` or both.
 fn shard(item: &Node) -> error::Result<ShardEntry> {
     if item.value == Value::Text(String::new()) {
         return Ok(ShardEntry::default());
     }
-    let entries = entries(item, "a shard", &["neurons", "quorum"])?;
-    let neurons = |entry| {
-        number(entry, "a number of neurons from 1", |neurons: u64| {
-            neurons > 0
-        })
-    };
+    let entries = entries(item, "a shard", &["nodes", "quorum"])?;
+    let nodes = |entry| number(entry, "a number of nodes from 1", |nodes: u64| nodes > 0);
     Ok(ShardEntry {
-        neurons: find(entries, "neurons").map(neurons).transpose()?,
+        nodes: find(entries, "nodes").map(nodes).transpose()?,
         quorum: find(entries, "quorum").map(quorum).transpose()?,
     })
 }

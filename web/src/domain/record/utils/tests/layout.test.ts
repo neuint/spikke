@@ -1,30 +1,30 @@
 import { Section } from '../../enums';
 import {
   edgeBytes,
+  edgeFileOffset,
+  edgeFrom,
   edgeToBytes,
-  neuronFileOffset,
+  nodeFileOffset,
   recordBytes,
   recordFields,
   splitRecords,
-  synapseFileOffset,
-  synapseFrom,
 } from '../layout';
 
 describe('layout', () => {
   it('knows the record sizes of domain/format/', () => {
-    expect(recordBytes(Section.Neurons, 1, 5)).toBe(17);
-    expect(recordBytes(Section.Synapses, 1, 5)).toBe(16);
+    expect(recordBytes(Section.Nodes, 1, 5)).toBe(17);
+    expect(recordBytes(Section.Edges, 1, 5)).toBe(16);
     expect(recordBytes(Section.Inboxes, 3, 5)).toBe(12);
     expect(recordBytes(Section.Outputs, 3, 5)).toBe(4);
   });
 
-  it('sizes a synapse by the dimensions of its space', () => {
+  it('sizes an edge by the dimensions of its space', () => {
     expect([1, 2, 3, 4, 5].map(edgeToBytes)).toEqual([2, 4, 6, 8, 10]);
     expect([1, 2, 3, 4, 5].map(edgeBytes)).toEqual([8, 10, 12, 14, 16]);
-    expect(recordBytes(Section.Synapses, 1, 2)).toBe(10);
-    // Only synapses depend on the dimensions.
-    expect(recordBytes(Section.Neurons, 1, 2)).toBe(17);
-    expect(recordFields(Section.Synapses, 1, 3).map(field => [field.from, field.to])).toEqual([
+    expect(recordBytes(Section.Edges, 1, 2)).toBe(10);
+    // Only edges depend on the dimensions.
+    expect(recordBytes(Section.Nodes, 1, 2)).toBe(17);
+    expect(recordFields(Section.Edges, 1, 3).map(field => [field.from, field.to])).toEqual([
       [0, 1],
       [1, 7],
       [7, 12],
@@ -46,18 +46,18 @@ describe('layout', () => {
   });
 
   it('finds records in a file', () => {
-    expect(neuronFileOffset(0)).toBe(360);
-    expect(neuronFileOffset(5)).toBe(360 + 85);
-    expect(synapseFileOffset(1001, 0, 3)).toBe(360 + 1001 * 17);
-    expect(synapseFileOffset(1001, 2, 3)).toBe(360 + 1001 * 17 + 24);
-    expect(synapseFileOffset(1001, 2, 5)).toBe(360 + 1001 * 17 + 32);
+    expect(nodeFileOffset(0)).toBe(360);
+    expect(nodeFileOffset(5)).toBe(360 + 85);
+    expect(edgeFileOffset(1001, 0, 3)).toBe(360 + 1001 * 17);
+    expect(edgeFileOffset(1001, 2, 3)).toBe(360 + 1001 * 17 + 24);
+    expect(edgeFileOffset(1001, 2, 5)).toBe(360 + 1001 * 17 + 32);
   });
 
-  it('derives "from" from the synapse index', () => {
-    expect(synapseFrom(0, 3)).toBe(0);
-    expect(synapseFrom(2, 3)).toBe(0);
-    expect(synapseFrom(3, 3)).toBe(1);
-    expect(synapseFrom(17, 3)).toBe(5);
+  it('derives "from" from the edge index', () => {
+    expect(edgeFrom(0, 3)).toBe(0);
+    expect(edgeFrom(2, 3)).toBe(0);
+    expect(edgeFrom(3, 3)).toBe(1);
+    expect(edgeFrom(17, 3)).toBe(5);
   });
 
   it('splits nothing when records have no size', () => {

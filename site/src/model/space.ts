@@ -3,12 +3,12 @@
 
 export const NODE_BYTES = 17n;
 export const HEADER_BYTES = 360n;
-/** One inbox value, an i32: a neuron has one for each channel of the model. */
+/** One inbox value, an i32: a node has one for each channel of the model. */
 export const INBOX_VALUE_BYTES = 4n;
 export const MAX_DIMENSION_SIZE = 65536;
 /**
  * The sizes a header has room for. Not a limit of its own: a network has fewer than 2^64
- * neurons, so at most 63 of its dimensions can have 2 points or more.
+ * nodes, so at most 63 of its dimensions can have 2 points or more.
  */
 export const MAX_DIMENSIONS = 64;
 
@@ -17,13 +17,13 @@ export type Space = {
   used: number;
   /** The sizes of the dimensions in use, dimension 0 first. */
   sizes: number[];
-  /** Neurons in the space. */
+  /** Nodes in the space. */
   total: bigint;
-  /** Bytes of a synapse record in this space. */
+  /** Bytes of an edge record in this space. */
   edge: bigint;
 };
 
-/** A synapse record: version byte, a u16 of its target for each dimension in use, 5 info bytes. */
+/** An edge record: version byte, a u16 of its target for each dimension in use, 5 info bytes. */
 export function edgeBytes(used: number): bigint {
   return BigInt(6 + 2 * used);
 }
@@ -61,7 +61,7 @@ export function parseSpace(text: string): Space {
   return { used, sizes, total, edge: edgeBytes(used) };
 }
 
-/** Position of neuron `index`: its digits in mixed radix, dimension 0 the least significant. */
+/** Position of node `index`: its digits in mixed radix, dimension 0 the least significant. */
 export function positionOf(sizes: number[], index: bigint | number): number[] {
   let rest = BigInt(index);
   return sizes.map(size => {
@@ -71,13 +71,13 @@ export function positionOf(sizes: number[], index: bigint | number): number[] {
   });
 }
 
-/** The neurons shard `k` of `n` holds, out of `total`: `[first, end)`. */
+/** The nodes shard `k` of `n` holds, out of `total`: `[first, end)`. */
 export function shardRange(total: bigint, k: number, n: number): [bigint, bigint] {
   return [(total * BigInt(k)) / BigInt(n), (total * BigInt(k + 1)) / BigInt(n)];
 }
 
 /**
- * The neurons of every shard as a network file's `shards` gives them, out of `total`: a size
+ * The nodes of every shard as a network file's `shards` gives them, out of `total`: a size
  * for each, or `null` for a shard that shares what the others leave (equally, in their order,
  * by the rule of `shardRange`). Throws spikke's refusal of sizes no space can hold
  * (`ranges` in `rust/src/domain/manifest/shards.rs`).
@@ -86,22 +86,22 @@ export function shardRanges(total: bigint, sizes: (bigint | null)[]): [bigint, b
   if (sizes.length === 0) throw new Error('a network has at least one shard');
   const empty = sizes.indexOf(0n);
   if (empty >= 0) {
-    throw new Error(`shard ${empty} would hold no neurons: every shard holds at least 1`);
+    throw new Error(`shard ${empty} would hold no nodes: every shard holds at least 1`);
   }
   const given = sizes.reduce<bigint>((sum, size) => sum + (size ?? 0n), 0n);
   if (given > total) {
-    throw new Error(`the shards hold ${given} neurons and the space has ${total}`);
+    throw new Error(`the shards hold ${given} nodes and the space has ${total}`);
   }
   const rest = total - given;
   const open = sizes.filter(size => size === null).length;
   if (open === 0 && rest !== 0n) {
     throw new Error(
-      `the shards hold ${given} neurons and the space has ${total}: they must add up to it (a shard without \`neurons\` takes what is left)`,
+      `the shards hold ${given} nodes and the space has ${total}: they must add up to it (a shard without \`nodes\` takes what is left)`,
     );
   }
   if (rest < BigInt(open)) {
     throw new Error(
-      `${rest} neurons are left for ${open} shard(s) without \`neurons\`: every shard holds at least 1`,
+      `${rest} nodes are left for ${open} shard(s) without \`nodes\`: every shard holds at least 1`,
     );
   }
   let start = 0n;

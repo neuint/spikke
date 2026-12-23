@@ -29,7 +29,7 @@ export type Picture =
   | 'monitor'
   | 'refusal'
   | 'model'
-  | 'synapses'
+  | 'edges'
   | 'records'
   | 'targets';
 
@@ -163,15 +163,15 @@ export interface ModelDetail {
   channels: number;
 }
 
-/** Synapses that change, by themselves or by the neurons' edits. */
-export interface SynapsesDetail {
-  kind: 'synapses';
+/** Edges that change, by themselves or by the nodes' edits. */
+export interface EdgesDetail {
+  kind: 'edges';
   model: string;
   space: string;
   edges: number;
   ticks: number;
-  change: 'none' | 'own info' | 'moves' | 'edited by neurons';
-  /** Whether the synapses send signals (the still and nudge models send nothing). */
+  change: 'none' | 'own info' | 'moves' | 'edited by nodes';
+  /** Whether the edges send signals (the still and nudge models send nothing). */
   sends: boolean;
 }
 
@@ -183,8 +183,8 @@ export interface RecordsDetail {
   focus: string;
 }
 
-/** The lists of the synapses that lead to each neuron (synapseTarget), and what a test does to
- * them: create builds them, a tick reads them, synapses move or are added (connect), the lists
+/** The lists of the edges that lead to each node (edgeTarget), and what a test does to
+ * them: create builds them, a tick reads them, edges move or are added (connect), the lists
  * compact, outgrow the room a run keeps for them in RAM or on the GPU, or are held a chunk's view
  * at a time on the GPU. */
 export interface TargetsDetail {
@@ -215,7 +215,7 @@ export type PictureDetail =
   | MonitorDetail
   | RefusalDetail
   | ModelDetail
-  | SynapsesDetail
+  | EdgesDetail
   | RecordsDetail
   | TargetsDetail;
 
@@ -285,7 +285,7 @@ export const CATALOGUE: Case[] = [
     detail: { kind: 'records', space: '2x3x5x7x11', edges: 2, focus: 'header' },
   },
   {
-    name: 'create_lists_every_synapse_at_its_target_in_every_tier',
+    name: 'create_lists_every_edge_at_its_target_in_every_tier',
     group: 'Creating',
     mode: 'create',
     tiers: ALL,
@@ -294,8 +294,8 @@ export const CATALOGUE: Case[] = [
       'Creates a 7x11x13 space (1001 nodes) with 3 edges per node, wired at random by the built-in model, as network 5 in each tier (ram with --gpu-budget 6060; file with that and --ram-budget 16K).',
     checks: [
       'Each run prints "done:" and its tier line.',
-      'Following the links of the synapseTarget section gives, for every node, the synapses that lead to it, by source and then by index: the edge records grouped by destination.',
-      'Some node has several synapses and some none, and the section is the free pointer, a head per node and an 18-byte entry for each of the 3003 synapses.',
+      'Following the links of the edgeTarget section gives, for every node, the edges that lead to it, by source and then by index: the edge records grouped by destination.',
+      'Some node has several edges and some none, and the section is the free pointer, a head per node and an 18-byte entry for each of the 3003 edges.',
       'The gpu, ram and file files are byte for byte the same.',
     ],
     picture: 'targets',
@@ -318,8 +318,8 @@ export const CATALOGUE: Case[] = [
       'Creates a space of 64 nodes in one dimension with 3 edges per node, wired at random by the built-in model, as network 5 in each tier (ram with --gpu-budget 300; file with that and --ram-budget 1K): an entry of the lists takes 14 bytes, so most entries and links start inside a word, and the lists are built in chunks of a few nodes.',
     checks: [
       'Each run prints "done:" and its tier line.',
-      'Following the links of the synapseTarget section gives, for every node, the synapses that lead to it, by source and then by index: the edge records grouped by destination.',
-      'Some node has several synapses and some none, and the section is the free pointer, a head per node and a 14-byte entry for each of the 192 synapses.',
+      'Following the links of the edgeTarget section gives, for every node, the edges that lead to it, by source and then by index: the edge records grouped by destination.',
+      'Some node has several edges and some none, and the section is the free pointer, a head per node and a 14-byte entry for each of the 192 edges.',
       'The gpu, ram and file files are byte for byte the same.',
     ],
     picture: 'targets',
@@ -343,7 +343,7 @@ export const CATALOGUE: Case[] = [
     checks: [
       'Each creation prints "done:" and its tier line.',
       "The lists of the three parts, one after the other, are the whole file's, and are the edge records of the parts grouped by destination.",
-      'Every part lists synapses of other parts that lead into it.',
+      'Every part lists edges of other parts that lead into it.',
       '`spikke digest` of the three parts equals that of the whole file, and a copy of the whole file whose first entries of two lists trade sources gives another digest.',
     ],
     picture: 'targets',
@@ -446,8 +446,8 @@ export const CATALOGUE: Case[] = [
       'Creates a space of one node ("1") with 1 edge (network 1) and runs 2 ticks of the still model, three times with the budgets of each of the gpu, ram and file tiers. A network that is one chunk is never streamed, so every run is in the gpu tier. Then runs it with a RAM budget one byte below what the node needs.',
     checks: [
       'Creating prints "1 nodes (1 space) × 1 edges per node" and the run prints "now at tick 2"; both print "tier: gpu" with every set of budgets.',
-      'The file counts 2 ticks and is zero elsewhere (the synapse leads to the node itself), and the three files are the same bytes.',
-      'A RAM budget of 134 bytes (twice the 30 bytes of its synapseTarget section, and 3 · 25 - 1) is refused with "the synapseTarget section and room for it to double, kept whole for the run, and one node need 60 + 75 bytes of host memory, more than the RAM budget of 134", and the file is unchanged.',
+      'The file counts 2 ticks and is zero elsewhere (the edge leads to the node itself), and the three files are the same bytes.',
+      'A RAM budget of 134 bytes (twice the 30 bytes of its edgeTarget section, and 3 · 25 - 1) is refused with "the edgeTarget section and room for it to double, kept whole for the run, and one node need 60 + 75 bytes of host memory, more than the RAM budget of 134", and the file is unchanged.',
     ],
     picture: 'tiers',
     detail: { kind: 'tiers', space: '1', edges: 1, ticks: 2 },
@@ -459,11 +459,11 @@ export const CATALOGUE: Case[] = [
     tiers: ALL,
     voting: false,
     scenario:
-      "Creates a 7x11x13 graph with 3 edges per node (the still model, whose synapses all lead to node 0: node 0's list holds all 3003, and every chunk's view of the lists holds it). A run keeps its 62070-byte synapseTarget section whole in RAM with room for it to double, and on the GPU the view of the chunk it runs, doubled. Runs a tick in place with the budgets of each tier given as they are, each with those added for this file's lists (the GPU budget: twice the largest view of 60 consecutive neurons' lists; the RAM budget: twice the section, twice again on shared memory). Then runs it with --gpu-budget 6060 alone, and with the ram tier's GPU budget and --ram-budget 16K. Then creates its three shards and runs them together with a RAM budget one byte below their sections' reserves together, and with a GPU budget of 3 · 6060 bytes and the doubled views of each part's chunks of 60. (Every other test gives budgets for the chunks, and SPIKKE_TEST_CHUNK_BUDGETS makes the run add what it keeps for the lists.)",
+      "Creates a 7x11x13 graph with 3 edges per node (the still model, whose edges all lead to node 0: node 0's list holds all 3003, and every chunk's view of the lists holds it). A run keeps its 62070-byte edgeTarget section whole in RAM with room for it to double, and on the GPU the view of the chunk it runs, doubled. Runs a tick in place with the budgets of each tier given as they are, each with those added for this file's lists (the GPU budget: twice the largest view of 60 consecutive nodes' lists; the RAM budget: twice the section, twice again on shared memory). Then runs it with --gpu-budget 6060 alone, and with the ram tier's GPU budget and --ram-budget 16K. Then creates its three shards and runs them together with a RAM budget one byte below their sections' reserves together, and with a GPU budget of 3 · 6060 bytes and the doubled views of each part's chunks of 60. (Every other test gives budgets for the chunks, and SPIKKE_TEST_CHUNK_BUDGETS makes the run add what it keeps for the lists.)",
     checks: [
       'With the lists\' reserves added each run overwrites the file and prints its tier line, in 17 chunks in the ram and file tiers, and a "lists: the GPU holds a chunk\'s" line.',
       '--gpu-budget 6060 alone is refused with "the incoming lists of one node and room for them to double, on the GPU with its chunk, and one node need 108140 + 101 bytes, more than the GPU budget of 6060 (pass --gpu-budget)"; --ram-budget 16K with "kept whole in RAM for the run, need 124140 bytes of host memory, more than the RAM budget of 16384"; the file is unchanged.',
-      'The parts below their reserves are refused with "the synapseTarget sections of the parts and room for them to double, kept whole in RAM for the run, need …", and are unchanged.',
+      'The parts below their reserves are refused with "the edgeTarget sections of the parts and room for them to double, kept whole in RAM for the run, need …", and are unchanged.',
       'With the ram tier\'s GPU budget and their views each part is in the ram tier, "3 parts overwritten", and each counts one tick.',
     ],
     picture: 'tiers',
@@ -476,10 +476,10 @@ export const CATALOGUE: Case[] = [
     tiers: ALL,
     voting: false,
     scenario:
-      "Creates a 7x11x13 graph with 3 edges per node (network 1f) with the incoming model, whose synapses lead anywhere (lists of uneven lengths) and whose neurons walk their lists in every tick, and runs 3 ticks of a copy in each tier, the budgets given as they are: gpu with the defaults; ram with --gpu-budget 16K, less than the 62070-byte synapseTarget section doubled, which a run had to hold on the GPU before; file with that and --ram-budget 16K plus the section's reserve in RAM.",
+      "Creates a 7x11x13 graph with 3 edges per node (network 1f) with the incoming model, whose edges lead anywhere (lists of uneven lengths) and whose nodes walk their lists in every tick, and runs 3 ticks of a copy in each tier, the budgets given as they are: gpu with the defaults; ram with --gpu-budget 16K, less than the 62070-byte edgeTarget section doubled, which a run had to hold on the GPU before; file with that and --ram-budget 16K plus the section's reserve in RAM.",
     checks: [
       'Each run prints "3 ticks, now at tick 3" and "tier: X (" for its tier.',
-      "The lists are of uneven lengths (some longer than 3, some empty), and word 0 of every neuron is the length of its list: each read its whole list from its chunk's view.",
+      "The lists are of uneven lengths (some longer than 3, some empty), and word 0 of every node is the length of its list: each read its whole list from its chunk's view.",
       'The ram and file files equal the gpu file.',
     ],
     picture: 'targets',
@@ -499,7 +499,7 @@ export const CATALOGUE: Case[] = [
     tiers: ALL,
     voting: false,
     scenario:
-      'Creates a hebb network (7x11x13, 3 edges per node, synapses change every tick) and, in each tier, runs 5 ticks in one run on one copy and 2 then 3 ticks on another.',
+      'Creates a hebb network (7x11x13, 3 edges per node, edges change every tick) and, in each tier, runs 5 ticks in one run on one copy and 2 then 3 ticks on another.',
     checks: [
       'Each run prints "now at tick 2", "now at tick 5" and its tier line.',
       'The header holds 5 ticks.',
@@ -556,12 +556,12 @@ export const CATALOGUE: Case[] = [
     tiers: ['gpu'],
     voting: false,
     scenario:
-      "Does what the guide's quick start says: creates a line of 8 neurons with 1 edge per node with the pulse model (every neuron leads to the next one, and the first starts with a charge) in the default plan, runs 12 ticks with --record-outputs and then 4 more; then creates the same network from a network file that lists no replicas (space, edges and model) and runs 12 ticks of it with --record-outputs.",
+      "Does what the guide's quick start says: creates a line of 8 nodes with 1 edge per node with the pulse model (every node leads to the next one, and the first starts with a charge) in the default plan, runs 12 ticks with --record-outputs and then 4 more; then creates the same network from a network file that lists no replicas (space, edges and model) and runs 12 ticks of it with --record-outputs.",
     checks: [
       'Creating prints "all 8 nodes created" and the runs "now at tick 12" and "now at tick 16"; creating the first file and running it print "tier: gpu".',
-      'The recording of the 12 ticks holds 1 for neuron (t - 1) mod 8 in tick t and 0 for every other neuron: the pulse goes one neuron further in every tick.',
+      'The recording of the 12 ticks holds 1 for node (t - 1) mod 8 in tick t and 0 for every other node: the pulse goes one node further in every tick.',
       'The recording of the 4 ticks more holds ticks 13 to 16 of the same pulse: the file is the whole state of the network.',
-      'After 16 ticks every neuron holds no charge and has counted 2 firings, and the inbox holds 1 for neuron 0 and 0 for the others.',
+      'After 16 ticks every node holds no charge and has counted 2 firings, and the inbox holds 1 for node 0 and 0 for the others.',
       'The run of the network file records the same 12 frames.',
     ],
     picture: 'model',
@@ -582,11 +582,11 @@ export const CATALOGUE: Case[] = [
     tiers: ALL,
     voting: false,
     scenario:
-      'Creates a 7x11x13 graph with 3 edges per node (network 1e) with the incoming model, whose synapses lead to neurons picked at random and never move, in each tier, and runs one tick in place: every neuron walks the list of the synapses that lead to it (firstIncoming, incomingSource, nextIncoming).',
+      'Creates a 7x11x13 graph with 3 edges per node (network 1e) with the incoming model, whose edges lead to nodes picked at random and never move, in each tier, and runs one tick in place: every node walks the list of the edges that lead to it (firstIncoming, incomingSource, nextIncoming).',
     checks: [
       'Each run prints the overwrite warning and its tier line.',
-      'The lists are the edge records grouped by destination, some with several synapses and some with none, and the synapseTarget section is byte for byte the one create wrote.',
-      "Word 0 of every neuron's info is the length of its list, and word 1 the sum of its sources' coordinate 0.",
+      'The lists are the edge records grouped by destination, some with several edges and some with none, and the edgeTarget section is byte for byte the one create wrote.',
+      "Word 0 of every node's info is the length of its list, and word 1 the sum of its sources' coordinate 0.",
       'The ram and file files equal the gpu file.',
     ],
     picture: 'targets',
@@ -610,9 +610,9 @@ export const CATALOGUE: Case[] = [
     checks: [
       'Each creation prints "set-up: " and its tier line; the ram and file files equal the gpu file, new and after the ticks.',
       'The header keeps a non-zero set-up hash.',
-      "Node n has the version 10, 20 or 30 by n mod 7 mod 3, a 7 in info byte 8 and the version divided by 10 in byte 9; synapse i has version i + 2 and the neuron's version in its info.",
-      'After 4 ticks info bytes 0..4 of node n hold 3 times the sum, for i in 0..3, of the version of node n - i - 1 times (i + 3) (what the three synapses before it sent, read in ticks 2 to 4); byte 4 holds its version and byte 5 the 4 ticks.',
-      'The ticks change no synapse and no version byte.',
+      "Node n has the version 10, 20 or 30 by n mod 7 mod 3, a 7 in info byte 8 and the version divided by 10 in byte 9; edge i has version i + 2 and the node's version in its info.",
+      'After 4 ticks info bytes 0..4 of node n hold 3 times the sum, for i in 0..3, of the version of node n - i - 1 times (i + 3) (what the three edges before it sent, read in ticks 2 to 4); byte 4 holds its version and byte 5 the 4 ticks.',
+      'The ticks change no edge and no version byte.',
     ],
     picture: 'model',
     detail: {
@@ -661,7 +661,7 @@ export const CATALOGUE: Case[] = [
     checks: [
       'Creating prints "model: built-in" and each run prints its tier line and "now at tick 20".',
       'The ram and file files equal the gpu file.',
-      'Some neuron fired: the inboxes are not all 0.',
+      'Some node fired: the inboxes are not all 0.',
       'A network created with the default id is wired differently.',
     ],
     picture: 'model',
@@ -711,8 +711,8 @@ export const CATALOGUE: Case[] = [
       'Creates a 4x3 space (12 nodes) and a 4x3x2 space (24 nodes) with 1 edge per node and a model written for three dimensions, in each tier (ram with --gpu-budget 100; file with that and --ram-budget 300). The model reads dimensions through getCoordinate and sends each edge one step along dimension 2.',
     checks: [
       'Each run prints "done:" and its tier line.',
-      'Neuron n holds n mod 4 + 100 · (n div 12), so a dimension the space lacks reads as 0.',
-      'Neuron 5 leads to (1, 1) in the 4x3 space and (1, 1, 1) in the 4x3x2 space.',
+      'Node n holds n mod 4 + 100 · (n div 12), so a dimension the space lacks reads as 0.',
+      'Node 5 leads to (1, 1) in the 4x3 space and (1, 1, 1) in the 4x3x2 space.',
       'A copy of the model that indexes context.position[2] directly is refused with "Accessing index 2 is out of", and no file is created.',
     ],
     picture: 'model',
@@ -727,15 +727,15 @@ export const CATALOGUE: Case[] = [
     },
   },
   {
-    name: 'replicas_vote_on_synapses_that_change_themselves',
-    group: 'Synapse changes',
+    name: 'replicas_vote_on_edges_that_change_themselves',
+    group: 'Edge changes',
     mode: 'replicas',
     tiers: ALL,
     voting: true,
     scenario:
-      "Runs 0a, 1a and 2a of a hebb network (7x11x13, 3 edges per node: its synapses change their own info every tick; shard 0 has replicas 0a and 0b) for 30 ticks, 100 ms a tick. 0b's file lost everything after its header; once synced it joins late and takes results, synapses with them, until it has caught up. All run in the same tier, in each tier in turn.",
+      "Runs 0a, 1a and 2a of a hebb network (7x11x13, 3 edges per node: its edges change their own info every tick; shard 0 has replicas 0a and 0b) for 30 ticks, 100 ms a tick. 0b's file lost everything after its header; once synced it joins late and takes results, edges with them, until it has caught up. All run in the same tier, in each tier in turn.",
     checks: [
-      '`spikke sync` prints "as 1 replica(s) of its shard voted" and brings 0b to a tick between 1 and 29, synapses included.',
+      '`spikke sync` prints "as 1 replica(s) of its shard voted" and brings 0b to a tick between 1 and 29, edges included.',
       'Every replica prints "now at tick 30" and its tier line.',
       'The files equal the whole network after 30 ticks.',
     ],
@@ -754,16 +754,16 @@ export const CATALOGUE: Case[] = [
   },
   {
     name: 'replicas_of_a_model_that_edits_agree',
-    group: 'Synapse changes',
+    group: 'Edge changes',
     mode: 'replicas',
     tiers: ALL,
     voting: true,
     scenario:
-      "Runs a nudge network (7x11x13, 3 edges per node, neurons that edit synapses of other shards) as 0a, 1a and 2a for 40 ticks, 100 ms a tick, checkpoint every 5 and shards 0 and 1 of two replicas each, all in the same tier, in each tier in turn (the file tier's RAM budget is 48K: a tick's 333 × 2 edits of 48 bytes are held whole). 0b's file lost everything after its header: `spikke sync` brings it back. When the others are 10 ticks further, 0b is started in the file tier (--gpu-budget 6060 --ram-budget 48K) in every run, and 1b in the run's tier.",
+      "Runs a nudge network (7x11x13, 3 edges per node, nodes that edit edges of other shards) as 0a, 1a and 2a for 40 ticks, 100 ms a tick, checkpoint every 5 and shards 0 and 1 of two replicas each, all in the same tier, in each tier in turn (the file tier's RAM budget is 48K: a tick's 333 × 2 edits of 48 bytes are held whole). 0b's file lost everything after its header: `spikke sync` brings it back. When the others are 10 ticks further, 0b is started in the file tier (--gpu-budget 6060 --ram-budget 48K) in every run, and 1b in the run's tier.",
     checks: [
       '`spikke sync` prints "as 1 replica(s) of its shard voted" and the synced shard 0 equals shard 0 of the whole network run to that tick (the edits of the tick it took applied).',
       'Every replica prints "now at tick 40"; 0b prints "tier: file", and 0a, 1a, 2a and 1b the tier of the run.',
-      '0a prints "edits to synapses that don\'t exist" (neuron 3 names a synapse that does not exist).',
+      '0a prints "edits to edges that don\'t exist" (node 3 names an edge that does not exist).',
       'Both late replicas took results, edits included, since the log does not reach back.',
       'The files equal the whole network after 40 ticks.',
     ],
@@ -782,12 +782,12 @@ export const CATALOGUE: Case[] = [
   },
   {
     name: 'a_replica_that_was_away_applies_the_edits_from_the_log',
-    group: 'Synapse changes',
+    group: 'Edge changes',
     mode: 'replicas',
     tiers: ALL,
     voting: true,
     scenario:
-      "The run of `a_replica_that_was_away_computes_the_ticks_it_missed_from_the_log` (log 1000, checkpoint 5, 30 ticks, 0b started after tick 5) with the nudge model, whose neurons edit synapses of other shards, all replicas in the same tier, in each tier in turn (the file tier's RAM budget is 48K, room for a tick's edits).",
+      "The run of `a_replica_that_was_away_computes_the_ticks_it_missed_from_the_log` (log 1000, checkpoint 5, 30 ticks, 0b started after tick 5) with the nudge model, whose nodes edit edges of other shards, all replicas in the same tier, in each tier in turn (the file tier's RAM budget is 48K, room for a tick's edits).",
     checks: [
       'Every replica prints "now at tick 30" and its tier line.',
       '0b computed at least 3 ticks from the log, the edits of those ticks coming from the logged batches.',
@@ -808,15 +808,15 @@ export const CATALOGUE: Case[] = [
   },
   {
     name: 'replicas_of_a_model_that_moves_and_connects_agree',
-    group: 'Synapse changes',
+    group: 'Edge changes',
     mode: 'replicas',
     tiers: ALL,
     voting: true,
     scenario:
-      "Runs replicas 0a, 0b, 1a and 2a of a 7x11x13 network with 3 edges per node (shard 0 quorum 2: both of its replicas must vote for the same lists), all in the same tier, in each tier in turn: of the nudge_move model for 6 ticks (its neurons move synapses of other shards in tick 0: the changes of destination go to every shard in the batches) and of the grow model for 3 ticks (every neuron adds a synapse in every tick: each goes to the shard of its target; 3 ticks stay inside the room). The file tier's RAM budget is 48K for nudge_move and 36K for grow, room for a tick's edits or synapses to add.",
+      "Runs replicas 0a, 0b, 1a and 2a of a 7x11x13 network with 3 edges per node (shard 0 quorum 2: both of its replicas must vote for the same lists), all in the same tier, in each tier in turn: of the nudge_move model for 6 ticks (its nodes move edges of other shards in tick 0: the changes of destination go to every shard in the batches) and of the grow model for 3 ticks (every node adds an edge in every tick: each goes to the shard of its target; 3 ticks stay inside the room). The file tier's RAM budget is 48K for nudge_move and 36K for grow, room for a tick's edits or edges to add.",
     checks: [
       'Every replica prints "now at tick 6" (nudge_move) or "now at tick 3" (grow) and its tier line.',
-      "The files equal the whole network's: records, inboxes and lists, the lists being the synapses by destination plus those added, with holes of zeros.",
+      "The files equal the whole network's: records, inboxes and lists, the lists being the edges by destination plus those added, with holes of zeros.",
     ],
     picture: 'votes',
     detail: {
@@ -833,7 +833,7 @@ export const CATALOGUE: Case[] = [
   },
   {
     name: 'a_replica_with_a_fault_in_its_lists_takes_the_committed_ones',
-    group: 'Synapse changes',
+    group: 'Edge changes',
     mode: 'replicas',
     tiers: ALL,
     voting: true,
@@ -867,14 +867,14 @@ export const CATALOGUE: Case[] = [
   },
   {
     name: 'a_replica_that_was_away_rebuilds_the_lists_from_the_log',
-    group: 'Synapse changes',
+    group: 'Edge changes',
     mode: 'replicas',
     tiers: ALL,
     voting: true,
     scenario:
-      "The run of `a_replica_that_was_away_computes_the_ticks_it_missed_from_the_log` (log 1000, checkpoint 5, 30 ticks, 0b started after tick 5) with the nudge_move model, whose neurons move synapses of other shards in tick 0, into shard 0's lists too; all replicas in the same tier, in each tier in turn (the file tier's RAM budget is 48K).",
+      "The run of `a_replica_that_was_away_computes_the_ticks_it_missed_from_the_log` (log 1000, checkpoint 5, 30 ticks, 0b started after tick 5) with the nudge_move model, whose nodes move edges of other shards in tick 0, into shard 0's lists too; all replicas in the same tier, in each tier in turn (the file tier's RAM budget is 48K).",
     checks: [
-      "When 0b starts, 0a's lists at its checkpoint differ from 0b's: tick 0 moved synapses into or out of shard 0's lists.",
+      "When 0b starts, 0a's lists at its checkpoint differ from 0b's: tick 0 moved edges into or out of shard 0's lists.",
       'Every replica prints "now at tick 30" and its tier line.',
       '0b warns "behind the others: computing the ticks from 0 from the log": tick 0 came from the log, not from a result taken (one that falls behind again later may take one), and so did at least the 5 ticks the others had completed when it started, its lists following the changes of destination of the logged batches.',
       'The files equal the whole network after 30 ticks, lists too.',
@@ -894,14 +894,14 @@ export const CATALOGUE: Case[] = [
   },
   {
     name: 'sync_brings_the_lists_with_the_rest',
-    group: 'Synapse changes',
+    group: 'Edge changes',
     mode: 'replicas',
     tiers: ALL,
     voting: true,
     scenario:
-      "Runs 0a, 1a and 2a of a nudge_move network (7x11x13, 3 edges per node: its neurons move synapses of other shards in tick 0; shard 0 has replicas 0a and 0b; checkpoint 1) for 30 ticks, 100 ms a tick, all in the same tier, in each tier in turn (the file tier's RAM budget is 48K). Everything after the header of 0b's file is lost, its lists too; once 1a's file shows a tick, `spikke sync` brings it back, then 0b joins the run under way. No replica, nor sync, gives up on the others for two minutes (SPIKKE_TEST_GIVE_UP_MS), so a slow start doesn't end the run.",
+      "Runs 0a, 1a and 2a of a nudge_move network (7x11x13, 3 edges per node: its nodes move edges of other shards in tick 0; shard 0 has replicas 0a and 0b; checkpoint 1) for 30 ticks, 100 ms a tick, all in the same tier, in each tier in turn (the file tier's RAM budget is 48K). Everything after the header of 0b's file is lost, its lists too; once 1a's file shows a tick, `spikke sync` brings it back, then 0b joins the run under way. No replica, nor sync, gives up on the others for two minutes (SPIKKE_TEST_GIVE_UP_MS), so a slow start doesn't end the run.",
     checks: [
-      '`spikke sync` prints "as 1 replica(s) of its shard voted", says its synapseTarget section is damaged and "they are taken whole", and brings 0b to a tick between 1 and 29 with the status complete.',
+      '`spikke sync` prints "as 1 replica(s) of its shard voted", says its edgeTarget section is damaged and "they are taken whole", and brings 0b to a tick between 1 and 29 with the status complete.',
       "The synced file's lists are the whole network's of nodes 0..333 at that tick, with holes of zeros, and its records the whole network's.",
       'Every replica prints "now at tick 30" and its tier line; 0b prints "joining a run that is under way, until tick 30".',
       'The files equal the whole network after 30 ticks, lists too.',
@@ -921,16 +921,16 @@ export const CATALOGUE: Case[] = [
   },
   {
     name: 'replicas_compact_the_lists_the_same_way',
-    group: 'Synapse changes',
+    group: 'Edge changes',
     mode: 'replicas',
     tiers: ALL,
     voting: true,
     scenario:
-      "Runs replicas of a 7x11x13 drift network (3 edges per node: every synapse moves in every tick, so every file's lists compact at every even tick; shard 0 quorum 2, log 1000, checkpoint 1) for 14 ticks, all in the same tier, in each tier in turn. Shard 0 has 0a, 0b and 0c: 0a and 0b wait 300 ms a tick, and 0c flips one bit of the source of an entry of its lists at the start of tick 2 (SPIKKE_TEST_REPLICA_TARGET_FAULT_AT_TICK), so it is outvoted and takes the committed lists whole, then compacts them at the barriers that follow. Shard 1 has 1a and 1b: 1b starts once 1a's file is past tick 4 and computes the ticks it missed from the log, compacting ticks among them.",
+      "Runs replicas of a 7x11x13 drift network (3 edges per node: every edge moves in every tick, so every file's lists compact at every even tick; shard 0 quorum 2, log 1000, checkpoint 1) for 14 ticks, all in the same tier, in each tier in turn. Shard 0 has 0a, 0b and 0c: 0a and 0b wait 300 ms a tick, and 0c flips one bit of the source of an entry of its lists at the start of tick 2 (SPIKKE_TEST_REPLICA_TARGET_FAULT_AT_TICK), so it is outvoted and takes the committed lists whole, then compacts them at the barriers that follow. Shard 1 has 1a and 1b: 1b starts once 1a's file is past tick 4 and computes the ticks it missed from the log, compacting ticks among them.",
     checks: [
       'Every replica prints "now at tick 14" and its tier line.',
       '0c is told "result of tick 3 is not the committed one" and took a result; 1b prints "joining a run that is under way, until tick 14" and computed at least 2 ticks from the log.',
-      "The files equal the whole network's after 14 ticks, lists too (the synapses by destination), and the digest of the replicas a, b and c is the whole network's.",
+      "The files equal the whole network's after 14 ticks, lists too (the edges by destination), and the digest of the replicas a, b and c is the whole network's.",
       'No file has a hole, as after every even tick, and the files of the replicas of a shard are the same byte for byte.',
     ],
     picture: 'votes',
@@ -961,14 +961,14 @@ export const CATALOGUE: Case[] = [
   },
   {
     name: 'replicas_whose_lists_outgrow_their_room_stop_and_resume',
-    group: 'Synapse changes',
+    group: 'Edge changes',
     mode: 'replicas',
     tiers: ALL,
     voting: true,
     scenario:
-      "Runs replicas 0a, 0b, 1a and 2a of a 7x11x13 grow network (3 edges per node: every neuron adds a synapse in every tick with connect; log 1000, checkpoint 1) for 7 ticks, all in the same tier, in each tier in turn (file: --gpu-budget 6060 --ram-budget 36K, room for a tick's connects), none starting before all are up. Every shard's lists outgrow the room (as much again as the section) in the fourth tick, at the same tick for every replica, as all started from files of the same tick: they stop every replica there, as a Ctrl-C does, before any starts tick 4. Then 0a, 1a and 2a run again for 3 ticks, 300 ms a tick, and 0b is started once they are past tick 4.",
+      "Runs replicas 0a, 0b, 1a and 2a of a 7x11x13 grow network (3 edges per node: every node adds an edge in every tick with connect; log 1000, checkpoint 1) for 7 ticks, all in the same tier, in each tier in turn (file: --gpu-budget 6060 --ram-budget 36K, room for a tick's connects), none starting before all are up. Every shard's lists outgrow the room (as much again as the section) in the fourth tick, at the same tick for every replica, as all started from files of the same tick: they stop every replica there, as a Ctrl-C does, before any starts tick 4. Then 0a, 1a and 2a run again for 3 ticks, 300 ms a tick, and 0b is started once they are past tick 4.",
     checks: [
-      'Every replica of the first run prints its tier line, "now at tick 4 (stopped for the lists of shard …), 4 tick(s) from tick 0", and fails with "the incoming lists (synapseTarget) grew past the room this run planned for them at tick 4: run again to go on; the next run plans for the lists as they are".',
+      'Every replica of the first run prints its tier line, "now at tick 4 (stopped for the lists of shard …), 4 tick(s) from tick 0", and fails with "the incoming lists (edgeTarget) grew past the room this run planned for them at tick 4: run again to go on; the next run plans for the lists as they are".',
       "Their files are whole and complete at tick 4, equal to the whole network's at tick 4, lists too, with its digest.",
       'Run again, every replica prints "now at tick 7" and its tier line; 0b prints "joining a run that is under way, until tick 7" and computed at least one tick it missed from the log.',
       "The files equal the whole network's at tick 7, lists too, with its digest.",
@@ -988,15 +988,15 @@ export const CATALOGUE: Case[] = [
   },
   {
     name: 'replicas_stop_together_when_one_shards_lists_outgrow_their_room',
-    group: 'Synapse changes',
+    group: 'Edge changes',
     mode: 'replicas',
     tiers: ALL,
     voting: true,
     scenario:
-      "Runs replicas 0a, 0b, 1a and 2a of a 7x11x13 funnel network (3 edges per node: in every tick every neuron of an even index n adds a synapse to neuron n % 333, so only shard 0's lists grow, by 501 entries a tick) for 8 ticks, all in the same tier, in each tier in turn (file: --gpu-budget 6060 --ram-budget 36K), none starting before all are up. Shard 0's lists outgrow their room (as much again as the section, or a chunk's view) at the barrier of tick 2; shards 1 and 2 never do. Shard 0's replicas stop every replica, as a Ctrl-C does: at tick 3, or at 4 when another shard had started tick 3, which shard 0 computes with its lists in a view buffer grown for them. Then every replica runs again for the ticks left.",
+      "Runs replicas 0a, 0b, 1a and 2a of a 7x11x13 funnel network (3 edges per node: in every tick every node of an even index n adds an edge to node n % 333, so only shard 0's lists grow, by 501 entries a tick) for 8 ticks, all in the same tier, in each tier in turn (file: --gpu-budget 6060 --ram-budget 36K), none starting before all are up. Shard 0's lists outgrow their room (as much again as the section, or a chunk's view) at the barrier of tick 2; shards 1 and 2 never do. Shard 0's replicas stop every replica, as a Ctrl-C does: at tick 3, or at 4 when another shard had started tick 3, which shard 0 computes with its lists in a view buffer grown for them. Then every replica runs again for the ticks left.",
     checks: [
       'Every replica prints its tier line and the same "now at tick N", N 3 or 4.',
-      'Shard 0\'s replicas fail with "the incoming lists (synapseTarget) grew past the room this run planned for them at tick 3: run again to go on"; those of shards 1 and 2 with "the incoming lists (synapseTarget) of shard 0 grew past the room its run planned for them: every replica stopped at tick N; run again to go on".',
+      'Shard 0\'s replicas fail with "the incoming lists (edgeTarget) grew past the room this run planned for them at tick 3: run again to go on"; those of shards 1 and 2 with "the incoming lists (edgeTarget) of shard 0 grew past the room its run planned for them: every replica stopped at tick N; run again to go on".',
       "Every file is whole and complete at tick N, equal to the whole network's at tick N, lists too, with its digest.",
       'Run again for 8 − N ticks, every replica prints "now at tick 8" and its tier line, and the files equal the whole network\'s at tick 8, lists too, with its digest.',
     ],
@@ -1014,23 +1014,23 @@ export const CATALOGUE: Case[] = [
     },
   },
   {
-    name: 'synapses_change_themselves_the_same_in_every_tier',
-    group: 'Synapse changes',
+    name: 'edges_change_themselves_the_same_in_every_tier',
+    group: 'Edge changes',
     mode: 'one file',
     tiers: ALL,
     voting: false,
     scenario:
-      'Runs 5 ticks of a hebb network (7x11x13, 3 edges per node: a synapse of a neuron that fires gains one in its weight) in the gpu tier, then the same new file in ram and file, in pieces (2 + 3 ticks) and as three shards together in each tier.',
+      'Runs 5 ticks of a hebb network (7x11x13, 3 edges per node: an edge of a node that fires gains one in its weight) in the gpu tier, then the same new file in ram and file, in pieces (2 + 3 ticks) and as three shards together in each tier.',
     checks: [
       "The header's shape is unchanged by the ticks.",
-      "Synapse i of a neuron starts with weight i + 1: after 5 ticks node 0's synapse 0 has weight 4 and tick 4, synapse 2 weight 6 and tick 4, and node 1's synapse 1 weight 4 and tick 3.",
-      'Neuron 3 read (3 + 4) + (1 + 2) + (2 + 3), what the three synapses before it sent with the weights they had.',
+      "Edge i of a node starts with weight i + 1: after 5 ticks node 0's edge 0 has weight 4 and tick 4, edge 2 weight 6 and tick 4, and node 1's edge 1 weight 4 and tick 3.",
+      'Node 3 read (3 + 4) + (1 + 2) + (2 + 3), what the three edges before it sent with the weights they had.',
       'The ram tier and the file tier (their tier lines printed) give the same bytes as the gpu tier, as does a run in pieces.',
       'The shards together print "now at tick 5" and a plan line per part, and put together equal the whole.',
     ],
-    picture: 'synapses',
+    picture: 'edges',
     detail: {
-      kind: 'synapses',
+      kind: 'edges',
       model: 'hebb',
       space: '7x11x13',
       edges: 3,
@@ -1040,25 +1040,25 @@ export const CATALOGUE: Case[] = [
     },
   },
   {
-    name: 'a_synapse_moves_itself',
-    group: 'Synapse changes',
+    name: 'a_edge_moves_itself',
+    group: 'Edge changes',
     mode: 'one file',
     tiers: ALL,
     voting: false,
     scenario:
-      "Creates a space of 8 nodes in one dimension with 1 edge per node and the hop model, in which neuron 0's synapse moves to another neuron. Runs 6 ticks of it in each of three tiers (ram with --gpu-budget 280 and file with that and --ram-budget 380: chunks of 4 nodes).",
+      "Creates a space of 8 nodes in one dimension with 1 edge per node and the hop model, in which node 0's edge moves to another node. Runs 6 ticks of it in each of three tiers (ram with --gpu-budget 280 and file with that and --ram-budget 380: chunks of 4 nodes).",
     checks: [
       'Each run prints "now at tick 6" and its tier line.',
       'The file is 8 nodes, 8-byte edges (a version byte, one coordinate and 5 info bytes) and one inbox value each.',
-      'Neuron 1 read 3 and neuron 2 read 2, the rest 0: a synapse sends with the destination it had when the tick began and leads to the new one from the next tick.',
-      "Neuron 2's inbox holds the send of tick 5.",
-      "Neuron 0's synapse leads to 2 and every other synapse to the next neuron.",
-      "The lists are the synapses by destination: neuron 0's synapse left a hole of zeros in the list of neuron 1 and ends the list of neuron 2, after neuron 1's, in a 14-byte entry the file grew by.",
+      'Node 1 read 3 and node 2 read 2, the rest 0: an edge sends with the destination it had when the tick began and leads to the new one from the next tick.',
+      "Node 2's inbox holds the send of tick 5.",
+      "Node 0's edge leads to 2 and every other edge to the next node.",
+      "The lists are the edges by destination: node 0's edge left a hole of zeros in the list of node 1 and ends the list of node 2, after node 1's, in a 14-byte entry the file grew by.",
       'The three tiers give the same bytes.',
     ],
-    picture: 'synapses',
+    picture: 'edges',
     detail: {
-      kind: 'synapses',
+      kind: 'edges',
       model: 'hop',
       space: '8',
       edges: 1,
@@ -1068,70 +1068,70 @@ export const CATALOGUE: Case[] = [
     },
   },
   {
-    name: 'neurons_edit_synapses_the_same_in_every_tier',
-    group: 'Synapse changes',
+    name: 'nodes_edit_edges_the_same_in_every_tier',
+    group: 'Edge changes',
     mode: 'one file',
     tiers: ALL,
     voting: false,
     scenario:
-      'Creates graphs of 8 neurons with 1 edge each in a space of one dimension ("8", edge records of 8 bytes) and of two ("1x8", 10 bytes, so records share words), with the nudge model and the nudge-echo model (whose synapses send their info, so the nodes show what a tick read), and runs 4 ticks in the gpu tier and in two tiers with chunks of 4 nodes (ram --gpu-budget 700; file with that and --ram-budget 1160).',
+      'Creates graphs of 8 nodes with 1 edge each in a space of one dimension ("8", edge records of 8 bytes) and of two ("1x8", 10 bytes, so records share words), with the nudge model and the nudge-echo model (whose edges send their info, so the nodes show what a tick read), and runs 4 ticks in the gpu tier and in two tiers with chunks of 4 nodes (ram --gpu-budget 700; file with that and --ram-budget 1160).',
     checks: [
-      'Each run prints "now at tick 4", its tier line and "dropped 4 edits": neuron 3\'s second edit names a synapse that does not exist, in each of 4 ticks.',
-      "Byte 0 of the synapses' info is [23, 13, 23, 23, 23, 23, 13, 23]: edits apply in the order of the synapse, then of the neuron that asked (synapse 6 is edited by neuron 0 (20 + t) first and then by neuron 7 (10 + t), which wins: 13 = 10 + 3), and synapse 1 lost its second edit.",
-      'With the nudge model every neuron read 0; with the echo model the neurons read [41, 41, 21, 41, 41, 41, 41, 21]: a tick reads the synapses as the edits of the tick before left them.',
+      'Each run prints "now at tick 4", its tier line and "dropped 4 edits": node 3\'s second edit names an edge that does not exist, in each of 4 ticks.',
+      "Byte 0 of the edges' info is [23, 13, 23, 23, 23, 23, 13, 23]: edits apply in the order of the edge, then of the node that asked (edge 6 is edited by node 0 (20 + t) first and then by node 7 (10 + t), which wins: 13 = 10 + 3), and edge 1 lost its second edit.",
+      'With the nudge model every node read 0; with the echo model the nodes read [41, 41, 21, 41, 41, 41, 41, 21]: a tick reads the edges as the edits of the tick before left them.',
       'The ram and file tiers give the same bytes as the gpu tier.',
     ],
-    picture: 'synapses',
+    picture: 'edges',
     detail: {
-      kind: 'synapses',
+      kind: 'edges',
       model: 'nudge and nudge-echo',
       space: '8 and 1x8',
       edges: 1,
       ticks: 4,
-      change: 'edited by neurons',
+      change: 'edited by nodes',
       sends: true,
     },
   },
   {
     name: 'shards_that_edit_give_the_whole_network',
-    group: 'Synapse changes',
+    group: 'Edge changes',
     mode: 'shards together',
     tiers: ALL,
     voting: false,
     scenario:
-      'Creates a network of 8 neurons with 1 edge each (network 5e) with the nudge model and the nudge-echo model, whole and as two shards (0/2 and 1/2), and runs 4 ticks of the whole and of the two shards together in each tier (ram --gpu-budget 700; file with that and --ram-budget 1160, half of each per part).',
+      'Creates a network of 8 nodes with 1 edge each (network 5e) with the nudge model and the nudge-echo model, whole and as two shards (0/2 and 1/2), and runs 4 ticks of the whole and of the two shards together in each tier (ram --gpu-budget 700; file with that and --ram-budget 1160, half of each per part).',
     checks: [
-      'The whole run prints "dropped 4 edits" and "at tick 4: " in its digest; the neurons read the sums of `neurons_edit_synapses_the_same_in_every_tier`.',
+      'The whole run prints "dropped 4 edits" and "at tick 4: " in its digest; the nodes read the sums of `nodes_edit_edges_the_same_in_every_tier`.',
       'Each shard run prints "dropped 4 edits" and a plan line per part with its tier.',
-      'The digest of the two shards equals the digest of the whole: edits to synapses of another shard reach it at the barrier.',
+      'The digest of the two shards equals the digest of the whole: edits to edges of another shard reach it at the barrier.',
     ],
-    picture: 'synapses',
+    picture: 'edges',
     detail: {
-      kind: 'synapses',
+      kind: 'edges',
       model: 'nudge and nudge-echo',
       space: '8',
       edges: 1,
       ticks: 4,
-      change: 'edited by neurons',
+      change: 'edited by nodes',
       sends: true,
     },
   },
   {
-    name: 'a_tick_that_changes_no_synapse_writes_no_edge',
-    group: 'Synapse changes',
+    name: 'a_tick_that_changes_no_edge_writes_none',
+    group: 'Edge changes',
     mode: 'one file',
     tiers: ALL,
     voting: false,
     scenario:
-      'Fills the 5 info bytes of every edge record of a 7x11x13 graph (3 edges per node) with a non-zero pattern, and runs 2 ticks in place of the still model in each tier; the still model changes no synapse.',
+      'Fills the 5 info bytes of every edge record of a 7x11x13 graph (3 edges per node) with a non-zero pattern, and runs 2 ticks in place of the still model in each tier; the still model changes no edge.',
     checks: [
-      'Each run prints its tier line and "processed, 0 synapse record(s) written".',
+      'Each run prints its tier line and "processed, 0 edge record(s) written".',
       'The edge section is byte for byte as it was.',
       'The nodes count 2 ticks.',
     ],
-    picture: 'synapses',
+    picture: 'edges',
     detail: {
-      kind: 'synapses',
+      kind: 'edges',
       model: 'still',
       space: '7x11x13',
       edges: 3,
@@ -1141,21 +1141,21 @@ export const CATALOGUE: Case[] = [
     },
   },
   {
-    name: 'only_changed_synapses_are_written',
-    group: 'Synapse changes',
+    name: 'only_changed_edges_are_written',
+    group: 'Edge changes',
     mode: 'one file',
     tiers: ALL,
     voting: false,
     scenario:
-      "Creates a line of 1000 neurons with 1 edge each (edge records of 8 bytes) and the hop model, in which only neuron 0's synapse changes (it moves), fills the info bytes of every other edge record with a pattern, and runs 6 ticks in each tier.",
+      "Creates a line of 1000 nodes with 1 edge each (edge records of 8 bytes) and the hop model, in which only node 0's edge changes (it moves), fills the info bytes of every other edge record with a pattern, and runs 6 ticks in each tier.",
     checks: [
-      'Each run prints its tier line and "processed, 1 synapse record(s) written": the record that changed is written once, in the tick it moved in.',
-      "Neuron 0's synapse leads to 2.",
+      'Each run prints its tier line and "processed, 1 edge record(s) written": the record that changed is written once, in the tick it moved in.',
+      "Node 0's edge leads to 2.",
       'Every other edge record keeps the bytes it had.',
     ],
-    picture: 'synapses',
+    picture: 'edges',
     detail: {
-      kind: 'synapses',
+      kind: 'edges',
       model: 'hop',
       space: '1000',
       edges: 1,
@@ -1166,21 +1166,21 @@ export const CATALOGUE: Case[] = [
   },
   {
     name: 'ticks_in_pieces_write_what_one_run_writes',
-    group: 'Synapse changes',
+    group: 'Edge changes',
     mode: 'one file',
     tiers: ['gpu', 'file'],
     voting: false,
     scenario:
-      'Creates a hebb network (7x11x13, 3 edges per node: of each row of 7 neurons, the 4 of an even coordinate 0 fire in even ticks, the other 3 in odd ones). Runs 6 ticks in one run in the file tier, then 6 runs of one tick in the file tier over a copy, then 6 ticks in the gpu tier over another copy.',
+      'Creates a hebb network (7x11x13, 3 edges per node: of each row of 7 nodes, the 4 of an even coordinate 0 fire in even ticks, the other 3 in odd ones). Runs 6 ticks in one run in the file tier, then 6 runs of one tick in the file tier over a copy, then 6 ticks in the gpu tier over another copy.',
     checks: [
-      'The file-tier run of 6 ticks prints "tier: file" and "processed, N synapse record(s)" with N the sum, over the ticks, of 4 · 143 · 3 changed records in even ticks and 3 · 143 · 3 in odd ones.',
+      'The file-tier run of 6 ticks prints "tier: file" and "processed, N edge record(s)" with N the sum, over the ticks, of 4 · 143 · 3 changed records in even ticks and 3 · 143 · 3 in odd ones.',
       'Each single tick in the file tier writes the count of its own tick.',
-      'The gpu tier prints "tier: gpu" and "processed, 3003 synapse record(s)": each synapse that changed is written once.',
+      'The gpu tier prints "tier: gpu" and "processed, 3003 edge record(s)": each edge that changed is written once.',
       'The header has tick count 6, and the pieces and the gpu tier equal the one run, byte for byte.',
     ],
-    picture: 'synapses',
+    picture: 'edges',
     detail: {
-      kind: 'synapses',
+      kind: 'edges',
       model: 'hebb',
       space: '7x11x13',
       edges: 3,
@@ -1191,43 +1191,43 @@ export const CATALOGUE: Case[] = [
   },
   {
     name: 'edits_that_move_and_share_words_in_every_tier',
-    group: 'Synapse changes',
+    group: 'Edge changes',
     mode: 'shards together',
     tiers: ALL,
     voting: false,
     scenario:
-      "Creates a network of 1x8 (8 neurons, 1 edge each, records of 10 bytes that share words, network 5e) with the nudge-move model: every synapse changes its own info every tick, even neurons move synapses of the other half of the network (some into the other half) and overwrite the info of their neighbours' synapses. Runs 4 ticks, whole and as two shards together, in each tier (ram --gpu-budget 700 and file with that and --ram-budget 1160: the whole in chunks of 4 nodes, the shards in chunks of 2).",
+      "Creates a network of 1x8 (8 nodes, 1 edge each, records of 10 bytes that share words, network 5e) with the nudge-move model: every edge changes its own info every tick, even nodes move edges of the other half of the network (some into the other half) and overwrite the info of their neighbours' edges. Runs 4 ticks, whole and as two shards together, in each tier (ram --gpu-budget 700 and file with that and --ram-budget 1160: the whole in chunks of 4 nodes, the shards in chunks of 2).",
     checks: [
-      'Each run prints "now at tick 4" and its tier line (once per part for the shards), and no "dropped": every edit names a synapse.',
-      'The closed form in every record: an even neuron read 5 and has 2 waiting in its inbox, an odd one read 1 and 0; the synapse of an even neuron leads 2 on with info [0, 4], that of an odd one 1 on with info [103, 200].',
-      'The file grew by four 16-byte entries: the synapses moved in tick 0 left a hole of zeros each and joined the lists of where they lead, which are the synapses by destination.',
+      'Each run prints "now at tick 4" and its tier line (once per part for the shards), and no "dropped": every edit names an edge.',
+      'The closed form in every record: an even node read 5 and has 2 waiting in its inbox, an odd one read 1 and 0; the edge of an even node leads 2 on with info [0, 4], that of an odd one 1 on with info [103, 200].',
+      'The file grew by four 16-byte entries: the edges moved in tick 0 left a hole of zeros each and joined the lists of where they lead, which are the edges by destination.',
       'The shards put together equal the whole, lists included (each part holds its lists and holes of zeros), and the digest of the shards equals that of the whole ("at tick 4: ").',
       'The digests of the three tiers are the same.',
     ],
-    picture: 'synapses',
+    picture: 'edges',
     detail: {
-      kind: 'synapses',
+      kind: 'edges',
       model: 'nudge-move',
       space: '1x8',
       edges: 1,
       ticks: 4,
-      change: 'edited by neurons',
+      change: 'edited by nodes',
       sends: true,
     },
   },
   {
     name: 'lists_are_the_inverted_edges_after_every_tick',
-    group: 'Synapse changes',
+    group: 'Edge changes',
     mode: 'shards together',
     tiers: ALL,
     voting: false,
     scenario:
-      "Creates networks of 8 neurons with 1 edge each (network 5e), whole and as two halves, with the hop model (neuron 0's synapse moves itself in tick 2) and the nudge-move model (even neurons move synapses of the other half in tick 0, then ask for the same destination every tick). Runs 1, 2 and 5 ticks, whole and the halves together, in each tier (hop: ram --gpu-budget 280, file with that and --ram-budget 380; nudge-move: ram --gpu-budget 700, file with that and --ram-budget 1160; the whole in chunks of 4 nodes, each half in chunks of 2).",
+      "Creates networks of 8 nodes with 1 edge each (network 5e), whole and as two halves, with the hop model (node 0's edge moves itself in tick 2) and the nudge-move model (even nodes move edges of the other half in tick 0, then ask for the same destination every tick). Runs 1, 2 and 5 ticks, whole and the halves together, in each tier (hop: ram --gpu-budget 280, file with that and --ram-budget 380; nudge-move: ram --gpu-budget 700, file with that and --ram-budget 1160; the whole in chunks of 4 nodes, each half in chunks of 2).",
     checks: [
       'Each run prints "now at tick N" and its tier line (once per half for the halves).',
-      "The whole network's lists are its synapses by destination after every run: a synapse that moved left the list of the neuron it led to and ends the list of the one it leads to.",
+      "The whole network's lists are its edges by destination after every run: an edge that moved left the list of the node it led to and ends the list of the one it leads to.",
       'The section holds those lists, a hole of zeros for each move and a 14-byte entry appended for each (hop 0, 0 and 1; nudge-move 4 after every run), with the free pointer at its end.',
-      "Each half appended as many entries as it has holes, and the halves' lists put together are the whole network's and the synapses of both halves by destination.",
+      "Each half appended as many entries as it has holes, and the halves' lists put together are the whole network's and the edges of both halves by destination.",
       'The digest of the halves equals that of the whole.',
     ],
     picture: 'targets',
@@ -1242,17 +1242,17 @@ export const CATALOGUE: Case[] = [
     },
   },
   {
-    name: 'a_shard_run_alone_moves_only_its_own_synapses',
-    group: 'Synapse changes',
+    name: 'a_shard_run_alone_moves_only_its_own_edges',
+    group: 'Edge changes',
     mode: 'one file',
     tiers: ALL,
     voting: false,
     scenario:
-      'Creates the halves of networks of 8 neurons with 1 edge each (network 5e). Runs half 1/2 of the nudge-move model alone for 1 tick (its neurons ask to move synapses of half 0 only), and half 0/2 of the hop model alone for 5 ticks (its neuron 0 moves its own synapse in tick 2), in each tier (nudge-move: ram --gpu-budget 250, file with that and --ram-budget 534; hop: ram --gpu-budget 150, file with that and --ram-budget 190).',
+      'Creates the halves of networks of 8 nodes with 1 edge each (network 5e). Runs half 1/2 of the nudge-move model alone for 1 tick (its nodes ask to move edges of half 0 only), and half 0/2 of the hop model alone for 5 ticks (its node 0 moves its own edge in tick 2), in each tier (nudge-move: ram --gpu-budget 250, file with that and --ram-budget 534; hop: ram --gpu-budget 150, file with that and --ram-budget 190).',
     checks: [
       'Each run prints "now at tick N" and its tier line.',
-      "The nudge-move half keeps its lists and the synapseTarget section byte for byte: the move of another half's synapse into its neuron 4 is dropped with the edit.",
-      "The hop half's lists are [(7, 0)], [], [(1, 0), (0, 0)] and [(2, 0)]: its own synapse moved from neuron 1 to neuron 2, and the synapse of neuron 7, of the other half, stays in the list of neuron 0.",
+      "The nudge-move half keeps its lists and the edgeTarget section byte for byte: the move of another half's edge into its node 4 is dropped with the edit.",
+      "The hop half's lists are [(7, 0)], [], [(1, 0), (0, 0)] and [(2, 0)]: its own edge moved from node 1 to node 2, and the edge of node 7, of the other half, stays in the list of node 0.",
       'The hop section has one hole and one 14-byte entry more.',
     ],
     picture: 'targets',
@@ -1268,15 +1268,15 @@ export const CATALOGUE: Case[] = [
   },
   {
     name: 'a_run_stops_cleanly_when_its_lists_outgrow_their_room',
-    group: 'Synapse changes',
+    group: 'Edge changes',
     mode: 'one file',
     tiers: ALL,
     voting: false,
     scenario:
-      "Creates a 7x11x13 network with 3 edges per node of the grow model (network d1), in whole and as three shards: every neuron adds a synapse in every tick (connect), so its 62070-byte synapseTarget section grows by an 18-byte entry for each of its 1001 neurons a tick and outgrows the room a run plans for it (as much again) in the fourth; with no holes, a compaction takes nothing back. In each tier (file: --gpu-budget 6060 --ram-budget 71K, room for a tick's connects) it runs the whole for 6 ticks, then 2 more; the same network in six runs of 1 tick; and the three shards together for 6 ticks, then 2 more.",
+      "Creates a 7x11x13 network with 3 edges per node of the grow model (network d1), in whole and as three shards: every node adds an edge in every tick (connect), so its 62070-byte edgeTarget section grows by an 18-byte entry for each of its 1001 nodes a tick and outgrows the room a run plans for it (as much again) in the fourth; with no holes, a compaction takes nothing back. In each tier (file: --gpu-budget 6060 --ram-budget 71K, room for a tick's connects) it runs the whole for 6 ticks, then 2 more; the same network in six runs of 1 tick; and the three shards together for 6 ticks, then 2 more.",
     checks: [
-      'The run of 6 ticks prints its tier line and "4 ticks, now at tick 4", not "Ctrl-C", and fails with "the incoming lists (synapseTarget) grew past the room this run planned for them at tick 4: run again to go on; the next run plans for the lists as they are".',
-      'Its file is whole and complete at tick 4: without the connects the lists are the synapses by destination, every list holds 3 synapses and 4 connects, there is no hole, the section is 4004 18-byte entries longer, and it is byte for byte the file of the runs of one tick at tick 4, with the same digest.',
+      'The run of 6 ticks prints its tier line and "4 ticks, now at tick 4", not "Ctrl-C", and fails with "the incoming lists (edgeTarget) grew past the room this run planned for them at tick 4: run again to go on; the next run plans for the lists as they are".',
+      'Its file is whole and complete at tick 4: without the connects the lists are the edges by destination, every list holds 3 edges and 4 connects, there is no hole, the section is 4004 18-byte entries longer, and it is byte for byte the file of the runs of one tick at tick 4, with the same digest.',
       'The second run goes on to "2 ticks, now at tick 6" and gives the file of the runs of one tick at tick 6, with the same digest.',
       'The shards together print a tier line each, "3 parts overwritten" and "now at tick 4", fail with the same error, and have the digest of tick 4; their second run reaches tick 6 with the digest of tick 6.',
     ],
@@ -1292,15 +1292,15 @@ export const CATALOGUE: Case[] = [
   },
   {
     name: 'a_view_that_outgrows_its_room_stops_the_run_cleanly',
-    group: 'Synapse changes',
+    group: 'Edge changes',
     mode: 'one file',
     tiers: ALL,
     voting: false,
     scenario:
-      "Creates a 7x11x13 network with 3 edges per node of the grow model (network d3), whole and as three shards, and adds to each file's synapseTarget section a hole of zeros for each of its entries (3003 for the whole: a 116124-byte section, so no barrier compacts it). Every list gains an 18-byte entry in every tick: the host's room, as much again as the section, lasts until tick 7, but the GPU's view of a chunk of c neurons starts at 8 + 62c bytes with room for as much again, and after 4 ticks takes 8 + 134c. In each tier (file: --gpu-budget 6060 --ram-budget 71K) it runs the whole for 6 ticks, then 2 more; the same network in six runs of 1 tick; and the three shards together for 6 ticks, then 2 more.",
+      "Creates a 7x11x13 network with 3 edges per node of the grow model (network d3), whole and as three shards, and adds to each file's edgeTarget section a hole of zeros for each of its entries (3003 for the whole: a 116124-byte section, so no barrier compacts it). Every list gains an 18-byte entry in every tick: the host's room, as much again as the section, lasts until tick 7, but the GPU's view of a chunk of c nodes starts at 8 + 62c bytes with room for as much again, and after 4 ticks takes 8 + 134c. In each tier (file: --gpu-budget 6060 --ram-budget 71K) it runs the whole for 6 ticks, then 2 more; the same network in six runs of 1 tick; and the three shards together for 6 ticks, then 2 more.",
     checks: [
-      'The run of 6 ticks prints its tier line and "4 ticks, now at tick 4", not "Ctrl-C", and fails with "the incoming lists (synapseTarget) of nodes 0..c grew to 8 + 134c bytes on the GPU, past the 2 · (8 + 62c) this run holds there for a chunk\'s lists, at tick 4: run again to go on; the next run plans for the lists as they are", c the whole network only in the gpu tier.',
-      'Its file is complete at tick 4: every list holds 3 synapses and 4 connects, the 3003 holes are still there, and it is byte for byte the file of the runs of one tick at tick 4.',
+      'The run of 6 ticks prints its tier line and "4 ticks, now at tick 4", not "Ctrl-C", and fails with "the incoming lists (edgeTarget) of nodes 0..c grew to 8 + 134c bytes on the GPU, past the 2 · (8 + 62c) this run holds there for a chunk\'s lists, at tick 4: run again to go on; the next run plans for the lists as they are", c the whole network only in the gpu tier.',
+      'Its file is complete at tick 4: every list holds 3 edges and 4 connects, the 3003 holes are still there, and it is byte for byte the file of the runs of one tick at tick 4.',
       'The second run goes on to "2 ticks, now at tick 6" and gives the file of the runs of one tick at tick 6.',
       'The shards together print a tier line each, "3 parts overwritten" and "now at tick 4", fail naming the GPU\'s room for a chunk\'s lists at tick 4, and have the digest of the whole\'s tick 4; their second run reaches tick 6 with the digest of tick 6.',
     ],
@@ -1316,16 +1316,16 @@ export const CATALOGUE: Case[] = [
   },
   {
     name: 'a_model_that_keeps_moving_runs_without_stopping',
-    group: 'Synapse changes',
+    group: 'Edge changes',
     mode: 'one file',
     tiers: ALL,
     voting: false,
     scenario:
-      'Creates a 7x11x13 network with 3 edges per node of the drift model: every synapse moves one neuron further in every tick, leaving a hole of 18 bytes for each of its 3003 entries and appending it again. Before compaction a run outgrew its room in the second tick; now a barrier whose holes outweigh the entries in use compacts the lists. In each tier it runs a copy for 12 ticks, and another copy in 12 runs of 1 tick.',
+      'Creates a 7x11x13 network with 3 edges per node of the drift model: every edge moves one node further in every tick, leaving a hole of 18 bytes for each of its 3003 entries and appending it again. Before compaction a run outgrew its room in the second tick; now a barrier whose holes outweigh the entries in use compacts the lists. In each tier it runs a copy for 12 ticks, and another copy in 12 runs of 1 tick.',
     checks: [
       'The run of 12 ticks prints its tier line and "12 ticks, now at tick 12": it does not stop.',
-      'Its lists are the synapses by destination, with no hole, in a section of 62070 bytes, its length after create.',
-      'After every run of one tick the lists are the synapses by destination, there are 3003 holes after an odd tick and none after an even one, and the section is shorter than twice 62070 bytes.',
+      'Its lists are the edges by destination, with no hole, in a section of 62070 bytes, its length after create.',
+      'After every run of one tick the lists are the edges by destination, there are 3003 holes after an odd tick and none after an even one, and the section is shorter than twice 62070 bytes.',
       'The runs of one tick end with the file of the run of 12, and the three tiers give the same bytes.',
     ],
     picture: 'targets',
@@ -1340,7 +1340,7 @@ export const CATALOGUE: Case[] = [
   },
   {
     name: 'parts_compact_on_their_own_and_keep_the_lists_of_the_whole',
-    group: 'Synapse changes',
+    group: 'Edge changes',
     mode: 'shards together',
     tiers: ALL,
     voting: false,
@@ -1349,8 +1349,8 @@ export const CATALOGUE: Case[] = [
     checks: [
       'Every run prints "now at tick N" and its tier line, once per part for the shards, which print "3 parts overwritten".',
       'After every tick the digest of the shards equals that of the whole.',
-      'Each shard has a hole for each of its entries (3 per neuron) after an odd tick and none after an even one.',
-      "After every tick the shards' lists put together are the whole's, and the synapses by destination.",
+      'Each shard has a hole for each of its entries (3 per node) after an odd tick and none after an even one.',
+      "After every tick the shards' lists put together are the whole's, and the edges by destination.",
     ],
     picture: 'targets',
     detail: {
@@ -1365,42 +1365,42 @@ export const CATALOGUE: Case[] = [
   },
   {
     name: 'a_shard_run_alone_drops_edits_to_other_shards',
-    group: 'Synapse changes',
+    group: 'Edge changes',
     mode: 'one file',
     tiers: ALL,
     voting: false,
     scenario:
-      'Creates shard 0/2 of a nudge network of 8 neurons with 1 edge each (network 5e: 4 neurons) and runs it alone for 4 ticks in each tier (ram --gpu-budget 250; file with that and --ram-budget 534).',
+      'Creates shard 0/2 of a nudge network of 8 nodes with 1 edge each (network 5e: 4 nodes) and runs it alone for 4 ticks in each tier (ram --gpu-budget 250; file with that and --ram-budget 534).',
     checks: [
       'Each run prints "now at tick 4", its tier line and the warning "runs alone: what it sends to the other parts is lost".',
-      'It prints "dropped 4 edits to synapses that don\'t exist": edits of synapses in the other part are dropped and not counted, only neuron 3\'s edit of a synapse that does not exist, once a tick.',
-      "Byte 0 of the four synapses' info is [23, 13, 13, 0]: its own synapses get its own neurons' edits.",
+      'It prints "dropped 4 edits to edges that don\'t exist": edits of edges in the other part are dropped and not counted, only node 3\'s edit of an edge that does not exist, once a tick.',
+      "Byte 0 of the four edges' info is [23, 13, 13, 0]: its own edges get its own nodes' edits.",
       'The three tiers give the same bytes.',
     ],
-    picture: 'synapses',
+    picture: 'edges',
     detail: {
-      kind: 'synapses',
+      kind: 'edges',
       model: 'nudge',
       space: '8 (shard 0/2)',
       edges: 1,
       ticks: 4,
-      change: 'edited by neurons',
+      change: 'edited by nodes',
       sends: false,
     },
   },
   {
     name: 'a_model_that_connects_grows_the_same_in_every_tier',
-    group: 'Synapse changes',
+    group: 'Edge changes',
     mode: 'one file',
     tiers: ALL,
     voting: false,
     scenario:
-      "Creates an 8x8 network with 2 edges per node of the grow model (network 6a): both synapses of a neuron lead to the next neuron in dimension 0, and in tick t every neuron asks (connect) for a synapse to the neuron whose coordinate 0 is its own + t + 1, modulo 8, so every neuron gains one source a tick, a 16-byte entry. Runs it to tick 5 in each tier (ram --gpu-budget 1300: chunks of 16; file with that and --ram-budget 4484, 900 for the chunks and 64 × 56 for what a barrier holds of a tick's synapses to add: chunks of 8), running again whenever the lists outgrow the room a run planned for them (as much again as the 2568-byte section): the first run stops at tick 3.",
+      "Creates an 8x8 network with 2 edges per node of the grow model (network 6a): both edges of a node lead to the next node in dimension 0, and in tick t every node asks (connect) for an edge to the node whose coordinate 0 is its own + t + 1, modulo 8, so every node gains one source a tick, a 16-byte entry. Runs it to tick 5 in each tier (ram --gpu-budget 1300: chunks of 16; file with that and --ram-budget 4484, 900 for the chunks and 64 × 56 for what a barrier holds of a tick's edges to add: chunks of 8), running again whenever the lists outgrow the room a run planned for them (as much again as the 2568-byte section): the first run stops at tick 3.",
     checks: [
       'Every run prints its tier line; every run but the last fails because the lists outgrew their room, at a tick further on each time, and the last prints "now at tick 5": there is more than one run.',
-      'The file is complete; every list is its two synapses then the connects of ticks 0 to 4 in tick order, from the neurons 1 to 5 back along dimension 0 (index NO_INDEX), and without the connects the lists are the synapses by destination.',
+      'The file is complete; every list is its two edges then the connects of ticks 0 to 4 in tick order, from the nodes 1 to 5 back along dimension 0 (index NO_INDEX), and without the connects the lists are the edges by destination.',
       'The section has no hole and is 8 + 8·64 + 7·64·16 bytes long.',
-      "Word 0 of every neuron's info is 2 + 4: the last tick read the connects of ticks 0 to 3.",
+      "Word 0 of every node's info is 2 + 4: the last tick read the connects of ticks 0 to 3.",
       'The ram and file files equal the gpu file.',
     ],
     picture: 'targets',
@@ -1415,12 +1415,12 @@ export const CATALOGUE: Case[] = [
   },
   {
     name: 'shards_that_connect_give_the_lists_of_the_whole_network',
-    group: 'Synapse changes',
+    group: 'Edge changes',
     mode: 'shards together',
     tiers: ALL,
     voting: false,
     scenario:
-      'Creates an 8x8 network with 2 edges per node of the grow model (network 6b), whole and as three parts of 21, 21 and 22 neurons (rows of 8 cut across, so some connects lead into another part). In each tier (ram --gpu-budget 1300, file with that and --ram-budget 4484: the whole in chunks of 16 and 8, each part in chunks of 3 and 2) runs the whole, then the three parts together, to tick 5, running again whenever the lists outgrow their room.',
+      'Creates an 8x8 network with 2 edges per node of the grow model (network 6b), whole and as three parts of 21, 21 and 22 nodes (rows of 8 cut across, so some connects lead into another part). In each tier (ram --gpu-budget 1300, file with that and --ram-budget 4484: the whole in chunks of 16 and 8, each part in chunks of 3 and 2) runs the whole, then the three parts together, to tick 5, running again whenever the lists outgrow their room.',
     checks: [
       'Every run prints its tier line (once per part for the parts) and the last of each reaches "now at tick 5".',
       "The whole network's lists are the grow model's closed form after 5 ticks.",
@@ -1440,16 +1440,16 @@ export const CATALOGUE: Case[] = [
   },
   {
     name: 'a_shard_run_alone_drops_connects_to_other_shards',
-    group: 'Synapse changes',
+    group: 'Edge changes',
     mode: 'one file',
     tiers: ALL,
     voting: false,
     scenario:
-      "Creates part 0/3 of an 8x8 network with 2 edges per node of the grow model (network 6d: neurons 0 to 20) and runs it alone to tick 5 in each tier (ram --gpu-budget 1300: chunks of 8; file with that and --ram-budget 2076, 900 for the chunks and 21 × 56 for what a barrier holds of a tick's synapses to add: chunks of 8), running again whenever the lists outgrow their room.",
+      "Creates part 0/3 of an 8x8 network with 2 edges per node of the grow model (network 6d: nodes 0 to 20) and runs it alone to tick 5 in each tier (ram --gpu-budget 1300: chunks of 8; file with that and --ram-budget 2076, 900 for the chunks and 21 × 56 for what a barrier holds of a tick's edges to add: chunks of 8), running again whenever the lists outgrow their room.",
     checks: [
       'Every run prints its tier line and the warning "runs alone: what it sends to the other parts is lost"; the last reaches "now at tick 5".',
-      "The lists are the closed form for the part's neurons alone: a connect into another part is dropped, and the other parts' neurons ask for none. Neuron 20 gains the connects of neurons 19 to 16 and not that of neuron 23; neuron 16 only those of neurons 20 and 19.",
-      "Word 0 of every neuron's info is the length of its list after 4 ticks.",
+      "The lists are the closed form for the part's nodes alone: a connect into another part is dropped, and the other parts' nodes ask for none. Node 20 gains the connects of nodes 19 to 16 and not that of node 23; node 16 only those of nodes 20 and 19.",
+      "Word 0 of every node's info is the length of its list after 4 ticks.",
       'The ram and file files equal the gpu file.',
     ],
     picture: 'targets',
@@ -1505,13 +1505,13 @@ export const CATALOGUE: Case[] = [
     detail: { kind: 'records', space: '7x11x13', edges: 3, focus: 'recording' },
   },
   {
-    name: 'a_recording_of_outputs_holds_what_the_neurons_returned',
+    name: 'a_recording_of_outputs_holds_what_the_nodes_returned',
     group: 'Inputs and recordings',
     mode: 'one file',
     tiers: ALL,
     voting: false,
     scenario:
-      'Runs 2 ticks of an echo network (7x11x13, 3 edges per node, network a9; a neuron outputs 1 + coordinate 0 + 1000 · tick) with --record-outputs and --record-nodes 330..340, as a copy of the whole file and as copies of its three shards together, in each tier.',
+      'Runs 2 ticks of an echo network (7x11x13, 3 edges per node, network a9; a node outputs 1 + coordinate 0 + 1000 · tick) with --record-outputs and --record-nodes 330..340, as a copy of the whole file and as copies of its three shards together, in each tier.',
     checks: [
       'Each run prints "recording the outputs of nodes 330..340" and "recorded the outputs of 2 tick(s)", and its tier line (once per part for the shards).',
       'The recording has the magic "spikkrec", 4 bytes a record, first node 330 and first frame tick 1.',
@@ -1532,7 +1532,7 @@ export const CATALOGUE: Case[] = [
       'The two replicas that read other input fail with "run with other signals from outside: every replica of a run needs the same --input", after printing their tier line.',
       'Every replica prints "now at tick 6" and its tier line; 1a prints "recorded 6 tick(s)" and "recorded the outputs of 6 tick(s)".',
       "The files equal the whole network run with the same input, and a file never holds an input (a checkpoint is written with the next tick's input already on the GPU).",
-      "The node recording of 1a equals the whole network's recording of the same nodes, and its outputs are 1 for every neuron and tick (the ring model).",
+      "The node recording of 1a equals the whole network's recording of the same nodes, and its outputs are 1 for every node and tick (the ring model).",
       'Four more ticks print "now at tick 10" and give the whole network after 10 ticks: every signal was read once.',
     ],
     picture: 'votes',
@@ -1624,9 +1624,9 @@ export const CATALOGUE: Case[] = [
     tiers: ALL,
     voting: false,
     scenario:
-      "Writes a network file, net.yaml: network a7, a 7x11x13 space with 3 edges per node, the ring model named from the file's folder, and three shards of 600, 300 and the rest (101) neurons. Creates the whole network a7 with flags, then the shards with `spikke create net.yaml`. Runs copies of the whole and of the three shards together for 5 ticks in each tier.",
+      "Writes a network file, net.yaml: network a7, a 7x11x13 space with 3 edges per node, the ring model named from the file's folder, and three shards of 600, 300 and the rest (101) nodes. Creates the whole network a7 with flags, then the shards with `spikke create net.yaml`. Runs copies of the whole and of the three shards together for 5 ticks in each tier.",
     checks: [
-      'create prints "network 00000000000000a7, shard K/3: nodes a..b of 1001" for 0..600, 600..900 and 900..1001, and the headers of net.0of3.bin, net.1of3.bin and net.2of3.bin hold first neurons 0, 600 and 900 and 600, 300 and 101 neurons.',
+      'create prints "network 00000000000000a7, shard K/3: nodes a..b of 1001" for 0..600, 600..900 and 900..1001, and the headers of net.0of3.bin, net.1of3.bin and net.2of3.bin hold first nodes 0, 600 and 900 and 600, 300 and 101 nodes.',
       'The new shards put together are the new whole file, and `spikke digest` prints the same line for both.',
       'Each run of the shards prints "done: 3 parts overwritten", a plan line per part with its tier, and a non-zero number of signals between parts; the whole prints "now at tick 5" and its tier line.',
       'After 5 ticks in every tier the shards put together equal the whole, and their digests are the same line.',
@@ -1668,7 +1668,7 @@ export const CATALOGUE: Case[] = [
     tierUnchecked: ['gpu'],
     voting: false,
     scenario:
-      'Creates the shards of network a8 (7x11x13, 3 edges per node, the still model) from a network file that gives them 600, 300 and 101 neurons, and shard 0/3 of the same network with flags (333 neurons). Runs that shard 0 with shards 1 and 2 of the file, then the three of the file.',
+      'Creates the shards of network a8 (7x11x13, 3 edges per node, the still model) from a network file that gives them 600, 300 and 101 nodes, and shard 0/3 of the same network with flags (333 nodes). Runs that shard 0 with shards 1 and 2 of the file, then the three of the file.',
     checks: [
       'The mixed parts are refused: the message has "holds nodes 0..333 and", "starts at node 600" and "follow each other without gaps or overlap".',
       'The refused run changes no file.',
@@ -1690,7 +1690,7 @@ export const CATALOGUE: Case[] = [
     scenario:
       'Creates a ring network (id c3) of 7x11x13 with 3 edges per node, whole and as three shards. Runs shard 0 alone for one tick in each tier (the gpu tier the shard itself, the others copies). Then tries to run the shards together in several wrong ways.',
     checks: [
-      'Each solo run prints "now at tick 1", its tier line and a warning that "what it sends to the other parts is lost, and the other parts\' incoming lists stop matching its synapses that move"; the three tiers give the same bytes.',
+      'Each solo run prints "now at tick 1", its tier line and a warning that "what it sends to the other parts is lost, and the other parts\' incoming lists stop matching its edges that move"; the three tiers give the same bytes.',
       'The three shards together are refused with "run together from the same tick", since shard 0 is a tick ahead.',
       'Shards 1 and 2 only are refused with "missing: part 0".',
       'Shard 1 named twice is refused with "is named twice", a copy of it with "are the same part".',
@@ -1794,7 +1794,7 @@ export const CATALOGUE: Case[] = [
     tiers: ALL,
     voting: false,
     scenario:
-      "Creates an 8x8 network with 2 edges per node of the grow model (network 6c), whose neurons each add a synapse a tick (connect), and runs it to tick 3 in the gpu tier, the default (its last tick outgrows the room for the lists, which ends no run). In each tier (ram --gpu-budget 1300: 4 chunks; file with that and --ram-budget 4484: 8 chunks) runs a copy for 2 ticks and acts as a Ctrl-C at chunk step 1, inside the run's first tick, tick 3; and another copy for 1 tick.",
+      "Creates an 8x8 network with 2 edges per node of the grow model (network 6c), whose nodes each add an edge a tick (connect), and runs it to tick 3 in the gpu tier, the default (its last tick outgrows the room for the lists, which ends no run). In each tier (ram --gpu-budget 1300: 4 chunks; file with that and --ram-budget 4484: 8 chunks) runs a copy for 2 ticks and acts as a Ctrl-C at chunk step 1, inside the run's first tick, tick 3; and another copy for 1 tick.",
     checks: [
       'The run prints its tier line, "stopped by Ctrl-C after 1 of 2 ticks" and "now at tick 4,": it finished tick 3 with its connects.',
       'The file is complete, its tick count is 4, the header gives the section 8 + 8·64 + 6·64·16 bytes, and the file ends where the inboxes and that section do.',
@@ -1822,11 +1822,11 @@ export const CATALOGUE: Case[] = [
     tiers: ALL,
     voting: false,
     scenario:
-      "Creates a 7x11x13 network with 3 edges per node of the drift model (every synapse moves in every tick) and runs it to tick 1 in the gpu tier, the default: a hole for each of its 3003 entries. In each tier (ram --gpu-budget 6060: 17 chunks; file with that and --ram-budget 16K: 17 chunks) runs a copy for 3 ticks and acts as a Ctrl-C at chunk step 1, inside the run's first tick, tick 1, whose barrier compacts the lists; and another copy for 1 tick.",
+      "Creates a 7x11x13 network with 3 edges per node of the drift model (every edge moves in every tick) and runs it to tick 1 in the gpu tier, the default: a hole for each of its 3003 entries. In each tier (ram --gpu-budget 6060: 17 chunks; file with that and --ram-budget 16K: 17 chunks) runs a copy for 3 ticks and acts as a Ctrl-C at chunk step 1, inside the run's first tick, tick 1, whose barrier compacts the lists; and another copy for 1 tick.",
     checks: [
       'The run prints its tier line, "stopped by Ctrl-C after 1 of 3 ticks" and "now at tick 2,": it finished the tick that compacts.',
       'The file is complete, its tick count is 2, the header gives the section its length after create, 62070 bytes, and the file ends where the inboxes and that section do.',
-      'The lists are the synapses by destination, with no hole.',
+      'The lists are the edges by destination, with no hole.',
       'Its digest and its bytes are those of the copy run for 1 tick, which prints its tier line too.',
     ],
     picture: 'interrupt',
@@ -2103,7 +2103,7 @@ export const CATALOGUE: Case[] = [
     tiers: ALL,
     voting: false,
     scenario:
-      'A network file gives the three shards of a 7x11x13 ring network (3 edges per node) 600, 300 and 101 neurons, with a replica each (0a, 1a, 2a) whose key file it names. `spikke create net.yaml` makes the shard files, and each replica runs 10 ticks as `spikke run net.yaml --shard K`, all in the same tier, in each tier in turn (the file tier with --ram-budget 4K, which the smallest shard does not fit in either).',
+      'A network file gives the three shards of a 7x11x13 ring network (3 edges per node) 600, 300 and 101 nodes, with a replica each (0a, 1a, 2a) whose key file it names. `spikke create net.yaml` makes the shard files, and each replica runs 10 ticks as `spikke run net.yaml --shard K`, all in the same tier, in each tier in turn (the file tier with --ram-budget 4K, which the smallest shard does not fit in either).',
     checks: [
       'Every process prints "now at tick 10, 10 tick(s) from tick 0", "replica \'Ka\' of shard K/3" and its tier line, and sent signals (not "0 signals sent").',
       'The three shard files put together equal the whole network run for 10 ticks in one file.',
@@ -2525,7 +2525,7 @@ export const CATALOGUE: Case[] = [
       'Runs 0a, 1a and 2a of a hebb network (7x11x13, 3 edges per node; shard 0 has 0a and 0b) for 30 ticks, 100 ms a tick, checkpoint every 5, 0a in the file tier (the others default). When the run is 10 ticks in, further than the log reaches back, 0b is started in the file tier too.',
     checks: [
       'Every replica prints "now at tick 30"; 0a and 0b print "tier: file" and the warning "tick by tick (the file tier)", 1a and 2a "tier: gpu".',
-      '0b took results (the whole result, synapses too, from the one in the file tier), and the size it prints for whole results is the number taken times the size of its shard after the header.',
+      '0b took results (the whole result, edges too, from the one in the file tier), and the size it prints for whole results is the number taken times the size of its shard after the header.',
       'The files equal the whole network after 30 ticks.',
       'No copy of a result (".result.") is left beside the files.',
     ],
@@ -2588,7 +2588,7 @@ export const CATALOGUE: Case[] = [
     tiers: ALL,
     voting: true,
     scenario:
-      'Runs five replicas of a hebb network (7x11x13, 3 edges per node: synapses change every tick, so edge records are voted on too) for 6 ticks: 0a in gpu, 0b in ram and 0c in file with a quorum of 3 for shard 0, and 1a and 2a in gpu.',
+      'Runs five replicas of a hebb network (7x11x13, 3 edges per node: edges change every tick, so edge records are voted on too) for 6 ticks: 0a in gpu, 0b in ram and 0c in file with a quorum of 3 for shard 0, and 1a and 2a in gpu.',
     checks: [
       'Every replica prints "now at tick 6, 6 tick(s) from tick 0", its tier line and "0 result(s) taken from other replicas": every one of the 6 ticks was committed by all three votes agreeing.',
       '0a prints "quorum 3 of 3 replica(s)".',
@@ -2652,7 +2652,7 @@ export const CATALOGUE: Case[] = [
       'Runs three replicas, one per shard, of a built-in network (7x11x13, 3 edges per node) for 30 ticks. 1a is a slow machine: it waits 150 ms before it computes each tick (SPIKKE_TEST_REPLICA_DELAY_MS). Every replica judges the balance of the run from its last 10 ticks (SPIKKE_TEST_BALANCE_WINDOW), not from the 100 of a real run.',
     checks: [
       'Every replica prints "now at tick 30, 30 tick(s) from tick 0" and "tier: gpu".',
-      '1a warns that "shard 1 holds the network back", with a size for each of the three shards: they add up to the 1001 neurons of the space, and shard 1 gets fewer than the 334 it has.',
+      '1a warns that "shard 1 holds the network back", with a size for each of the three shards: they add up to the 1001 nodes of the space, and shard 1 gets fewer than the 334 it has.',
       '0a and 2a warn that their shard "waited for the other shards", each with sizes of its own estimate that add up to 1001 and shrink shard 1; neither says that its shard holds the network back.',
       'No replica says that it is slower than its group: no shard has a second replica.',
       'The files equal the whole network after 30 ticks, with the same digest: the diagnosis only reads the clock.',
@@ -2708,7 +2708,7 @@ export const CATALOGUE: Case[] = [
       'Starts a monitor over an echo network (7x11x13, 3 edges per node, network b7) and its three shards, then runs the whole file for 8000 ticks (about ten seconds) and asks the monitor while it runs. Afterwards runs the three shards together for 4000 ticks.',
     checks: [
       'The file is listed as "state":"computing", "running":true, "tier":"gpu" and "end":8000.',
-      'Neuron records of three nodes show the same tick, the synapses are those of the file, and the outputs of nodes 0, 1 and 2 are one apart and equal 1 + coordinate 0 + 1000 · tick (a request before the first output is 404).',
+      'Node records of three nodes show the same tick, the edges are those of the file, and the outputs of nodes 0, 1 and 2 are one apart and equal 1 + coordinate 0 + 1000 · tick (a request before the first output is 404).',
       'The traffic is 200, and the events hold "the run started at tick".',
       'After the run the file is not running, at "tick":8000, and the kept events hold "writing the file at tick 8000".',
       'A request for events after 100000 with wait=1 comes back empty after at least 900 ms.',
@@ -2734,7 +2734,7 @@ export const CATALOGUE: Case[] = [
       'The token is 32 characters.',
       'The page at / (no token) is 200 and holds "<!doctype html>".',
       'The list at /api/replicas names g.bin with sizes [7,11,13] and 3 edges per node.',
-      'The byte ranges of the neurons (the last one) and of the synapses (2 from the 8th) equal those of the file.',
+      'The byte ranges of the nodes (the last one) and of the edges (2 from the 8th) equal those of the file.',
       'Requests with no token or a wrong one are 401.',
       'The file is unchanged: the monitor only reads.',
     ],
@@ -2752,7 +2752,7 @@ export const CATALOGUE: Case[] = [
     checks: [
       'The monitor answers 200 for the list.',
       'The run succeeds ("nodes processed"): the monitor holds no lock between requests.',
-      'The monitor then reads the first neuron as [0, 1]: what the run wrote.',
+      'The monitor then reads the first node as [0, 1]: what the run wrote.',
     ],
     picture: 'monitor',
     detail: { kind: 'monitor', machines: 1, files: ['g.bin'], run: 'one process' },
@@ -2769,7 +2769,7 @@ export const CATALOGUE: Case[] = [
       'Creating each part prints "tier: gpu".',
       'Either monitor lists both parts, each under its machine, with the network 0000000000c0ffee, first node 500 and 2 shards.',
       'Neither machine is "reachable":false and both public keys are listed.',
-      'Monitor a serves the last neuron of the part on b (machine=b), and its own part (machine=a); part 1 without a machine is 404.',
+      'Monitor a serves the last node of the part on b (machine=b), and its own part (machine=a); part 1 without a machine is 404.',
       'With b gone, a lists only part 0, says b is not reachable, and answers the bytes of part 1 with 502.',
     ],
     picture: 'monitor',
@@ -2821,8 +2821,8 @@ export const CATALOGUE: Case[] = [
       'During it both are "running":true, named f7.0a.bin with sizes [7,11,13], "tier":"gpu" and "replica":"0a", and not "held by" anything else.',
       'The traffic has 30 seconds and names 1a and 2a but not 0a; the minutes history starts with {"minutes":[.',
       'The events hold a "run" event with "until tick 40", and none after number 100000.',
-      'The records between two ticks: three neurons have the same tick count, the synapses are those of the file, the last node has one inbox value and the last two nodes have 8 bytes of outputs.',
-      'A request for 99999999 neurons is 400.',
+      'The records between two ticks: three nodes have the same tick count, the edges are those of the file, the last node has one inbox value and the last two nodes have 8 bytes of outputs.',
+      'A request for 99999999 nodes is 400.',
       'After the run the list shows tick 40 and not running; the files equal the whole network after 40 ticks.',
     ],
     picture: 'monitor',
@@ -2902,16 +2902,16 @@ export const CATALOGUE: Case[] = [
     tiers: [],
     voting: false,
     scenario:
-      'A network file of a 7x11x13 space (1001 neurons) whose `shards` gives two shards 600 and 300 neurons, and `spikke create net.yaml`.',
+      'A network file of a 7x11x13 space (1001 nodes) whose `shards` gives two shards 600 and 300 nodes, and `spikke create net.yaml`.',
     checks: [
-      'It fails with "the shards hold 900 neurons and the space has 1001", after the file\'s name and "line 3", the line of `shards`.',
+      'It fails with "the shards hold 900 nodes and the space has 1001", after the file\'s name and "line 3", the line of `shards`.',
       'No file is created: the folder holds only the network file.',
     ],
     picture: 'refusal',
     detail: {
       kind: 'refusal',
-      command: 'spikke create net.yaml (shards of 600 and 300 neurons)',
-      message: 'the shards hold 900 neurons and the space has 1001',
+      command: 'spikke create net.yaml (shards of 600 and 300 nodes)',
+      message: 'the shards hold 900 nodes and the space has 1001',
     },
   },
   {
@@ -2962,9 +2962,9 @@ export const CATALOGUE: Case[] = [
     tiers: [],
     voting: false,
     scenario:
-      'Runs a tick over nine damaged copies of a 7x11x13 graph: one byte short, a version byte of 1, a first dimension of 8 (a space of 1144 nodes), a magic of NOTSPIKE, the status flag set to "being written", a file of version 7 (without the synapseTarget section), a file of version 8 (its channels where version 9 keeps the first neuron), a whole network that says it starts at neuron 1, and a synapseTarget length off by one.',
+      'Runs a tick over nine damaged copies of a 7x11x13 graph: one byte short, a version byte of 1, a first dimension of 8 (a space of 1144 nodes), a magic of NOTSPIKE, the status flag set to "being written", a file of version 7 (without the edgeTarget section), a file of version 8 (its channels where version 9 keeps the first node), a whole network that says it starts at node 1, and an edgeTarget length off by one.',
     checks: [
-      'The runs fail with "truncated or damaged", "unsupported graph file version 1", "its dimensions don\'t make a space of 1001 nodes", "not a spikke graph file", "interrupted while writing this file", "unsupported graph file version 7", "unsupported graph file version 8", "1001 nodes from node 1" and "the synapseTarget section is 62071 bytes".',
+      'The runs fail with "truncated or damaged", "unsupported graph file version 1", "its dimensions don\'t make a space of 1001 nodes", "not a spikke graph file", "interrupted while writing this file", "unsupported graph file version 7", "unsupported graph file version 8", "1001 nodes from node 1" and "the edgeTarget section is 62071 bytes".',
       'Every damaged file is left byte for byte as it was.',
     ],
     picture: 'refusal',
@@ -2978,9 +2978,9 @@ export const CATALOGUE: Case[] = [
     tierUnchecked: ALL,
     voting: false,
     scenario:
-      "Creates a 7x11x13 graph with 3 edges per node and damages its synapseTarget section in two ways, one at a time: the head of node 0's list points at the byte just past the end of the section (62070); or the first entry of that list gets a source at coordinate 7 of a dimension of size 7, whole in its links but with a source outside the space. Runs a tick of each with the budgets of each tier.",
+      "Creates a 7x11x13 graph with 3 edges per node and damages its edgeTarget section in two ways, one at a time: the head of node 0's list points at the byte just past the end of the section (62070); or the first entry of that list gets a source at coordinate 7 of a dimension of size 7, whole in its links but with a source outside the space. Runs a tick of each with the budgets of each tier.",
     checks: [
-      'Each run fails with "its synapseTarget section is damaged" before it prints a tier line: the lists are read before the run is planned.',
+      'Each run fails with "its edgeTarget section is damaged" before it prints a tier line: the lists are read before the run is planned.',
       'The first names "the list of node 0 has a link to byte 62070"; the second "the entry at byte B, in the list of node 0, has a source outside the space", B the entry\'s byte.',
       'The file is left byte for byte as it was.',
     ],
@@ -2988,7 +2988,7 @@ export const CATALOGUE: Case[] = [
     detail: {
       kind: 'refusal',
       command: 'spikke g.bin (lists damaged)',
-      message: 'its synapseTarget section is damaged',
+      message: 'its edgeTarget section is damaged',
     },
   },
   {
@@ -2998,10 +2998,10 @@ export const CATALOGUE: Case[] = [
     tiers: [],
     voting: false,
     scenario:
-      "Makes the three shards of a 7x11x13 still network with 3 edges per node (network c9, replicas 0a, 1a, 2a) and lengthens shard 0's file so its header says its synapseTarget section is about 256 MiB (the heads of 333 neurons and whole 18-byte entries; the rest a sparse hole, its free pointer still the old length, so a read would find the section damaged). Runs a tick of it alone, of the three shards together and of it as replica 0a, each with --ram-budget 16M, the budgets given as they are.",
+      "Makes the three shards of a 7x11x13 still network with 3 edges per node (network c9, replicas 0a, 1a, 2a) and lengthens shard 0's file so its header says its edgeTarget section is about 256 MiB (the heads of 333 nodes and whole 18-byte entries; the rest a sparse hole, its free pointer still the old length, so a read would find the section damaged). Runs a tick of it alone, of the three shards together and of it as replica 0a, each with --ram-budget 16M, the budgets given as they are.",
     checks: [
-      'The file alone is refused with "the synapseTarget section, room for it to double and what a barrier holds of it, kept in RAM for the run, need N bytes of host memory, more than the RAM budget of 16777216 (pass --ram-budget, or split the network into shards with --shard)", N the lists\' reserve for a run of one process: the section, its room and what a barrier holds (the section and its room twice on shared memory).',
-      'The shards together are refused with "the synapseTarget sections of the parts, room for them to double and what a barrier holds of them, kept in RAM for the run, need N bytes, more than the budget of 16777216 (pass --ram-budget)", N the three reserves together; the replica with the message that names the batches of the last 4 ticks (the network file\'s log), N a replica\'s reserve.',
+      'The file alone is refused with "the edgeTarget section, room for it to double and what a barrier holds of it, kept in RAM for the run, need N bytes of host memory, more than the RAM budget of 16777216 (pass --ram-budget, or split the network into shards with --shard)", N the lists\' reserve for a run of one process: the section, its room and what a barrier holds (the section and its room twice on shared memory).',
+      'The shards together are refused with "the edgeTarget sections of the parts, room for them to double and what a barrier holds of them, kept in RAM for the run, need N bytes, more than the budget of 16777216 (pass --ram-budget)", N the three reserves together; the replica with the message that names the batches of the last 4 ticks (the network file\'s log), N a replica\'s reserve.',
       'None of the three says the section is damaged: the refusal came from the header, before the section was read. Every file is unchanged.',
     ],
     picture: 'refusal',
@@ -3018,9 +3018,9 @@ export const CATALOGUE: Case[] = [
     tiers: [],
     voting: false,
     scenario:
-      'Creates a whole 7x11x13 still network with 3 edges per node, whose synapseTarget section is known before any GPU work: the heads of its 1001 neurons and an 18-byte entry for each of its 3003 synapses, 62 070 bytes. First with --ram-budget 62069, then with --ram-budget 200000, the budgets given as they are, then runs a tick of it with the second.',
+      'Creates a whole 7x11x13 still network with 3 edges per node, whose edgeTarget section is known before any GPU work: the heads of its 1001 nodes and an 18-byte entry for each of its 3003 edges, 62 070 bytes. First with --ram-budget 62069, then with --ram-budget 200000, the budgets given as they are, then runs a tick of it with the second.',
     checks: [
-      'The first is refused with "the synapseTarget section of the new file, built in RAM, needs 62070 bytes of host memory, more than the RAM budget of 62069 (pass --ram-budget, or split the network into shards with --shard)", before a plan is printed, and no file is written.',
+      'The first is refused with "the edgeTarget section of the new file, built in RAM, needs 62070 bytes of host memory, more than the RAM budget of 62069 (pass --ram-budget, or split the network into shards with --shard)", before a plan is printed, and no file is written.',
       'The second creates the file, whose section is 62 070 bytes, and warns that a run of it keeps more for its incoming lists than the RAM budget of 200.0 KB.',
       "The tick is refused with the run's message, naming the lists' reserve for a run of one process.",
     ],
@@ -3038,10 +3038,10 @@ export const CATALOGUE: Case[] = [
     tiers: [],
     voting: false,
     scenario:
-      "Runs a tick in place over a 7x11x13 graph with 3 edges per node while the free disk space is set to 10 bytes, to the file's length, to one byte short of what it may take (its length, its synapseTarget section again for the room, and an 18-byte entry for each of its 3003 synapses that one barrier past the room may append) and to exactly that; then again with 10 bytes and --allow-low-disk. Then makes the two shards of the network and runs a tick of them together with the free space set to the longer part's length.",
+      "Runs a tick in place over a 7x11x13 graph with 3 edges per node while the free disk space is set to 10 bytes, to the file's length, to one byte short of what it may take (its length, its edgeTarget section again for the room, and an 18-byte entry for each of its 3003 edges that one barrier past the room may append) and to exactly that; then again with 10 bytes and --allow-low-disk. Then makes the two shards of the network and runs a tick of them together with the free space set to the longer part's length.",
     checks: [
       'With 10 bytes it fails and names "--allow-low-disk" and "free to be overwritten safely", and the file is unchanged.',
-      'With the file\'s length, or one byte short of what it may take, it fails too, saying it needs that much free "to be overwritten safely, its incoming lists (synapseTarget) grown"; with exactly that much the run overwrites the file.',
+      'With the file\'s length, or one byte short of what it may take, it fails too, saying it needs that much free "to be overwritten safely, its incoming lists (edgeTarget) grown"; with exactly that much the run overwrites the file.',
       'With the option the run overwrites the file, prints the overwrite warning and warns that "disk may also fill up".',
       'The parts together are refused the same way on their lengths alone.',
     ],
@@ -3203,7 +3203,7 @@ export const CATALOGUE: Case[] = [
     tiers: [],
     voting: false,
     scenario:
-      'A network file gives the shards of network fe (7x11x13, 3 edges per node, the still model) 600, 300 and 101 neurons. The file replica 0a would run, net.0of3.bin, is made with flags as shard 0/3 of the same network: 333 neurons. Runs `spikke run net.yaml --shard 0` and `spikke sync net.yaml --shard 0`.',
+      'A network file gives the shards of network fe (7x11x13, 3 edges per node, the still model) 600, 300 and 101 nodes. The file replica 0a would run, net.0of3.bin, is made with flags as shard 0/3 of the same network: 333 nodes. Runs `spikke run net.yaml --shard 0` and `spikke sync net.yaml --shard 0`.',
     checks: [
       'Both fail with "holds nodes 0..333", "gives shard 0 the nodes 0..600" and "another split of the network".',
       'The file is unchanged, byte for byte.',
@@ -3211,7 +3211,7 @@ export const CATALOGUE: Case[] = [
     picture: 'refusal',
     detail: {
       kind: 'refusal',
-      command: 'spikke run net.yaml --shard 0 (a file of 333 neurons, a shard of 600)',
+      command: 'spikke run net.yaml --shard 0 (a file of 333 nodes, a shard of 600)',
       message: 'holds nodes 0..333 and the network file gives shard 0 the nodes 0..600',
     },
   },
@@ -3258,11 +3258,11 @@ export const CATALOGUE: Case[] = [
     tiers: ALL,
     voting: false,
     scenario:
-      'Writes a network file of 7x11x13 with 3 edges per neuron in three shards, of the tally model (a neuron outputs the sum of all it received), with inputs [0..4, 990], outputs [990, 1, 500] and socket 127.0.0.1:0, creates its shards and runs it with run NETWORK for 100000000 ticks in each tier, then connects a WebSocket client to the address it prints and sends a signal to neuron 500 and signals of 7 to neuron 990 and 5 and 2 to neuron 1. The run is killed when the checks are done.',
+      'Writes a network file of 7x11x13 with 3 edges per node in three shards, of the tally model (a node outputs the sum of all it received), with inputs [0..4, 990], outputs [990, 1, 500] and socket 127.0.0.1:0, creates its shards and runs it with run NETWORK for 100000000 ticks in each tier, then connects a WebSocket client to the address it prints and sends a signal to node 500 and signals of 7 to node 990 and 5 and 2 to node 1. The run is killed when the checks are done.',
     checks: [
       'Every part prints a plan line with the tier, before the socket takes clients.',
       'The hello names 1 channel, the inputs [[0, 4], [990, 991]] and the outputs [[990, 991], [1, 2], [500, 501]].',
-      'The signal to neuron 500 is answered with an error that has "neuron 500 is not one of the inputs".',
+      'The signal to node 500 is answered with an error that has "node 500 is not one of the inputs".',
       'Every frame of outputs has a higher tick than the one before, and its outputs are [0, 0, 0] until the signals are read and [7, 7, 0] from then on, within 60 seconds.',
     ],
     picture: 'shards',
@@ -3283,7 +3283,7 @@ export const CATALOGUE: Case[] = [
     tierUnchecked: ['gpu'],
     voting: false,
     scenario:
-      'Writes a network file of a ring network of 7x11x13 with 3 edges per neuron in three shards and no replicas, creates its shards, copies them, runs the file with run NETWORK for 3 ticks and the copies together with spikke PATH… for 3 ticks. Then does the same with a network file of one shard and its one file.',
+      'Writes a network file of a ring network of 7x11x13 with 3 edges per node in three shards and no replicas, creates its shards, copies them, runs the file with run NETWORK for 3 ticks and the copies together with spikke PATH… for 3 ticks. Then does the same with a network file of one shard and its one file.',
     checks: [
       'run NETWORK prints "now at tick 3" and no socket line.',
       'Each shard file equals its copy run together, byte for byte.',

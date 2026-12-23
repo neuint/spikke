@@ -2,13 +2,13 @@
 //! sums on the GPU (`digest` in `shaders/core/bindings.wesl`), computed here on the host from the
 //! same bytes.
 //!
-//! The words are sums of one hash per neuron, a block of [`BLOCK_NODES`] neurons at a time, so
-//! they don't depend on the order the GPU reached the neurons in. They catch faults and tell
+//! The words are sums of one hash per node, a block of [`BLOCK_NODES`] nodes at a time, so
+//! they don't depend on the order the GPU reached the nodes in. They catch faults and tell
 //! which block differs; they are not a cryptographic hash, and what must not be forged (the
 //! signals to other shards, a whole result) goes through SHA-256 (`platform::hash`).
 
+use crate::domain::edge_target::EdgeTargets;
 use crate::domain::format::{EDGE_INFO_BYTES, INBOX_VALUE_BYTES, NODE_BYTES};
-use crate::domain::synapse_target::SynapseTargets;
 
 /// Nodes summed into one block; `DIGEST_BLOCK_SIZE` in `shaders/core/constants.wesl`.
 pub const BLOCK_NODES: u64 = 1024;
@@ -148,14 +148,14 @@ pub fn add_edge_words(
     }
 }
 
-/// The digest words of a file's lists (`synapseTarget`), whose first record is node
+/// The digest words of a file's lists (`edgeTarget`), whose first record is node
 /// `first_node` of the space: for each record, the hash of its node and of every entry of its
-/// list in list order (the source's index in the space and the synapse's index), summed into the
+/// list in list order (the source's index in the space and the edge's index), summed into the
 /// record's block. Of the lists, not of the bytes: where an entry is in the heap, and the holes,
 /// don't show. Computed on the host only, of the lists as they are when a tick starts (no tick
 /// changes them: the barrier does).
 #[must_use]
-pub fn target_words(targets: &SynapseTargets, first_node: u64) -> Vec<u32> {
+pub fn target_words(targets: &EdgeTargets, first_node: u64) -> Vec<u32> {
     let nodes = targets.node_count();
     let dimensions = targets.dimensions();
     let mut words = vec![0u32; block_count(nodes) as usize * BLOCK_WORDS];
@@ -224,8 +224,8 @@ mod tests {
 
     #[test]
     fn target_words_are_the_same_for_any_heap_layout() {
+        use crate::domain::edge_target::EdgeTargets;
         use crate::domain::format::{Dimensions, MAX_DIMENSIONS, Position, Shape};
-        use crate::domain::synapse_target::SynapseTargets;
 
         let shape = Shape::try_new(Dimensions::try_new(&[5]).unwrap(), 2).unwrap();
         let at = |first: u32| -> Position {
@@ -234,12 +234,12 @@ mod tests {
             position
         };
         // Node 0 lists (3, 0) then (4, 1), node 2 lists (1, 0).
-        let mut one = SynapseTargets::new(shape);
+        let mut one = EdgeTargets::new(shape);
         one.append(0, &at(3), 0);
         one.append(2, &at(1), 0);
         one.append(0, &at(4), 1);
         // The same lists appended in another order, after an entry that left a hole.
-        let mut other = SynapseTargets::new(shape);
+        let mut other = EdgeTargets::new(shape);
         other.append(2, &at(2), 1);
         other.append(2, &at(1), 0);
         other.remove(2, &at(2), 1).expect("in the list");
@@ -254,15 +254,15 @@ mod tests {
         changed.remove(0, &at(4), 1).expect("in the list");
         changed.append(0, &at(4), 0);
         assert_ne!(target_words(&changed, 0), words);
-        let mut reordered = SynapseTargets::new(shape);
+        let mut reordered = EdgeTargets::new(shape);
         reordered.append(0, &at(4), 1);
         reordered.append(2, &at(1), 0);
         reordered.append(0, &at(3), 0);
         assert_ne!(target_words(&reordered, 0), words);
         assert_ne!(target_words(&one, 5), words);
         assert_eq!(
-            target_words(&SynapseTargets::new(shape), 0),
-            target_words(&SynapseTargets::new(shape), 0)
+            target_words(&EdgeTargets::new(shape), 0),
+            target_words(&EdgeTargets::new(shape), 0)
         );
     }
 }

@@ -3,10 +3,10 @@
 
 use std::path::Path;
 
+use crate::domain::edge_target::ListSizes;
 use crate::domain::format::Shape;
 use crate::domain::model::Model;
 use crate::domain::plan::{self, Asks, Budgets, Plan};
-use crate::domain::synapse_target::ListSizes;
 use crate::engine::options::Options;
 use crate::engine::planning::budgets;
 use crate::engine::planning::one_file;

@@ -205,12 +205,12 @@ impl ReplicaRun<'_> {
         let shared = self.client.shared;
         let shard_of: Vec<u32> = manifest.replicas.iter().map(|peer| peer.shard).collect();
         let ranges = manifest.ranges().iter();
-        let neurons: Vec<u64> = ranges.map(|range| range.end - range.start).collect();
+        let nodes: Vec<u64> = ranges.map(|range| range.end - range.start).collect();
         let place = Place {
             shard: shared.own.shard,
             replica: own,
             shard_of: &shard_of,
-            neurons: &neurons,
+            nodes: &nodes,
         };
         let window = self.balance.window.size();
         for finding in balance::findings(&self.balance.window, &place) {
