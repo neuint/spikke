@@ -6140,21 +6140,7 @@ fn the_monitor_shows_a_run_of_one_process() {
     files.extend(parts.iter().map(String::as_str));
     let monitor = RunningMonitor::start(&files);
     let token = Some(monitor.token.as_str());
-    let wait_for = |running: usize| -> String {
-        let started = std::time::Instant::now();
-        loop {
-            let list = text(&monitor.get("/api/replicas", token).1);
-            let live = list.matches("\"state\":\"computing\"").count() == running;
-            if live && list.matches("\"running\":true").count() == running {
-                return list;
-            }
-            assert!(
-                started.elapsed().as_secs() < 60,
-                "never {running} running: {list}"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
-    };
+    let wait_for = |running: usize| wait_for_running(&monitor, running);
     let u32_at = |bytes: &[u8], at: usize| {
         u32::from_le_bytes(bytes[at * 4..at * 4 + 4].try_into().expect("4 bytes"))
     };
@@ -8989,4 +8975,278 @@ fn a_run_of_one_process_refuses_what_it_cannot_do() {
     let output = spikke(&["run", net, "--ticks", "1"], &[]);
     assert_failure_with(&output, &format!("listening on ws://127.0.0.1:{port}"));
     assert!(!text(&output.stdout).contains("done:"), "no tick ran");
+}
+
+/// `--delay` makes a run wait before every tick, the first too, in every tier: three ticks with
+/// a delay of 400 ms take at least 1200 ms, and leave the bytes three ticks without one leave.
+#[test]
+fn a_delay_waits_before_every_tick_and_changes_no_result() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    for tier in &TIERS {
+        let g = dir.path().join(format!("{}.bin", tier.name));
+        create_graph(&g);
+        let plain = dir.path().join(format!("{}.plain.bin", tier.name));
+        fs::copy(&g, &plain).expect("copy");
+        let started = std::time::Instant::now();
+        let delayed = tier.args(&[path_str(&g), "--ticks", "3", "--delay", "400"]);
+        let output = spikke(&delayed, &[]);
+        let took = started.elapsed();
+        tier.assert_in(&output);
+        assert_success_with(&output, "now at tick 3,");
+        assert!(
+            took >= std::time::Duration::from_millis(1200),
+            "{}: three waits of 400 ms in {took:?}",
+            tier.name
+        );
+        let at_once = tier.args(&[path_str(&plain), "--ticks", "3"]);
+        assert_success_with(&spikke(&at_once, &[]), "now at tick 3,");
+        assert!(
+            fs::read(&g).expect("read") == fs::read(&plain).expect("read"),
+            "{}: the delay changed what the ticks left",
+            tier.name
+        );
+    }
+}
+
+/// A network file's `delay` is the wait before every tick of its run, and `--delay` wins over
+/// it: three ticks of a file that says 400 ms take at least 1200 ms, with `--delay 800` at least
+/// 2400 ms, and both leave the shard files three ticks without a delay leave. A `delay` that is
+/// no number of milliseconds is refused with its line.
+#[test]
+fn a_network_file_says_the_delay_and_the_flag_wins() {
+    use std::time::{Duration, Instant};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let network = one_process_network(dir.path(), RING_MODEL, "delay: 400\n");
+    let net = path_str(&network);
+    assert_success_with(&spikke(&["create", net], &[]), "done:");
+    let files: Vec<String> = (0..3)
+        .map(|shard| path_str(&dir.path().join(format!("net.{shard}of3.bin"))).to_string())
+        .collect();
+    let created = copies(&files, "created");
+    let plain = copies(&files, "plain");
+    let at_once = together(&plain, &["--ticks", "3", "--model", RING_MODEL]);
+    assert_success_with(&spikke(&at_once, &[]), "now at tick 3");
+    let same_as_plain = |label: &str| {
+        for (file, plain) in files.iter().zip(&plain) {
+            assert!(
+                fs::read(file).expect("read") == fs::read(plain).expect("read"),
+                "{label}: {file}"
+            );
+        }
+    };
+
+    let started = Instant::now();
+    assert_success_with(&spikke(&["run", net, "--ticks", "3"], &[]), "now at tick 3");
+    let took = started.elapsed();
+    assert!(
+        took >= Duration::from_millis(1200),
+        "three waits of the file's 400 ms in {took:?}"
+    );
+    same_as_plain("the file's delay");
+
+    for (file, created) in files.iter().zip(&created) {
+        fs::copy(created, file).expect("copy");
+    }
+    let started = Instant::now();
+    let flagged = ["run", net, "--ticks", "3", "--delay", "800"];
+    assert_success_with(&spikke(&flagged, &[]), "now at tick 3");
+    let took = started.elapsed();
+    assert!(
+        took >= Duration::from_millis(2400),
+        "three waits of the flag's 800 ms in {took:?}"
+    );
+    same_as_plain("the flag's delay");
+
+    let bad = dir.path().join("bad.yaml");
+    fs::write(&bad, format!("space: {SPACE}\nedges: 3\ndelay: soon\n")).expect("write");
+    let output = spikke(&["run", path_str(&bad), "--ticks", "1"], &[]);
+    assert_failure_with(&output, "line 3");
+    assert_failure_with(&output, "delay");
+}
+
+/// With a delay, a client of the socket has the wait before a tick to answer the tick before:
+/// what it sends in a wait is read by the tick that follows it, the first too, in every tier. A
+/// signal sent in the wait before the first tick is in the first outputs of [`TALLY_MODEL`],
+/// whose nodes output all they received so far, and one sent on getting those is in the second.
+#[test]
+fn a_signal_sent_in_the_wait_is_read_by_the_tick_that_follows() {
+    use serde_json::json;
+    use std::time::Duration;
+    use tungstenite::Message;
+
+    for tier in &TIERS {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let keys = "inputs: 0..4\noutputs: [1, 2]\nsocket: 127.0.0.1:0\ndelay: 2000\n";
+        let network = one_process_network(dir.path(), TALLY_MODEL, keys);
+        assert_success_with(&spikke(&["create", path_str(&network)], &[]), "done:");
+        let run = tier.args(&["run", path_str(&network), "--ticks", "2"]);
+        let mut running = start_spikke(&run, &[]);
+        let address = socket_of(&mut running, tier, 3);
+        let stream = std::net::TcpStream::connect(&address).expect("connect");
+        stream
+            .set_read_timeout(Some(Duration::from_secs(60)))
+            .expect("a timeout");
+        let (mut socket, _) =
+            tungstenite::client(format!("ws://{address}/"), stream).expect("a handshake");
+        let hello = socket_message(&mut socket);
+        assert_eq!(hello["tick"], 0, "{}: before the first tick", tier.name);
+
+        let send = |socket: &mut tungstenite::WebSocket<std::net::TcpStream>, signals: &str| {
+            let message = format!(r#"{{"signals": {signals}}}"#);
+            socket.send(Message::text(message)).expect("send");
+        };
+        send(&mut socket, "[[1, 0, 7]]");
+        let first = socket_message(&mut socket);
+        let expected = json!({"type": "outputs", "tick": 1, "outputs": [7, 0]});
+        assert_eq!(first, expected, "{}: the first tick", tier.name);
+        send(&mut socket, "[[2, 0, 5], [1, 0, 1]]");
+        let second = socket_message(&mut socket);
+        let expected = json!({"type": "outputs", "tick": 2, "outputs": [8, 5]});
+        assert_eq!(second, expected, "{}: the second tick", tier.name);
+        let output = finish(vec![running]).remove(0);
+        assert!(
+            output.status.success(),
+            "{}: {}",
+            tier.name,
+            text(&output.stderr)
+        );
+    }
+}
+
+/// Waits until the monitor lists `running` runs that are computing, and returns its list.
+fn wait_for_running(monitor: &RunningMonitor, running: usize) -> String {
+    let token = Some(monitor.token.as_str());
+    let started = std::time::Instant::now();
+    loop {
+        let list = text(&monitor.get("/api/replicas", token).1);
+        let live = list.matches("\"state\":\"computing\"").count() == running;
+        if live && list.matches("\"running\":true").count() == running {
+            return list;
+        }
+        assert!(
+            started.elapsed().as_secs() < 60,
+            "never {running} running: {list}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+/// A run that waits before a tick shows the monitor its records as between two ticks: one that
+/// waits a minute before every tick answers with them in its first wait.
+#[test]
+fn the_monitor_shows_the_records_of_a_run_that_waits() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let g = dir.path().join("g.bin");
+    let before = create_graph(&g);
+    let monitor = RunningMonitor::start(&[path_str(&g)]);
+    let token = Some(monitor.token.as_str());
+    let waiting = ["--model", STILL_MODEL, "--ticks", "2", "--delay", "60000"];
+    let run = start_spikke(&[&[path_str(&g)][..], &waiting].concat(), &[]);
+    let list = wait_for_running(&monitor, 1);
+    assert!(list.contains("\"tick\":0"), "in the first wait: {list}");
+    let nodes = "/api/replicas/g.bin/bytes?section=nodes&first=0&count=3";
+    let (status, nodes) = monitor.get(nodes, token);
+    assert_eq!(status, 200, "nodes: {}", text(&nodes));
+    assert_eq!(nodes, before[HEADER..HEADER + 3 * NODE_BYTES]);
+    drop(run);
+}
+
+/// A Ctrl-C in the wait before a tick ends the wait at once: the tick it was before runs, and
+/// the run ends with it, as it does with the tick a Ctrl-C comes in. A run of five ticks that
+/// waits a minute before each is stopped in its first wait, and has run one tick.
+#[test]
+fn ctrl_c_ends_the_wait_before_a_tick() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let g = dir.path().join("g.bin");
+    create_graph(&g);
+    let monitor = RunningMonitor::start(&[path_str(&g)]);
+    let waiting = ["--model", STILL_MODEL, "--ticks", "5", "--delay", "60000"];
+    let run = start_spikke(&[&[path_str(&g)][..], &waiting].concat(), &[]);
+    wait_for_running(&monitor, 1);
+    let stopped = std::time::Instant::now();
+    let interrupt = Command::new("kill")
+        .args(["-INT", &run.id().to_string()])
+        .status()
+        .expect("kill runs");
+    assert!(interrupt.success());
+    let output = finish(vec![run]).remove(0);
+    let took = stopped.elapsed();
+    assert!(
+        took.as_secs() < 30,
+        "the wait of a minute went on: {took:?}"
+    );
+    assert_success_with(&output, "stopped by Ctrl-C after 1 of 5 ticks");
+    assert_success_with(&output, "now at tick 1,");
+    assert_complete_after_runs(&fs::read(&g).expect("read"), 1);
+}
+
+/// A network file's `delay` is the pace of a run of replicas: each waits that long before every
+/// tick it computes in step with the others. Three replicas, one per shard, of a file that says
+/// 300 ms take at least 1200 ms for four ticks, and leave the whole network's files.
+#[test]
+fn a_network_files_delay_paces_its_replicas() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let run = TestRun::new(dir.path(), "built-in", "d1", [1, 1, 1], "delay: 300");
+    let together = [("SPIKKE_TEST_START_GRACE_MS", "60000")];
+    let started = std::time::Instant::now();
+    let children: Vec<Spawned> = ["0a", "1a", "2a"]
+        .iter()
+        .map(|name| run.start(name, "4", &together))
+        .collect();
+    for output in finish(children) {
+        assert_success_with(&output, "now at tick 4");
+    }
+    let took = started.elapsed();
+    assert!(
+        took >= std::time::Duration::from_millis(1200),
+        "four waits of 300 ms in {took:?}"
+    );
+    run.run_whole(4);
+    run.assert_equal_to_whole(4, 1);
+}
+
+/// A replica that waits before a tick shows the monitor its records, and a Ctrl-C ends the wait
+/// of every replica. Three replicas, one per shard, of a network file whose delay is a minute
+/// are in their first wait when `0a` answers the monitor with its node records and `1a` gets a
+/// Ctrl-C: all three stop within seconds, at the same tick, with the whole network's files.
+#[test]
+fn replicas_that_wait_show_their_records_and_stop_at_a_ctrl_c() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let run = TestRun::new(dir.path(), STILL_MODEL, "d2", [1, 1, 1], "delay: 60000");
+    let files = run.files_of("a");
+    let before = fs::read(&files[0]).expect("read the shard");
+    let monitored: Vec<&str> = files.iter().map(String::as_str).collect();
+    let monitor = RunningMonitor::start(&monitored);
+    let token = Some(monitor.token.as_str());
+    let together = [("SPIKKE_TEST_START_GRACE_MS", "60000")];
+    let children: Vec<Spawned> = ["0a", "1a", "2a"]
+        .iter()
+        .map(|name| run.start(name, "5", &together))
+        .collect();
+    wait_for_running(&monitor, 3);
+    let nodes = "/api/replicas/d2.0a.bin/bytes?section=nodes&first=0&count=3";
+    let (status, nodes) = monitor.get(nodes, token);
+    assert_eq!(status, 200, "nodes: {}", text(&nodes));
+    assert_eq!(nodes, before[HEADER..HEADER + 3 * NODE_BYTES]);
+
+    let stopped = std::time::Instant::now();
+    let interrupt = Command::new("kill")
+        .args(["-INT", &children[1].id().to_string()])
+        .status()
+        .expect("kill runs");
+    assert!(interrupt.success());
+    let outputs = finish(children);
+    let took = stopped.elapsed();
+    assert!(
+        took.as_secs() < 30,
+        "the waits of a minute went on: {took:?}"
+    );
+    for output in &outputs {
+        assert_success_with(output, "(stopped by Ctrl-C on a replica)");
+    }
+    let tick = tick_of(&files[0]);
+    assert!((1..5).contains(&tick), "stopped at tick {tick}");
+    run.run_whole(tick);
+    run.assert_equal_to_whole(tick, 1);
 }

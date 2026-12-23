@@ -93,7 +93,7 @@ impl OnDisk {
     }
 
     /// What this machine runs with: `flags` with the file's model and set-up files and, where
-    /// no flag is given, the adapter and the budgets of `replica`.
+    /// no flag is given, the file's delay and the adapter and the budgets of `replica`.
     #[must_use]
     pub fn options(&self, replica: Option<&Replica>, flags: &Options) -> Options {
         let mut options = flags.clone();
@@ -104,6 +104,7 @@ impl OnDisk {
             .iter()
             .map(|setup| self.resolve(setup))
             .collect();
+        options.delay = options.delay.or(self.file.delay);
         if let Some(own) = replica.and_then(|replica| self.file.own(&replica.name)) {
             options.adapter = options.adapter.or_else(|| own.adapter.clone());
             options.ram_budget = options.ram_budget.or(own.ram_budget);

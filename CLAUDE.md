@@ -180,7 +180,8 @@ for its parts; change `DIGEST_LABEL` with what it covers.
 
 A **network file** is one YAML file that describes a network and its run, the same on every
 machine: `space`, `edges`, `model`, `setup`, `shards` (a count, or a list with each shard's
-`nodes` and `quorum`), `quorum`, `checkpoint`, `retries`, `log`, `from`, `inputs`, `outputs`
+`nodes` and `quorum`), `quorum`, `checkpoint`, `retries`, `log`, `from`, `delay` (the wait before every
+tick: see the delay below), `inputs`, `outputs`
 and `socket` (only without replicas: see the live socket below), and `replicas` (each
 `name`, `shard`, `address`, `key`, and its machine's own `file`, `identity`, `listen`, `adapter`,
 `ram-budget`, `gpu-budget`). It replaces the manifest file and `--manifest`, which is refused
@@ -216,13 +217,30 @@ opens a WebSocket (`engine/socket_io.rs`: `SocketIo`, in `Feeds::socket`; the me
 `tungstenite`). A client gets a hello, then after every tick `{"type":"outputs","tick":T,
 "outputs":[…]}` (the outputs of the `outputs` nodes in the order named, read back as
 `--record-outputs` reads them, in every tier); it sends `{"signals":[[node, channel,
-amount]]}`, which `parts_barrier::end_tick` takes once a tick and delivers with the inputs of
-the next tick (`Feeds::deliver_next`), and never after the last tick, so no file holds one.
+amount]]}`, which `part_tick::run_tick` takes once a tick, as the tick starts, and adds to what
+that tick reads (`ChunkProcessor::deliver_before_tick`, into the inbox buffer the tick reads,
+not `nextInbox`): a tick's frame goes out at its barrier, so what a client answers in the wait
+before the next tick is read by it, and nothing is taken after the last tick, so no file holds
+one.
 **Nothing waits for a client:** a slow one gets the newest frame and misses the others, a
 message that can't be written stays the only one on its way, and a signal that comes after the
 last tick began is lost. Keep that, and keep the socket on this machine: a handshake whose
 `Origin` isn't a page of `localhost`, `127.0.0.1` or `[::1]` is refused
 (`platform/websocket/origin.rs`).
+
+**The delay.** `--delay MILLISECONDS` (`Options::delay`), or a network file's `delay`
+(`NetworkFile::delay`, not in the manifest's hash; the flag wins, `OnDisk::options`, and
+`--delay 0` is no wait), makes a run wait before every tick, the first too
+(`platform/pause.rs`: `pause::wait`, which looks every 20 ms). The wait is the tick's first
+step, at the top of every tick loop (`tick_in_ram`, `tick_in_file`, `tick_parts`): at each look
+the monitor is shown the records as between two ticks (`in_ram::show`, `show_tick`), and a
+Ctrl-C ends the wait, after which the tick runs and the run ends with it, as it does with the
+tick a Ctrl-C comes in. A replica waits in `ReplicaRun::compute` (`wait_before_tick`,
+`ReplicaRun::pace`), only before a tick it computes in step with the run (first attempt, not
+from the log), so one that is behind catches up; its wait keeps the monitor's view
+(`keep_view`) and ends when the run is being stopped, here or by another replica. The delay of
+a `.next` file is not read. Keep the wait out of everything a tick computes: a run with a delay
+leaves the bytes the run without one leaves, which a test holds.
 
 `spikke run NETWORK [FILE]` runs this machine's shard as one replica of a run of several
 processes (`commands/replica/`): every replica of a shard computes every tick, signs a vote for the
@@ -491,6 +509,8 @@ has the details):
   - `interrupt.rs`: Ctrl-C: the stop flag checked between steps, and the file state a second
     Ctrl-C cleans up or reports before it quits.
   - `system.rs`: total RAM and free disk space.
+  - `pause.rs`: a wait that its caller can end early and use (`--delay`, the wait before every
+    tick).
   - `progress.rs`: progress bars on stderr and byte formatting.
   - `websocket/`: a WebSocket server on this machine (`Hub`): clients' messages parsed and kept
     for the run, the newest message for every client, a thread per client that never holds the
@@ -535,6 +555,7 @@ cargo build --release
 cargo run --release -- info             # list WebGPU adapters
 cargo run --release -- 64x64x16 3 g.bin # new graph: a 64 × 64 × 16 space, 3 edges per node
 cargo run --release -- g.bin --ticks 100   # run 100 ticks of g.bin in place
+cargo run --release -- g.bin --ticks 100 --delay 250   # the same, waiting 250 ms before every tick
 cargo run --release -- p0.bin p1.bin --ticks 100   # every shard of a network, together
 cargo run --release -- 64x64x16 3 m.bin --model my.wesl   # with your own model
 cargo run --release -- 64x64x16 3 k.bin --setup kinds.wesl   # set versions and info of the new records
@@ -573,7 +594,9 @@ Test-only environment hooks (for the integration tests; never set them in real r
   each chunk once when processed and once when written, so `k = 2n` lands after the last write.
 - `SPIKKE_TEST_QUIT_AFTER_CHUNKS=<k>` acts as two Ctrl-Cs (a forced quit) right after chunk step
   `k`, counted the same way.
-- `SPIKKE_TEST_REPLICA_DELAY_MS=<n>` makes a replica wait before it computes each tick;
+- `SPIKKE_TEST_REPLICA_DELAY_MS=<n>` makes a replica wait before it computes each tick, also
+  one it computes again or from the log, as a slow machine would (`--delay` is the run's own
+  wait);
   `SPIKKE_TEST_REPLICA_LIE_FROM_TICK=<t>` makes it vote for a result it didn't compute;
   `SPIKKE_TEST_REPLICA_FAULT_AT_TICK=<t>` flips one bit of what it computed in that tick, once;
   `SPIKKE_TEST_REPLICA_TARGET_FAULT_AT_TICK=<t>` flips one bit of an entry's source in its lists

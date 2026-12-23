@@ -10,12 +10,14 @@ usage: spikke SPACE EDGES [OUT] [--model FILE] [--setup FILE]… [--shard K/N]
                                 [--ram-budget SIZE] [--gpu-budget SIZE] [--adapter NAME]
        spikke create NETWORK [OUT] [--shard K] [--replica NAME]
                              [--ram-budget SIZE] [--gpu-budget SIZE] [--adapter NAME]
-       spikke PATH… [--ticks NUMBER] [--model FILE] [--ram-budget SIZE]
-                    [--gpu-budget SIZE] [--adapter NAME] [--allow-low-disk]
+       spikke PATH… [--ticks NUMBER] [--delay MILLISECONDS] [--model FILE]
+                    [--ram-budget SIZE] [--gpu-budget SIZE] [--adapter NAME]
+                    [--allow-low-disk]
                     [--input FILE] [--record FILE] [--record-outputs FILE]
                     [--record-nodes FIRST..END]
        spikke run NETWORK [FILE] [--shard K] [--replica NAME] [--identity FILE]
-                          [--listen ADDRESS] [--ticks NUMBER] [budgets, --adapter]
+                          [--listen ADDRESS] [--ticks NUMBER]
+                          [--delay MILLISECONDS] [budgets, --adapter]
                           [--allow-low-disk] [--input FILE] [--record FILE]
                           [--record-outputs FILE] [--record-nodes FIRST..END]
        spikke sync NETWORK [FILE] [--shard K] [--replica NAME] [--identity FILE]
@@ -84,6 +86,13 @@ usage: spikke SPACE EDGES [OUT] [--model FILE] [--setup FILE]… [--shard K/N]
                      of a network on different machines appear as one
 
   --ticks NUMBER     how many ticks to run (default 1)
+  --delay MILLISECONDS
+                     wait that long before every tick, the first too (default:
+                     the delay key of the network file, else no wait); the
+                     results don't depend on it. In the wait the monitor is
+                     shown the records, and what a client of the socket sends
+                     is read by the tick that follows; a Ctrl-C ends the wait,
+                     and the run with that tick
   --model FILE       the model, a WESL file: what a new node and edge hold, what a
                      node does in a tick, and what an edge sends and becomes (its
                      info and where it leads) (default: the built-in one, leaky

@@ -12,6 +12,7 @@ use crate::engine::sections::{self, ChunkBytes};
 use crate::engine::watch::{Phase as RunPhase, View, Watch};
 use crate::platform::error;
 use crate::platform::interrupt::Interrupt;
+use crate::platform::pause;
 use crate::platform::progress::{Phase, Progress};
 use crate::platform::size;
 
@@ -144,8 +145,9 @@ pub(super) fn show(
     })
 }
 
-/// Runs the ticks over sections held in RAM, with a `processing` bar. A Ctrl-C ends the run
-/// at the end of the tick it came in: `run.ticks` becomes the ticks that ran.
+/// Runs the ticks over sections held in RAM, each after the wait of `run.delay`, with a
+/// `processing` bar. A Ctrl-C ends the run at the end of the tick it came in, or of the tick
+/// whose wait it came in: `run.ticks` becomes the ticks that ran.
 pub(super) fn tick_in_ram(
     run: &mut TickRun,
     shape: Shape,
@@ -168,7 +170,16 @@ pub(super) fn tick_in_ram(
     };
     show(run.watch, processor, plan, nodes, edges, None)?;
     let mut done = 0u64;
+    // Whether the outputs of the tick before can be shown: read back, or still on the GPU.
+    let mut with_outputs = false;
     while done < run.ticks {
+        // The wait before the tick (`--delay`): the monitor is shown the records meanwhile, and
+        // a Ctrl-C ends the wait, and the run with this tick.
+        pause::wait(run.delay, || {
+            let last = outputs.as_deref_mut().filter(|_| with_outputs);
+            show(run.watch, processor, plan, nodes, edges, last)?;
+            Ok(interrupt.is_set())
+        })?;
         // The outputs of a tick are read back for a recording, or while the monitor looks.
         let kept = recording || run.watch.is_some_and(Watch::is_watched);
         let room = if kept { outputs.as_deref_mut() } else { None };
@@ -216,15 +227,12 @@ pub(super) fn tick_in_ram(
         run.outgrown = moved.outgrown.filter(|_| done < run.ticks);
         let stop = ctrl_c || run.outgrown.is_some();
         if !stop && done < run.ticks {
-            run.feeds.deliver_next(processor, shape, &[])?;
+            run.feeds.deliver_next(processor, shape)?;
         }
         processor.end_tick()?;
         // One chunk leaves its outputs on the GPU, where a view finds them.
-        let last = if kept || plan.chunk_count == 1 {
-            outputs.as_deref_mut()
-        } else {
-            None
-        };
+        with_outputs = kept || plan.chunk_count == 1;
+        let last = outputs.as_deref_mut().filter(|_| with_outputs);
         show(run.watch, processor, plan, nodes, edges, last)?;
         if ctrl_c {
             report::announce_stop(processor.tick());

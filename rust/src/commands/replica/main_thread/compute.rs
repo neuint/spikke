@@ -2,7 +2,7 @@
 //! when no quorum agrees.
 
 use std::ops::Range;
-use std::thread;
+use std::time::Duration;
 
 use crate::commands::replica::main_thread::replica_run::ReplicaRun;
 use crate::commands::replica::timing::VIEW_WANTED_FOR;
@@ -13,6 +13,7 @@ use crate::engine::chunk_processor::OUTPUT_BYTES;
 use crate::engine::graph_file::Section;
 use crate::engine::sections::{self, ChunkBytes, IO_SLICE_BYTES};
 use crate::platform::error;
+use crate::platform::pause;
 use crate::platform::size;
 
 impl ReplicaRun<'_> {
@@ -87,14 +88,25 @@ impl ReplicaRun<'_> {
         self.compute(tick)
     }
 
+    /// The wait before a tick is computed: the run's delay before a tick computed in step with
+    /// the run, so that a replica that is behind catches up, and a test's before every tick.
+    /// The monitor is shown the records meanwhile, and a stop of the run ends the wait: a
+    /// Ctrl-C here, or the stop another replica asked for.
+    fn wait_before_tick(&mut self) -> error::Result<()> {
+        let in_step = self.attempt == 0 && !self.replaying;
+        let pace = if in_step { self.pace } else { Duration::ZERO };
+        pause::wait(pace + self.delay.unwrap_or_default(), || {
+            self.keep_view()?;
+            Ok(self.interrupt.is_set() || self.is_stopping())
+        })
+    }
+
     /// Computes tick `tick` and votes for the result. `false` if the tick was committed by
     /// others while it ran here, and the work was dropped.
     pub(super) fn compute(&mut self, tick: u64) -> error::Result<bool> {
         self.set_phase("computing");
         self.balance_begin(tick);
-        if let Some(delay) = self.delay {
-            thread::sleep(delay);
-        }
+        self.wait_before_tick()?;
         self.outputs_of = None;
         self.words = None;
         if self.attempt == 0 && self.shared().manifest().retries > 0 {

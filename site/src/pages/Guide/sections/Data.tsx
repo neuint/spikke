@@ -470,6 +470,7 @@ checkpoint: 100              # ticks between writes of the files; only at the en
 retries: 2                   # times a tick without a quorum is computed again; 0 if left out, at most 8
 log: 4                       # ticks whose votes and batches are kept; 4 if left out
 from: 70                     # only in a .next file: the tick it holds from
+delay: 250                   # milliseconds a run waits before every tick; none if left out
 
 inputs: [0..64, 100]         # only without replicas: nodes a client may send signals to
 outputs: 4000..4096          # nodes whose outputs go to the clients after every tick
@@ -617,8 +618,10 @@ spikke sync net.yaml --shard 1                 # bring its file to where a run u
           , and each replica's name, shard, address and key. It does not cover <Code>model</Code>{' '}
           and <Code>setup</Code> (they are paths, and every file's header holds the hashes of their
           contents), nor a machine's own settings, nor <Code>inputs</Code>, <Code>outputs</Code> and{' '}
-          <Code>socket</Code> (a file that lists replicas has none), nor comments, order and quotes:
-          the same file with other paths on another machine is the same run.
+          <Code>socket</Code> (a file that lists replicas has none), nor <Code>delay</Code> (
+          <Ref to="delay" />
+          ), nor comments, order and quotes: the same file with other paths on another machine is
+          the same run.
         </P>
       </Section>
     </>

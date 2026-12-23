@@ -1,4 +1,6 @@
-//! The values of flags: one value a flag, and counts.
+//! The values of flags: one value a flag, counts and times.
+
+use std::time::Duration;
 
 use crate::platform::error;
 
@@ -21,5 +23,15 @@ pub(super) fn parse_count(name: &str, text: &str) -> error::Result<u64> {
     match text.parse::<u64>() {
         Ok(count) if count > 0 => Ok(count),
         _ => Err(format!("{name} must be a whole number of at least 1, got '{text}'").into()),
+    }
+}
+
+/// The time `text` is, in whole milliseconds: 0 is no time.
+pub(super) fn parse_milliseconds(name: &str, text: &str) -> error::Result<Duration> {
+    match text.parse::<u64>() {
+        Ok(milliseconds) => Ok(Duration::from_millis(milliseconds)),
+        Err(_) => {
+            Err(format!("{name} must be a whole number of milliseconds, got '{text}'").into())
+        }
     }
 }

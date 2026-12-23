@@ -3,6 +3,7 @@
 
 use std::ops::Range;
 use std::path::PathBuf;
+use std::time::Duration;
 
 /// Settings shared by the commands that run a job.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
@@ -28,4 +29,7 @@ pub struct Options {
     pub record_outputs: Option<PathBuf>,
     /// The nodes that are recorded (`--record-nodes`); `None` is every node of the run.
     pub record_nodes: Option<Range<u64>>,
+    /// How long a run waits before every tick (`--delay`, in milliseconds); `None` is what the
+    /// network file says, and no wait without one.
+    pub delay: Option<Duration>,
 }

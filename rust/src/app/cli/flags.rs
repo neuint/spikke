@@ -104,6 +104,11 @@ impl<'a> Flags<'a> {
                 let value = values::once(arg, self.ticks.is_some(), iter.next(), "NUMBER")?;
                 self.ticks = Some(values::parse_count("--ticks", value)?);
             }
+            "--delay" => {
+                let given = options.delay.is_some();
+                let value = values::once(arg, given, iter.next(), "number of MILLISECONDS")?;
+                options.delay = Some(values::parse_milliseconds("--delay", value)?);
+            }
             "--shard" => {
                 let value = values::once(arg, self.shard.is_some(), iter.next(), "K/N")?;
                 self.shard = Some(value.as_str());

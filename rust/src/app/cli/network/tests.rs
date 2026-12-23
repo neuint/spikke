@@ -3,6 +3,7 @@
 use super::*;
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use crate::app::cli::parse;
 use crate::app::cli::testing;
@@ -63,7 +64,7 @@ fn create_takes_a_network_file_and_a_shard_number() {
             options: Options::default(),
         }
     );
-    let refused: [(&[&str], &str); 13] = [
+    let refused: [(&[&str], &str); 14] = [
         (&["create"], "NETWORK"),
         (&["create", "net.yaml", "--shard", "1/3"], "the file knows"),
         (&["create", "net.yaml", "--shard", "one"], "--shard"),
@@ -71,6 +72,7 @@ fn create_takes_a_network_file_and_a_shard_number() {
         (&["create", "net.yaml", "--setup", "s.wesl"], "--setup"),
         (&["create", "net.yaml", "--network", "abc"], "--network"),
         (&["create", "net.yaml", "--ticks", "5"], "--ticks"),
+        (&["create", "net.yaml", "--delay", "5"], "--delay"),
         (&["create", "net.yaml", "--identity", "k"], "--identity"),
         (&["create", "net.yaml", "--input", "i"], "--input"),
         (
@@ -121,6 +123,8 @@ fn run_and_sync_take_a_network_file() {
         "i",
         "--adapter",
         "intel",
+        "--delay",
+        "40",
     ];
     assert_eq!(
         parse_ok(&all),
@@ -129,6 +133,7 @@ fn run_and_sync_take_a_network_file() {
             options: Options {
                 adapter: Some("intel".to_string()),
                 input: Some(PathBuf::from("i")),
+                delay: Some(Duration::from_millis(40)),
                 ..Options::default()
             },
             replica: ReplicaOptions {

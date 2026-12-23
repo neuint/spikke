@@ -71,6 +71,7 @@ pub fn run_ticks(path: &Path, ticks: u64, options: &Options) -> error::Result<()
         targets: &mut targets,
         section_cap: setup.section_cap,
         ticks,
+        delay: options.delay.unwrap_or_default(),
         inboxes,
         feeds,
         watch: Some(&watch),

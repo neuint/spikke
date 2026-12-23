@@ -80,6 +80,7 @@ pub fn run(ticks: u64, flags: &Options, replica: &ReplicaOptions) -> error::Resu
         let client = Client::new(shared, loaded.lists_bound);
         let manifest_path = &replica.network;
         let mut run = ReplicaRun::new(client, loaded, votes, manifest_path, &identity, &interrupt);
+        run.pace = options.delay.unwrap_or_default();
         let outcome = run_replica::run_replica(&mut run, ticks, first_tick, start);
         // Closes the vote queues, which ends their threads, and the listener.
         drop(run);

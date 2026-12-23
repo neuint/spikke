@@ -3,6 +3,7 @@
 use super::*;
 
 use std::fs;
+use std::time::Duration;
 
 /// Three shards, the first with a replica that says where its file is and what it runs with.
 const THREE: &str = "\
@@ -126,4 +127,26 @@ fn a_file_that_cannot_be_read_is_named() {
         error.starts_with(&bad.display().to_string()) && error.contains("line 2"),
         "{error}"
     );
+}
+
+#[test]
+fn a_run_waits_as_its_flag_says_then_as_the_file_says() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let paced = format!("{THREE}delay: 250\n");
+    let on_disk = read(&written(dir.path(), "net.yaml", &paced)).expect("a network file");
+    let own = on_disk.manifest().replica_named("0a");
+    let of_file = Some(Duration::from_millis(250));
+    assert_eq!(on_disk.options(own, &Options::default()).delay, of_file);
+    assert_eq!(on_disk.options(None, &Options::default()).delay, of_file);
+    // A flag wins, also the one that asks for no wait.
+    for flag in [Duration::from_millis(40), Duration::ZERO] {
+        let flags = Options {
+            delay: Some(flag),
+            ..Options::default()
+        };
+        assert_eq!(on_disk.options(own, &flags).delay, Some(flag));
+    }
+    // A file that names no delay leaves the flag's, or none.
+    let plain = read(&written(dir.path(), "plain.yaml", THREE)).expect("a network file");
+    assert_eq!(plain.options(own, &Options::default()).delay, None);
 }

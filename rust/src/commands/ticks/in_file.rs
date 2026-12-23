@@ -12,12 +12,14 @@ use crate::engine::sections::{self, ChunkBytes, Outcome};
 use crate::engine::watch::Phase as RunPhase;
 use crate::platform::error;
 use crate::platform::interrupt::Interrupt;
+use crate::platform::pause;
 use crate::platform::progress::{Phase, Progress};
 use crate::platform::size;
 
-/// Runs the ticks over `file`: in every tick each chunk is read, run, and its nodes and the
-/// edges the tick changed written back, with one bar counting the bytes of the chunks done. A
-/// Ctrl-C ends the run with the tick it came in.
+/// Runs the ticks over `file`, each after the wait of `run.delay`: in every tick each chunk is
+/// read, run, and its nodes and the edges the tick changed written back, with one bar counting
+/// the bytes of the chunks done. A Ctrl-C ends the run with the tick it came in, or with the
+/// tick whose wait it came in.
 pub(super) fn tick_in_file(
     run: &mut TickRun,
     file: &mut GraphFile,
@@ -39,6 +41,9 @@ pub(super) fn tick_in_file(
     let never = Interrupt::without_handler();
     let mut done = 0u64;
     while done < run.ticks {
+        // The wait before the tick (`--delay`), which a Ctrl-C ends: the tick then runs, and
+        // the run ends with it.
+        pause::wait(run.delay, || Ok(interrupt.is_set()))?;
         for chunk in plan.chunks(shape) {
             let bytes = ChunkBytes::new(shape, &chunk);
             nodes.resize(size::to_usize_range(&bytes.nodes).len(), 0);
@@ -95,7 +100,7 @@ pub(super) fn tick_in_file(
         run.outgrown = moved.outgrown.filter(|_| done < run.ticks);
         let stop = ctrl_c || run.outgrown.is_some();
         if !stop && done < run.ticks {
-            run.feeds.deliver_next(run.processor, shape, &[])?;
+            run.feeds.deliver_next(run.processor, shape)?;
         }
         run.processor.end_tick()?;
         if let Some(watch) = run.watch {

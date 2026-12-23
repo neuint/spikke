@@ -39,12 +39,12 @@ spikke SPACE EDGES [OUT] [--model FILE] [--setup FILE]… [--shard K/N] [--netwo
                          [--ram-budget SIZE] [--gpu-budget SIZE] [--adapter NAME]
 spikke create NETWORK [OUT] [--shard K] [--replica NAME]
                             [--ram-budget SIZE] [--gpu-budget SIZE] [--adapter NAME]
-spikke PATH… [--ticks NUMBER] [--model FILE] [--ram-budget SIZE] [--gpu-budget SIZE]
-             [--adapter NAME] [--allow-low-disk]
+spikke PATH… [--ticks NUMBER] [--delay MILLISECONDS] [--model FILE]
+             [--ram-budget SIZE] [--gpu-budget SIZE] [--adapter NAME] [--allow-low-disk]
              [--input FILE] [--record FILE] [--record-outputs FILE]
              [--record-nodes FIRST..END]
 spikke run NETWORK [FILE] [--shard K] [--replica NAME] [--identity FILE]
-                          [--listen ADDRESS] [--ticks NUMBER]
+                          [--listen ADDRESS] [--ticks NUMBER] [--delay MILLISECONDS]
                           [--ram-budget SIZE] [--gpu-budget SIZE] [--adapter NAME]
                           [--allow-low-disk] [--input FILE] [--record FILE]
                           [--record-outputs FILE] [--record-nodes FIRST..END]
@@ -68,6 +68,7 @@ spikke monitor [PATH…] [--port NUMBER] [--dev-origin URL]
 | Describe a whole network in one file: shards of any sizes, the model, the replicas and their machines | `net.yaml`, `spikke create net.yaml` | [The network file](https://neuint.github.io/spikke/#netfile) |
 | Run the parts in one process | `spikke p0.bin p1.bin --ticks 100` | [Shards run together](https://neuint.github.io/spikke/#together) |
 | Send signals into a running network and get its outputs as they come, over a WebSocket | `inputs`, `outputs`, `socket` in `net.yaml`, `spikke run net.yaml` | [Live signals over a WebSocket](https://neuint.github.io/spikke/#socket) |
+| Slow a run down, to watch it or to give a client time to answer every tick | `--delay 250`, `delay` in `net.yaml` | [A delay before every tick](https://neuint.github.io/spikke/#delay) |
 | Run the parts in processes or on machines of their own, with copies that check each other | `spikke run net.yaml --shard 0`, `spikke sync net.yaml --shard 0` | [Replicas, votes and quorum](https://neuint.github.io/spikke/#replicas) |
 | Hear when a shard is too large or too small for its machine | a warning of `spikke run`, with the sizes that would even the ticks | [A run that diagnoses itself](https://neuint.github.io/spikke/#balance) |
 | Check that two runs agree | `spikke digest PATH…` | [A tick](https://neuint.github.io/spikke/#tick) |

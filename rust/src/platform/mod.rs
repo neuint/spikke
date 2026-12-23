@@ -8,6 +8,7 @@
 //! - `link`: the encrypted link between machines (TLS 1.3, pinned keys).
 //! - `identity`: a machine's Ed25519 key pair.
 //! - `interrupt`: Ctrl-C: the stop flag, and the file a second Ctrl-C cleans up or reports.
+//! - `pause`: a wait that its caller can end early and use (`--delay`).
 //! - `progress`: progress bars and byte formatting.
 //! - `system`: total RAM, free disk space, random bytes.
 //! - `hash`: SHA-256.
@@ -21,6 +22,7 @@ pub mod hash;
 pub mod identity;
 pub mod interrupt;
 pub mod link;
+pub mod pause;
 pub mod progress;
 pub mod size;
 pub mod system;

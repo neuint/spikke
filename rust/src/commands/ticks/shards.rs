@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::commands::ticks::finish_shards;
 use crate::commands::ticks::part::{Loading, Part, Planned};
@@ -98,6 +98,7 @@ pub(super) fn run_parts(
             watches: &watches,
             feeds,
             asked: ticks,
+            delay: options.delay.unwrap_or_default(),
             first_tick,
             interrupt: &interrupt,
             start,
@@ -168,6 +169,8 @@ pub(super) struct ShardRun<'run, 'gpu> {
     pub(super) watches: &'run [Watch],
     pub(super) feeds: Feeds,
     pub(super) asked: u64,
+    /// How long the run waits before every tick (`--delay`).
+    pub(super) delay: Duration,
     pub(super) first_tick: u64,
     pub(super) interrupt: &'run Interrupt,
     pub(super) start: Instant,

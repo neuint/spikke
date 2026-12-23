@@ -3,6 +3,7 @@
 //! replicas of every shard and how many of them must agree).
 
 use std::ops::Range;
+use std::time::Duration;
 
 use crate::domain::format::Dimensions;
 use crate::domain::manifest::live_io::{self, LiveIo};
@@ -15,7 +16,7 @@ use crate::domain::manifest::yaml::{self, Entry};
 use crate::platform::error;
 
 /// The keys of a network file.
-const KEYS: [&str; 15] = [
+const KEYS: [&str; 16] = [
     "network",
     "space",
     "edges",
@@ -31,6 +32,7 @@ const KEYS: [&str; 15] = [
     "inputs",
     "outputs",
     "socket",
+    "delay",
 ];
 
 /// The most `retries` a file can ask for: a fault that comes back this often isn't one a new
@@ -57,6 +59,9 @@ pub struct NetworkFile {
     /// where its socket listens; `None` when the file names none. Not in the manifest's hash:
     /// a file that lists replicas has none.
     pub live: Option<LiveIo>,
+    /// How long a run waits before every tick (`delay`, in milliseconds), if the file says. A
+    /// machine's flag wins over it, so it is no part of the manifest's hash.
+    pub delay: Option<Duration>,
     /// What each replica says of its own machine, in the order of `manifest.replicas`.
     owns: Vec<Own>,
 }
@@ -125,6 +130,8 @@ impl NetworkFile {
                 .transpose()?
                 .unwrap_or_default(),
             live,
+            delay: setting(entries, "delay", "a number of milliseconds", |_: u64| true)?
+                .map(Duration::from_millis),
             owns: listed.owns,
         })
     }

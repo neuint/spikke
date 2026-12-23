@@ -8,7 +8,7 @@ use crate::commands::ticks::in_ram::Resident;
 use crate::commands::ticks::overwrite;
 use crate::commands::ticks::part::Part;
 use crate::commands::ticks::shards::ShardRun;
-use crate::commands::ticks::tick_parts;
+use crate::commands::ticks::tick_parts::{self, Pace};
 use crate::commands::ticks::tick_run::{Feeds, TickRun};
 use crate::domain::edge_target::EdgeTargets;
 use crate::domain::format::{Shape, Status};
@@ -30,6 +30,7 @@ pub(super) fn finish_shards(run: ShardRun) -> error::Result<()> {
         watches,
         mut feeds,
         asked,
+        delay,
         first_tick,
         interrupt,
         start,
@@ -43,7 +44,8 @@ pub(super) fn finish_shards(run: ShardRun) -> error::Result<()> {
             format!("{err}; corrupted: {}", streamed.join(", ")).into()
         }
     };
-    let ticked = tick_parts::tick_parts(&mut parts, shapes, watches, &mut feeds, asked, interrupt)
+    let pace = Pace { asked, delay };
+    let ticked = tick_parts::tick_parts(&mut parts, shapes, watches, &mut feeds, pace, interrupt)
         .map_err(corrupted)?;
     for (part, watch) in parts.iter().zip(watches) {
         watch.at(part.processor.tick(), RunPhase::Writing);
@@ -169,6 +171,7 @@ fn state_to_save<'run, 'gpu>(
         targets,
         section_cap,
         ticks,
+        delay: Duration::ZERO,
         inboxes: vec![0u8; size::to_usize(shape.inbox_section_bytes())],
         feeds: Feeds::default(),
         watch: None,

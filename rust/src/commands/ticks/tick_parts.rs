@@ -1,5 +1,7 @@
 //! The ticks of the parts of a network, with the barrier after each.
 
+use std::time::Duration;
+
 use crate::commands::ticks::in_ram;
 use crate::commands::ticks::part::Part;
 use crate::commands::ticks::part_tick;
@@ -11,6 +13,7 @@ use crate::engine::report;
 use crate::engine::watch::{Phase as RunPhase, Watch};
 use crate::platform::error;
 use crate::platform::interrupt::Interrupt;
+use crate::platform::pause;
 use crate::platform::progress::{Phase, Progress};
 
 /// What the ticks of the parts of a network did.
@@ -26,18 +29,27 @@ pub(super) struct Ticked {
     pub(super) outgrown: Option<Outgrown>,
 }
 
-/// Runs up to `asked` ticks of the parts of a network, with the barrier after each: every part
-/// has run the tick before any of them is given what the others sent. A Ctrl-C ends the run at
-/// a barrier, where every part is at the same tick. At the barrier the edits of edges are
-/// applied too, to the part that stores each edge.
+/// How many ticks a run was asked for, and how long it waits before each (`--delay`).
+#[derive(Clone, Copy)]
+pub(super) struct Pace {
+    pub(super) asked: u64,
+    pub(super) delay: Duration,
+}
+
+/// Runs up to `pace.asked` ticks of the parts of a network, each after the wait of
+/// `pace.delay`, with the barrier after each: every part has run the tick before any of them is
+/// given what the others sent. A Ctrl-C ends the run at a barrier, where every part is at the
+/// same tick. At the barrier the edits of edges are applied too, to the part that stores each
+/// edge.
 pub(super) fn tick_parts(
     parts: &mut [Part],
     shapes: &[Shape],
     watches: &[Watch],
     feeds: &mut Feeds,
-    asked: u64,
+    pace: Pace,
     interrupt: &Interrupt,
 ) -> error::Result<Ticked> {
+    let asked = pace.asked;
     let first_tick = parts[0].processor.tick();
     let bytes_per_tick: u64 = shapes.iter().map(Shape::total_bytes).sum();
     let bar = Progress::start(Phase::Processing, bytes_per_tick.saturating_mul(asked));
@@ -48,7 +60,19 @@ pub(super) fn tick_parts(
         outgrown: None,
     };
     show_start(parts, watches)?;
+    // For each part, whether the outputs of the tick before were read back; none ran yet.
+    let mut kept_before: Option<Vec<bool>> = None;
     while ticked.ticks < asked {
+        // The wait before the tick (`--delay`): the monitor is shown the parts meanwhile, the
+        // socket's clients answer the tick before, and a Ctrl-C ends the wait, and the run
+        // with this tick.
+        pause::wait(pace.delay, || {
+            match &kept_before {
+                Some(kept) => show_tick(parts, watches, kept)?,
+                None => show_start(parts, watches)?,
+            }
+            Ok(interrupt.is_set())
+        })?;
         let (results, kept) = part_tick::run_tick(parts, shapes, watches, feeds, &bar, interrupt)?;
         ticked.ticks += 1;
         // A Ctrl-C ends the run at a barrier, where every part is at the same tick.
@@ -64,6 +88,7 @@ pub(super) fn tick_parts(
         let another_follows = !stop && ticked.ticks < asked;
         parts_barrier::end_tick(parts, shapes, feeds, another_follows)?;
         show_tick(parts, watches, &kept)?;
+        kept_before = Some(kept);
         if ctrl_c {
             report::announce_stop(first_tick + ticked.ticks);
         }

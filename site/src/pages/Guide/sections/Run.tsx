@@ -239,6 +239,13 @@ export function Run() {
             [<>In place, while loading</>, <>The file is untouched.</>, <>The same.</>],
             [
               <>
+                In place, in the wait before a tick (<Code>--delay</Code>, <Ref to="delay" />)
+              </>,
+              <>The wait ends at once and the tick runs: the next two rows.</>,
+              <>As in that tick.</>,
+            ],
+            [
+              <>
                 In place, while ticks run (<Code>gpu</Code> and <Code>ram</Code> tiers)
               </>,
               <>
@@ -585,7 +592,9 @@ spikke run net.yaml --ticks 1000000    # prints: socket: ws://127.0.0.1:9100 (65
           <li>
             Ticks run as fast as they do without it. A signal that arrives is added at the next tick
             that starts, like a line of <Code>--input</Code> (<Ref to="feeds" />) for that tick; one
-            that arrives after the last tick began is lost.
+            that arrives after the last tick began is lost. A program that has to answer every tick
+            gets the time for it from a delay (<Ref to="delay" />
+            ).
           </li>
           <li>
             After every tick the run reads the outputs back from the GPU (as{' '}
@@ -674,6 +683,51 @@ with connect("ws://127.0.0.1:9100") as socket:
             same result, which a live socket can't promise: a network file that lists replicas and
             has <Code>inputs</Code>, <Code>outputs</Code> or <Code>socket</Code> is refused. Give
             replicas their signals with <Code>--input</Code>.
+          </li>
+        </ul>
+      </Section>
+      <Section id="delay" title={title('delay')} tags={['run']}>
+        <P>
+          Ticks run as fast as the machine computes them. <Code>--delay MILLISECONDS</Code> makes a
+          run wait that long before every tick, the first too: to watch a network tick by tick in
+          the monitor (<Ref to="monitor" />
+          ), or to give a program on the socket (<Ref to="socket" />) time to answer a tick before
+          the next one starts. A network file says it with its <Code>delay</Code> key (
+          <Ref to="netfile" />
+          ). The flag wins over the file, and <Code>--delay 0</Code> runs a file that has a delay
+          without it.
+        </P>
+        <Pre lang="shell">{`spikke g.bin --ticks 100 --delay 250     # at most four ticks a second
+spikke run net.yaml --ticks 1000000      # net.yaml says: delay: 250`}</Pre>
+        <ul>
+          <li>
+            <b>The results are the same.</b> The wait changes when a tick runs, never what it
+            computes: a run with a delay leaves the bytes, and the digest, that the same run without
+            one leaves.
+          </li>
+          <li>
+            <b>The monitor is answered in the wait</b>, with the records as they are between two
+            ticks, so every tick can be looked at for as long as the delay.
+          </li>
+          <li>
+            <b>A client of the socket answers in the wait.</b> The outputs of a tick go out before
+            the wait of the next tick begins, and what a client sends in that wait is read by the
+            tick that follows it. So a client that answers within the delay answers every tick, in
+            step. The first tick waits too: a client that connects in its wait can send signals for
+            it.
+          </li>
+          <li>
+            <b>A Ctrl-C ends the wait at once.</b> The tick it was before still runs, and the run
+            ends with it, as it does with the tick a Ctrl-C comes in (<Ref to="safety" />
+            ).
+          </li>
+          <li>
+            <b>Replicas</b> (<Ref to="replicas" />) wait before every tick they compute in step with
+            the run. A tick computed again, or computed from the log by a replica that is behind,
+            doesn't wait, so that replica catches up. Give every replica the same delay with the
+            network file: one that waits alone is a slow replica, which its group goes on without
+            when the quorum allows. The delay is not part of what replicas must agree on, and a
+            replica keeps the one it started with: a <Code>.next</Code> file doesn't change it.
           </li>
         </ul>
       </Section>

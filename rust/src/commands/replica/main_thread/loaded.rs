@@ -4,6 +4,7 @@
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender};
+use std::time::Duration;
 
 use crate::commands::replica::client::Client;
 use crate::commands::replica::main_thread::balance::Balance;
@@ -105,6 +106,7 @@ impl<'a> ReplicaRun<'a> {
             senders: votes.senders,
             result: None,
             stop_requested: false,
+            pace: Duration::ZERO,
             delay: None,
             lie_from: None,
             fault_at: None,

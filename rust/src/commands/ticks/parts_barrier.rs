@@ -76,24 +76,19 @@ pub(super) fn pass(
     })
 }
 
-/// Ends the tick of every part. When another tick follows, each part first takes the inputs of
-/// that tick: every part stops at the same tick, and none takes the inputs of a tick that won't
-/// run.
+/// Ends the tick of every part. When another tick follows, each part first takes the input
+/// file's signals of that tick: every part stops at the same tick, and none takes the inputs of
+/// a tick that won't run. The socket's clients then get the outputs of the tick, before the
+/// wait of the next one: what they answer is read by it (`part_tick::run_tick`).
 pub(super) fn end_tick(
     parts: &mut [Part],
     shapes: &[Shape],
     feeds: &mut Feeds,
     another_follows: bool,
 ) -> error::Result<()> {
-    // What the socket's clients sent goes to the next tick, when there is one.
-    let live = if another_follows {
-        feeds.take_live()
-    } else {
-        Vec::new()
-    };
     for (part, &shape) in parts.iter_mut().zip(shapes) {
         if another_follows {
-            feeds.deliver_next(&mut part.processor, shape, &live)?;
+            feeds.deliver_next(&mut part.processor, shape)?;
         }
         part.processor.end_tick()?;
     }

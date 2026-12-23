@@ -2,6 +2,8 @@
 
 use super::*;
 
+use std::time::Duration;
+
 use crate::app::cli::parse;
 use crate::app::cli::testing;
 use crate::engine::options::Options;
@@ -192,4 +194,48 @@ fn rejects_repeated_or_missing_adapter() {
         .unwrap_err()
         .to_string();
     assert!(missing.contains("--adapter needs a NAME"), "{missing}");
+}
+
+#[test]
+fn parses_the_delay_before_every_tick() {
+    assert_eq!(
+        parse::parse(&testing::args(&["g.bin", "--ticks", "4", "--delay", "250"])).unwrap(),
+        Command::Process {
+            paths: vec![PathBuf::from("g.bin")],
+            ticks: 4,
+            options: Options {
+                delay: Some(Duration::from_millis(250)),
+                ..Options::default()
+            },
+        }
+    );
+    // No wait at all is something to ask for too: it wins over a network file's delay.
+    let Ok(Command::Process { options, .. }) =
+        parse::parse(&testing::args(&["g.bin", "--delay", "0"]))
+    else {
+        panic!("not a run");
+    };
+    assert_eq!(options.delay, Some(Duration::ZERO));
+}
+
+#[test]
+fn refuses_a_delay_that_is_no_time_or_comes_with_no_tick() {
+    let refused: [(&[&str], &str); 7] = [
+        (
+            &["g.bin", "--delay", "soon"],
+            "whole number of milliseconds",
+        ),
+        (&["g.bin", "--delay", "-5"], "whole number of milliseconds"),
+        (&["g.bin", "--delay", "1.5"], "whole number of milliseconds"),
+        (&["g.bin", "--delay"], "--delay needs"),
+        (&["g.bin", "--delay", "5", "--delay", "6"], "more than once"),
+        (&["10x10", "2", "--delay", "5"], "--delay only applies"),
+        (&["info", "--delay", "5"], "--delay only applies"),
+    ];
+    for (list, says) in refused {
+        let error = parse::parse(&testing::args(list))
+            .expect_err("a refusal")
+            .to_string();
+        assert!(error.contains(says), "{list:?}: {error}");
+    }
 }

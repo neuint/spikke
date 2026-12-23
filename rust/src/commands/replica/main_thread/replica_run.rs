@@ -78,6 +78,10 @@ pub struct ReplicaRun<'a> {
     /// shards sent.
     pub result: Option<u64>,
     pub stop_requested: bool,
+    /// How long the replica waits before a tick it computes in step with the run (`--delay`,
+    /// or the network file's `delay`).
+    pub pace: Duration,
+    /// Test-only: a wait before every tick it computes, as on a slow machine.
     pub delay: Option<Duration>,
     pub lie_from: Option<u64>,
     pub fault_at: Option<u64>,

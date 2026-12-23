@@ -3,6 +3,7 @@
 
 use std::ops::Range;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use crate::domain::edge_target::EdgeTargets;
 use crate::domain::format::{NODE_BYTES, Shape};
@@ -29,6 +30,8 @@ pub(super) struct TickRun<'run, 'gpu> {
     /// The most bytes `targets` may take in the run ([`section_cap`]).
     pub(super) section_cap: u64,
     pub(super) ticks: u64,
+    /// How long the run waits before every tick (`--delay`).
+    pub(super) delay: Duration,
     pub(super) inboxes: Vec<u8>,
     pub(super) feeds: Feeds,
     /// What the monitor is shown of the run, when it is the run of one file.
@@ -152,7 +155,8 @@ impl Feeds {
         }
     }
 
-    /// The signals the socket's clients sent for the next tick.
+    /// The signals the socket's clients sent since the tick before: those of the tick about to
+    /// run.
     pub(super) fn take_live(&self) -> Vec<LiveSignal> {
         self.socket.as_ref().map(SocketIo::take).unwrap_or_default()
     }
@@ -163,24 +167,18 @@ impl Feeds {
             .then(|| vec![0u8; size::to_usize(nodes * OUTPUT_BYTES)])
     }
 
-    /// Adds what the nodes of `processor`'s file read from outside in the tick after the one
-    /// that is about to end: the input file's signals of that tick and `live`, those the
-    /// socket's clients sent. Not after the last tick of a run: a file never holds an input.
+    /// Adds what the nodes of `processor`'s file read from the input file in the tick after
+    /// the one that is about to end. Not after the last tick of a run: a file never holds an
+    /// input.
     pub(super) fn deliver_next(
         &self,
         processor: &mut ChunkProcessor,
         shape: Shape,
-        live: &[LiveSignal],
     ) -> error::Result<()> {
-        let mut incoming = match &self.inputs {
-            Some(inputs) => inputs.incoming(processor.tick() + 1, shape),
-            None => Vec::new(),
-        };
-        incoming.extend(SocketIo::incoming(live, shape));
-        if self.inputs.is_some() || !incoming.is_empty() {
-            processor.deliver(&incoming)?;
+        match &self.inputs {
+            Some(inputs) => processor.deliver(&inputs.incoming(processor.tick() + 1, shape)),
+            None => Ok(()),
         }
-        Ok(())
     }
 
     /// Ends the recording, if there is one, and says what it holds.

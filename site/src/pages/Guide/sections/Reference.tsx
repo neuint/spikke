@@ -108,6 +108,14 @@ export function Reference() {
             ],
             [<Code>--ticks NUMBER</Code>, <>run</>, <>How many ticks to run. Default 1.</>],
             [
+              <Code>--delay MILLISECONDS</Code>,
+              <>run, replica</>,
+              <>
+                The wait before every tick (<Ref to="delay" />
+                ). Default: the network file's <Code>delay</Code>, else no wait.
+              </>,
+            ],
+            [
               <Code>--input FILE</Code>,
               <>run, replica</>,
               <>
@@ -367,6 +375,17 @@ export function Reference() {
               <>The GPU allows fewer storage buffers per shader stage than a tick needs.</>,
               <>
                 Use another adapter (<Code>--adapter</Code>).
+              </>,
+            ],
+            [
+              <>--delay only applies when ticks run</>,
+              <>
+                <Code>--delay</Code> was given to a command that creates files, or to{' '}
+                <Code>info</Code>.
+              </>,
+              <>
+                It is the wait before every tick (<Ref to="delay" />
+                ): give it to the run.
               </>,
             ],
             [
@@ -898,6 +917,13 @@ export function Reference() {
               <>
                 An edge a node adds in a tick with the model's <Code>connect</Code>: an entry in its
                 destination's list, with no record.
+              </>,
+            ],
+            [
+              <b>Delay</b>,
+              <>
+                The wait before every tick of a run (<Code>--delay</Code>, or the network file's{' '}
+                <Code>delay</Code>), which changes no result.
               </>,
             ],
             [

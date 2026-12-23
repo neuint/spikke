@@ -9,10 +9,30 @@ use crate::engine::chunk_processor::processor::ChunkProcessor;
 use crate::platform::error::Result;
 use crate::platform::gpu;
 
+/// One of the two inbox buffers of the whole file.
+#[derive(Clone, Copy)]
+enum Inbox {
+    /// What the nodes read in the tick about to run, or running.
+    Read,
+    /// What they are sent in it, and read in the next.
+    Next,
+}
+
 impl<'gpu> ChunkProcessor<'gpu> {
     /// Adds signals from other shards to what the nodes read in the next tick. Call it before
     /// [`ChunkProcessor::end_tick`] of the tick they were sent in.
     pub fn deliver(&mut self, signals: &[Incoming]) -> Result<()> {
+        self.add_to_inboxes(signals, Inbox::Next)
+    }
+
+    /// Adds signals from outside to what the nodes read in the tick about to run. Call it
+    /// before the tick's first chunk: nothing of it is left when the tick has ended.
+    pub fn deliver_before_tick(&mut self, signals: &[Incoming]) -> Result<()> {
+        self.add_to_inboxes(signals, Inbox::Read)
+    }
+
+    /// Adds `signals` to the inbox values of `inbox`, a batch at a time.
+    fn add_to_inboxes(&mut self, signals: &[Incoming], inbox: Inbox) -> Result<()> {
         for batch in signals.chunks(INCOMING_CAPACITY) {
             self.gpu
                 .upload(&self.incoming, bytemuck::cast_slice(batch))?;
@@ -24,13 +44,13 @@ impl<'gpu> ChunkProcessor<'gpu> {
             self.gpu
                 .queue
                 .write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
+            let inboxes = match inbox {
+                Inbox::Read => &self.inbox,
+                Inbox::Next => &self.next_inbox,
+            };
             self.gpu_time += self.gpu.dispatch_bindings(
                 &self.deliver,
-                &[
-                    (2, &self.params),
-                    (6, &self.next_inbox),
-                    (9, &self.incoming),
-                ],
+                &[(2, &self.params), (6, inboxes), (9, &self.incoming)],
                 gpu::group_count(batch.len() as u32, WORKGROUP_SIZE),
             )?;
         }
@@ -146,5 +166,52 @@ mod tests {
             );
             assert_eq!(testing::i32_at(info, 12), 7, "tick of node {n}");
         }
+    }
+
+    #[test]
+    fn signals_delivered_before_a_tick_are_read_by_it() {
+        let gpu = Gpu::try_new(None).expect("GPU adapter");
+        let (mut nodes, mut edges, _) = testing::run(&gpu, NODES, 0);
+        let empty = EdgeTargets::new(testing::shape());
+        let mut processor = ChunkProcessor::try_new(
+            &gpu,
+            testing::shape(),
+            NODES as u64,
+            testing::views(NODES as u64),
+            &testing::model(),
+            7,
+        )
+        .expect("processor");
+        // Node 5 was already sent 100 on channel 0, as a file's inboxes hold it.
+        let mut inboxes = vec![0u8; NODES * 8];
+        inboxes[5 * 8..5 * 8 + 4].copy_from_slice(&100i32.to_le_bytes());
+        processor.set_inboxes(&inboxes).expect("set");
+        let signal = |node: u32, channel: u32, amount: i32| Incoming {
+            node,
+            channel,
+            amount,
+        };
+        processor
+            .deliver_before_tick(&[
+                signal(5, 0, 7),
+                signal(5, 1, -3),
+                signal(1000, 1, 9),
+                signal(5, 0, 2),
+            ])
+            .expect("deliver");
+        processor
+            .tick_chunk(0, &mut nodes, &mut edges, &empty)
+            .expect("tick");
+        let read = |node: usize, channel: usize| {
+            testing::i32_at(&nodes[node * NODE + 1..(node + 1) * NODE], channel * 4)
+        };
+        assert_eq!(read(5, 0), 109, "added to what node 5 was sent before");
+        assert_eq!(read(5, 1), -3);
+        assert_eq!(read(1000, 1), 9);
+        assert_eq!(
+            (read(6, 0), read(6, 1)),
+            (0, 0),
+            "a node nothing was sent to"
+        );
     }
 }

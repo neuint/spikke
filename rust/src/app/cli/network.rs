@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use crate::app::cli::command::Command;
 use crate::app::cli::flags::Flags;
-use crate::app::cli::job::FEEDS_ONLY_WITH_TICKS;
+use crate::app::cli::job::{DELAY_ONLY_WITH_TICKS, FEEDS_ONLY_WITH_TICKS};
 use crate::commands::replica::ReplicaOptions;
 use crate::engine::network_file::Selection;
 use crate::engine::options::Options;
@@ -108,6 +108,9 @@ impl<'a> Flags<'a> {
         }
         if options.allow_low_disk {
             return Err("--allow-low-disk only applies when overwriting a file in place".into());
+        }
+        if options.delay.is_some() {
+            return Err(DELAY_ONLY_WITH_TICKS.into());
         }
         let records = options.record.is_some() || options.record_outputs.is_some();
         if options.input.is_some() || records || options.record_nodes.is_some() {

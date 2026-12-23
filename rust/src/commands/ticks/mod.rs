@@ -14,8 +14,10 @@
 //!   `shards` runs them, with its socket.
 //! - `part`: one part of a network in such a run.
 //! - `finish_shards`: the ticks of loaded parts, and writing their files.
-//! - `tick_parts`: the ticks of the parts, with the barrier after each.
-//! - `part_tick`: one tick of every part, before its barrier.
+//! - `tick_parts`: the ticks of the parts, each after the run's delay, with the barrier after
+//!   each.
+//! - `part_tick`: one tick of every part, which reads what the socket's clients sent, before
+//!   its barrier.
 //! - `parts_barrier`: the barrier of a tick of the parts: signals, edits, lists, then its end.
 
 mod finish_shards;

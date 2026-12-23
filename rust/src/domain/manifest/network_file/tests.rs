@@ -2,6 +2,8 @@
 
 use super::*;
 
+use std::time::Duration;
+
 use crate::domain::manifest::testing;
 
 fn parse(text: &str) -> Manifest {
@@ -198,4 +200,22 @@ fn a_file_says_what_each_machine_runs_with() {
         testing::replica("0b", 0, 7002, 2)
     );
     assert_eq!(file.manifest.hash(), parse(&plain).hash());
+}
+
+#[test]
+fn a_file_says_how_long_a_run_waits_before_every_tick() {
+    let file = |text: &str| NetworkFile::parse(text).expect("a network file");
+    assert_eq!(file("space: 4x4\nedges: 1\n").delay, None);
+    assert_eq!(
+        file("space: 4x4\nedges: 1\ndelay: 250\n").delay,
+        Some(Duration::from_millis(250))
+    );
+    assert_eq!(
+        file("space: 4x4\nedges: 1\ndelay: 0\n").delay,
+        Some(Duration::ZERO)
+    );
+    // Beside replicas too, and it is no part of what they must agree on.
+    let paced = file(&with("delay: 250"));
+    assert_eq!(paced.delay, Some(Duration::from_millis(250)));
+    assert_eq!(paced.manifest.hash(), testing::manifest().hash());
 }

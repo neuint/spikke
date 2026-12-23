@@ -12,6 +12,9 @@ use crate::platform::error;
 /// Output file used by the `SPACE EDGES` form when no path is given.
 const DEFAULT_OUT: &str = "graph.bin";
 
+pub(super) const DELAY_ONLY_WITH_TICKS: &str =
+    "--delay only applies when ticks run: it is the wait before every tick (try --help)";
+
 pub(super) const FEEDS_ONLY_WITH_TICKS: &str = "--input, --record, --record-outputs and --record-nodes only \
     apply when ticks of existing files run, not to a new file (try --help)";
 
@@ -83,6 +86,11 @@ impl<'a> Flags<'a> {
         }
         if self.ticks.is_some() && (creates || self.positionals.is_empty()) {
             return Err("--ticks only applies when running an existing file (try --help)".into());
+        }
+        if options.delay.is_some()
+            && (creates || matches!(self.positionals.as_slice(), [] | ["info"]))
+        {
+            return Err(DELAY_ONLY_WITH_TICKS.into());
         }
         Ok(())
     }

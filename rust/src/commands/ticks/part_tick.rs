@@ -8,6 +8,7 @@ use crate::domain::edit::Edit;
 use crate::domain::format::Shape;
 use crate::engine::chunk_processor::{OUTPUT_BYTES, Sent};
 use crate::engine::sections::{self, ChunkBytes};
+use crate::engine::socket_io::SocketIo;
 use crate::engine::watch::Watch;
 use crate::platform::error;
 use crate::platform::interrupt::Interrupt;
@@ -26,8 +27,24 @@ pub(super) struct Results {
     pub(super) connects: Vec<Connect>,
 }
 
-/// Runs the current tick of every part, and records it. Returns what the tick left for the
-/// barrier and, for each part, whether its outputs were read back.
+/// Adds what the socket's clients sent since the tick before to what the nodes read in the tick
+/// about to run: a signal is read by the next tick that starts, also one sent in the wait before
+/// it, and no file ever holds one.
+fn take_live(parts: &mut [Part], shapes: &[Shape], feeds: &Feeds) -> error::Result<()> {
+    let live = feeds.take_live();
+    if live.is_empty() {
+        return Ok(());
+    }
+    for (part, &shape) in parts.iter_mut().zip(shapes) {
+        part.processor
+            .deliver_before_tick(&SocketIo::incoming(&live, shape))?;
+    }
+    Ok(())
+}
+
+/// Runs the current tick of every part, which reads what the socket's clients sent, and records
+/// it. Returns what the tick left for the barrier and, for each part, whether its outputs were
+/// read back.
 pub(super) fn run_tick(
     parts: &mut [Part],
     shapes: &[Shape],
@@ -43,6 +60,7 @@ pub(super) fn run_tick(
         connects: Vec::new(),
     };
     let mut kept: Vec<bool> = Vec::new();
+    take_live(parts, shapes, feeds)?;
     let reading_outputs = feeds.wants_outputs();
     // The parts are in the order of their nodes, and so are the frames of a recording.
     for ((part, &shape), watch) in parts.iter_mut().zip(shapes).zip(watches) {

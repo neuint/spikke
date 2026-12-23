@@ -238,6 +238,10 @@ model: pulse.wesl`}</Pre>
               <Ref to="socket" named />,
             ],
             [
+              <>Slow a run down, to watch it or to give a program time to answer</>,
+              <Ref to="delay" named />,
+            ],
+            [
               <>Split a network over files, processes and machines</>,
               <>
                 <Ref to="shards" named />, <Ref to="netfile" named />, <Ref to="together" named />,{' '}
